@@ -32,15 +32,19 @@ const SAMPLE_AD = {
 function makeService(opts: {
   claudeEnabled?: boolean; jsonResult?: { data: unknown; source: "claude" | "rules" };
   competitorRow?: Record<string, unknown> | null;
+  readQueue?: unknown[][];
 }) {
   const db = { insert: () => ({ values: (v: Record<string, unknown>) => ({ returning: () => Promise.resolve([{ id: "a1", ...v }]) }) }) };
-  const read = { select: () => chainable(opts.competitorRow ? [opts.competitorRow] : []) };
+  let i = 0;
+  const defaultQueue = [opts.competitorRow ? [opts.competitorRow] : []];
+  const read = { select: () => chainable((opts.readQueue ?? defaultQueue)[i++] ?? []) };
   const claude = {
     enabledFor: vi.fn().mockResolvedValue(opts.claudeEnabled ?? true),
     json: vi.fn().mockResolvedValue(opts.jsonResult ?? { data: {}, source: "claude" }),
   };
+  const notifications = { create: vi.fn().mockResolvedValue(null) };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return new CompetitorCreativeAnalysisService(db as any, read as any, claude as any);
+  return new CompetitorCreativeAnalysisService(db as any, read as any, claude as any, notifications as any);
 }
 
 describe("CompetitorCreativeAnalysisService.analyse", () => {
@@ -92,6 +96,32 @@ describe("CompetitorCreativeAnalysisService.analyse", () => {
     expect(row.confidence).toBe("high");
     expect(row.adCount).toBe(1);
     expect(row.inputSource).toBe("meta_api");
+  });
+
+  it("notifies on a creative-theme shift when the new classification differs from the most recent saved one for the competitor", async () => {
+    adLibraryMock.searchAdLibrary.mockResolvedValueOnce([SAMPLE_AD]);
+    const svc = makeService({
+      claudeEnabled: true,
+      readQueue: [[{ id: "c1" }], [{ classification: ["Awareness"] }], [{ name: "Rival Realty" }]],
+      jsonResult: { data: { visualStrategy: "v", copyStrategy: "c", commercialStrategy: "m", classification: ["Price promotion"], confidence: "high" }, source: "claude" },
+    });
+    await svc.analyse("u1", "acme realty", "c1");
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const notify = (svc as any).notifications.create as ReturnType<typeof vi.fn>;
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(notify.mock.calls[0][0].title).toMatch(/creative theme shift/i);
+  });
+
+  it("never notifies when the classification is unchanged from last time", async () => {
+    adLibraryMock.searchAdLibrary.mockResolvedValueOnce([SAMPLE_AD]);
+    const svc = makeService({
+      claudeEnabled: true,
+      readQueue: [[{ id: "c1" }], [{ classification: ["Price promotion"] }]],
+      jsonResult: { data: { visualStrategy: "v", copyStrategy: "c", commercialStrategy: "m", classification: ["Price promotion"], confidence: "high" }, source: "claude" },
+    });
+    await svc.analyse("u1", "acme realty", "c1");
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    expect(((svc as any).notifications.create as ReturnType<typeof vi.fn>)).not.toHaveBeenCalled();
   });
 });
 

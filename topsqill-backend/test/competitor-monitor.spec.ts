@@ -22,7 +22,7 @@ function makePool(opts: { watches: { id: string; owner_id: string; search_terms:
   const pool = {
     query: vi.fn(async (sql: string, params: unknown[] = []) => {
       const s = sql.replace(/\s+/g, " ").trim();
-      if (s.includes("select id, owner_id, search_terms from competitor_watches")) return { rows: opts.watches };
+      if (s.includes("select id, owner_id, search_terms, check_interval_hours from competitor_watches")) return { rows: opts.watches };
       if (s.includes("select fingerprint from competitor_watch_ads")) return { rows: opts.seenByWatch?.[params[0] as string] ?? [] };
       if (s.includes("insert into competitor_watch_ads")) { inserted.push(params); return { rows: [] }; }
       if (s.includes("update competitor_watches set last_checked_at")) { updated.push(params[0] as string); return { rows: [] }; }

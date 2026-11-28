@@ -4,6 +4,7 @@ import { DB, DB_READ, type Database } from "../db/db.module";
 import { competitorCreativeAnalyses, competitors } from "../db/schema";
 import { newId } from "../common/ids";
 import { ClaudeService } from "../ai/claude.service";
+import { NotificationsService } from "../notifications/notifications.service";
 import { env } from "../common/env";
 import { searchAdLibrary, AdLibraryError, type AdLibraryResult } from "./ad-library";
 
@@ -43,6 +44,7 @@ export class CompetitorCreativeAnalysisService {
     @Inject(DB) private readonly db: Database,
     @Inject(DB_READ) private readonly read: Database,
     private readonly claude: ClaudeService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   async analyse(userId: string, searchTerms: string, competitorId?: string) {
@@ -121,6 +123,8 @@ export class CompetitorCreativeAnalysisService {
     const classification = (data.classification ?? []).filter((c) => (CLASSIFICATIONS as readonly string[]).includes(c)).slice(0, 4);
     const confidence = data.confidence === "high" || data.confidence === "medium" ? data.confidence : "low";
 
+    const previous = competitorId ? await this.mostRecentFor(userId, competitorId) : null;
+
     const [row] = await this.db.insert(competitorCreativeAnalyses).values({
       id: newId(), ownerId: userId, competitorId: competitorId ?? null, searchTerms: label.slice(0, 200),
       adCount,
@@ -129,7 +133,36 @@ export class CompetitorCreativeAnalysisService {
       commercialStrategy: data.commercialStrategy.trim().slice(0, 1000),
       classification, confidence, source: "claude", inputSource,
     }).returning();
+
+    if (previous) await this.notifyOnThemeShift(userId, competitorId!, previous, row);
     return row;
+  }
+
+  private async mostRecentFor(userId: string, competitorId: string) {
+    const [row] = await this.read.select().from(competitorCreativeAnalyses)
+      .where(and(eq(competitorCreativeAnalyses.ownerId, userId), eq(competitorCreativeAnalyses.competitorId, competitorId)))
+      .orderBy(desc(competitorCreativeAnalyses.createdAt)).limit(1);
+    return row ?? null;
+  }
+
+  /**
+   * Richer alerts (Module 12 extension): a creative-theme shift, detected by
+   * diffing the new analysis's classification labels against the most
+   * recent previous one saved for the same competitor - never a new AI
+   * call, just a comparison of what's already been structured and stored.
+   */
+  private async notifyOnThemeShift(userId: string, competitorId: string, previous: { classification: string[] }, fresh: { id: string; classification: string[] }) {
+    const before = new Set(previous.classification);
+    const after = new Set(fresh.classification);
+    const changed = before.size !== after.size || [...before].some((c) => !after.has(c));
+    if (!changed || !after.size) return;
+    const [c] = await this.read.select({ name: competitors.name }).from(competitors).where(eq(competitors.id, competitorId)).limit(1);
+    const name = c?.name ?? "A tracked competitor";
+    await this.notifications.create({
+      userId, kind: "competitor", targetType: "competitor-creative-analysis", targetId: fresh.id,
+      title: `Creative theme shift detected for ${name}`,
+      body: `Was ${[...before].join(", ") || "unclassified"} - now ${[...after].join(", ")}. Worth a look, not proof either reads are right.`,
+    }).catch(() => null);
   }
 
   async list(userId: string, competitorId?: string, limit = 20) {

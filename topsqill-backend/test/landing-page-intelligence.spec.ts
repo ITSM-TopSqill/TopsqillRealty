@@ -31,9 +31,12 @@ function makeService(opts: {
   claudeEnabled?: boolean; jsonResult?: { data: unknown; source: "claude" | "rules" };
   competitorRow?: Record<string, unknown> | null;
   fetchResult?: { page: { title: string; description: string; text: string } | null; via: string | null; error: string };
+  readQueue?: unknown[][];
 }) {
   const db = { insert: () => ({ values: (v: Record<string, unknown>) => ({ returning: () => Promise.resolve([{ id: "lp1", ...v }]) }) }) };
-  const read = { select: () => chainable(opts.competitorRow ? [opts.competitorRow] : []) };
+  let i = 0;
+  const defaultQueue = [opts.competitorRow ? [opts.competitorRow] : []];
+  const read = { select: () => chainable((opts.readQueue ?? defaultQueue)[i++] ?? []) };
   const claude = {
     enabledFor: vi.fn().mockResolvedValue(opts.claudeEnabled ?? true),
     json: vi.fn().mockResolvedValue(opts.jsonResult ?? { data: {}, source: "claude" }),
@@ -41,8 +44,9 @@ function makeService(opts: {
   const pageFetcher = {
     fetch: vi.fn().mockResolvedValue(opts.fetchResult ?? { page: { title: "Acme Realty", description: "", text: PAGE_TEXT }, via: "direct", error: "" }),
   };
+  const notifications = { create: vi.fn().mockResolvedValue(null) };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return new LandingPageIntelligenceService(db as any, read as any, claude as any, pageFetcher as any);
+  return new LandingPageIntelligenceService(db as any, read as any, claude as any, pageFetcher as any, notifications as any);
 }
 
 describe("LandingPageIntelligenceService.analyse", () => {
@@ -85,6 +89,30 @@ describe("LandingPageIntelligenceService.analyse", () => {
     expect(row.confidence).toBe("high");
     expect(row.inputSource).toBe("fetched");
     expect(row.url).toBe("https://rival.example/landing");
+  });
+
+  it("notifies on a landing-page change when offers/CTAs/pricing differ from the most recent saved analysis for the competitor", async () => {
+    const svc = makeService({
+      claudeEnabled: true,
+      readQueue: [[{ id: "c1" }], [{ headline: "Old headline", offers: ["5% off"], ctas: ["Call now"], pricingMentioned: "Starts at 70L" }], [{ name: "Rival Realty" }]],
+      jsonResult: { data: GOOD_BREAKDOWN, source: "claude" },
+    });
+    await svc.analyse("u1", "https://rival.example", "c1");
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const notify = (svc as any).notifications.create as ReturnType<typeof vi.fn>;
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(notify.mock.calls[0][0].title).toMatch(/landing page change/i);
+  });
+
+  it("never notifies when nothing material has changed since the last analysis", async () => {
+    const svc = makeService({
+      claudeEnabled: true,
+      readQueue: [[{ id: "c1" }], [{ headline: GOOD_BREAKDOWN.headline, offers: GOOD_BREAKDOWN.offers, ctas: GOOD_BREAKDOWN.ctas, pricingMentioned: GOOD_BREAKDOWN.pricingMentioned }]],
+      jsonResult: { data: GOOD_BREAKDOWN, source: "claude" },
+    });
+    await svc.analyse("u1", "https://rival.example", "c1");
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    expect(((svc as any).notifications.create as ReturnType<typeof vi.fn>)).not.toHaveBeenCalled();
   });
 });
 

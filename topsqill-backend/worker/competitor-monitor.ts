@@ -5,29 +5,31 @@ import { env } from "../src/common/env";
 import { searchAdLibrary, AdLibraryNotConfiguredError, type AdLibraryResult } from "../src/competitive-intelligence/ad-library";
 import { fingerprintAd } from "../src/competitive-intelligence/watch";
 
-/** No more than this many watches re-checked per run, and each watch at most once every CHECK_HOURS - a deliberately conservative pace for an API with no published commercial rate limit. */
+/** No more than this many watches re-checked per run - a deliberately conservative pace for an API with no published commercial rate limit. */
 const BATCH_SIZE = 10;
-const CHECK_HOURS = 6;
+/** Fallback for a watch saved before this column existed; new watches always carry their own value (1-72h, default 6h - see CompetitiveIntelligenceService.createWatch). */
+const DEFAULT_CHECK_HOURS = 6;
 
-type WatchRow = { id: string; owner_id: string; search_terms: string };
+type WatchRow = { id: string; owner_id: string; search_terms: string; check_interval_hours: number | null };
 
 /**
- * Continuous Market Learning (Campaign Evolution spec, Section 11): re-runs
- * each saved competitor search at most once every CHECK_HOURS, in small
- * batches, and notifies the owner only of ads genuinely not seen on a
- * previous check (never on a watch's very first check, which just
- * establishes the baseline - otherwise every new watch would "discover"
- * everything that was already running).
+ * Continuous Market Learning (Campaign Evolution spec, Section 11), with a
+ * per-watch check frequency (Module 12 extension, Richer Alerts): re-runs
+ * each saved competitor search at most once every `check_interval_hours`
+ * (configurable per watch, 1-72h), in small batches, and notifies the owner
+ * only of ads genuinely not seen on a previous check (never on a watch's
+ * very first check, which just establishes the baseline - otherwise every
+ * new watch would "discover" everything that was already running).
  */
 export async function monitorCompetitors(pool: Pool, notifyQueue?: Queue) {
   if (!env.META_APP_ID || !env.META_APP_SECRET) return { checked: 0, reason: "Meta Ad Library isn't configured" };
 
   const { rows } = await pool.query<WatchRow>(
-    `select id, owner_id, search_terms from competitor_watches
-      where last_checked_at is null or last_checked_at < now() - ($1 || ' hours')::interval
+    `select id, owner_id, search_terms, check_interval_hours from competitor_watches
+      where last_checked_at is null or last_checked_at < now() - (coalesce(check_interval_hours, $1) || ' hours')::interval
       order by last_checked_at asc nulls first
       limit $2`,
-    [CHECK_HOURS, BATCH_SIZE],
+    [DEFAULT_CHECK_HOURS, BATCH_SIZE],
   );
 
   let checked = 0, newAdsTotal = 0;

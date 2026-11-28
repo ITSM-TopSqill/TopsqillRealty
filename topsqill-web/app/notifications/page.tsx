@@ -13,7 +13,7 @@ import type { Notification, Paged } from "@/lib/types";
 export const metadata = { title: "Notifications" };
 export const dynamic = "force-dynamic";
 
-const ICON: Record<string, string> = { connection: "👥", message: "💬", lead: "🎯", match: "🏠", post: "👍", comment: "💬", job: "💼", system: "🛡" };
+const ICON: Record<string, string> = { connection: "👥", message: "💬", lead: "🎯", match: "🏠", post: "👍", comment: "💬", job: "💼", system: "🛡", competitor: "🔍" };
 
 export default async function NotificationsPage() {
   const [user, token] = await Promise.all([getUser(), getToken()]);

@@ -20,6 +20,11 @@ class SearchQueryDto {
 class CreateWatchDto {
   @IsString() @MaxLength(200) searchTerms: string;
   @IsOptional() @IsString() competitorId?: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(72) checkIntervalHours?: number;
+}
+
+class UpdateWatchFrequencyDto {
+  @Type(() => Number) @IsInt() @Min(1) @Max(72) checkIntervalHours: number;
 }
 
 class AnalyseDto {
@@ -126,11 +131,16 @@ export class CompetitiveIntelligenceController {
   @Get("ads") @ApiOperation({ summary: "Search Meta's public Ad Library for real, currently/recently running ads matching a term" })
   search(@CurrentUser() user: AuthUser, @Query() dto: SearchQueryDto) { return this.svc.searchAds(user.id, dto.q, dto.limit ?? 20); }
 
-  @Post("watches") @ApiOperation({ summary: "Save a search for the background worker to re-check on a schedule, notifying only of genuinely new ads" })
-  createWatch(@CurrentUser() user: AuthUser, @Body() dto: CreateWatchDto) { return this.svc.createWatch(user.id, dto.searchTerms, dto.competitorId); }
+  @Post("watches") @ApiOperation({ summary: "Save a search for the background worker to re-check on a schedule (1-72h, default 6h), notifying only of genuinely new ads" })
+  createWatch(@CurrentUser() user: AuthUser, @Body() dto: CreateWatchDto) { return this.svc.createWatch(user.id, dto.searchTerms, dto.competitorId, dto.checkIntervalHours); }
 
   @Get("watches")
   listWatches(@CurrentUser() user: AuthUser) { return this.svc.listWatches(user.id); }
+
+  @Patch("watches/:id/frequency") @ApiOperation({ summary: "Change how often this watch is re-checked (1-72 hours)" })
+  updateWatchFrequency(@CurrentUser() user: AuthUser, @Param("id") id: string, @Body() dto: UpdateWatchFrequencyDto) {
+    return this.svc.updateWatchFrequency(user.id, id, dto.checkIntervalHours);
+  }
 
   @Delete("watches/:id")
   removeWatch(@CurrentUser() user: AuthUser, @Param("id") id: string) { return this.svc.removeWatch(user.id, id); }

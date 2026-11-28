@@ -13,6 +13,7 @@ function chainable(rows: unknown[]) {
   self.from = () => self;
   self.where = () => self;
   self.orderBy = () => self;
+  self.limit = () => Promise.resolve(rows);
   self.then = (resolve: (v: unknown) => void) => resolve(rows);
   return self;
 }
@@ -25,7 +26,8 @@ function makeService(opts: {
 }) {
   const db = {
     select: () => chainable(opts.existingWatches ?? []),
-    insert: () => ({ values: () => ({ returning: () => Promise.resolve([opts.insertedWatch ?? { id: "w1", ownerId: "u1", searchTerms: "realty gurgaon" }]) }) }),
+    insert: () => ({ values: (v: Record<string, unknown>) => ({ returning: () => Promise.resolve([{ ...(opts.insertedWatch ?? { id: "w1", ownerId: "u1", searchTerms: "realty gurgaon" }), ...v }]) }) }),
+    update: () => ({ set: (v: Record<string, unknown>) => ({ where: () => ({ returning: () => Promise.resolve([{ id: "w1", ownerId: "u1", ...v }]) }) }) }),
     delete: () => ({ where: () => Promise.resolve() }),
   };
   const read = { select: () => chainable(opts.existingWatches ?? []) };
@@ -71,6 +73,27 @@ describe("CompetitiveIntelligenceService watch CRUD", () => {
     const svc = makeService({ claudeEnabled: false, existingWatches: [] });
     const row = await svc.createWatch("u1", "realty gurgaon");
     expect(row.searchTerms).toBe("realty gurgaon");
+    expect(row.checkIntervalHours).toBe(6);
+  });
+
+  it("clamps a configurable check frequency to 1-72 hours (Module 12 extension)", async () => {
+    const svc = makeService({ claudeEnabled: false, existingWatches: [] });
+    expect((await svc.createWatch("u1", "term a", undefined, 24)).checkIntervalHours).toBe(24);
+    expect((await svc.createWatch("u1", "term b", undefined, 0.4)).checkIntervalHours).toBe(1);
+    expect((await svc.createWatch("u1", "term c", undefined, 500)).checkIntervalHours).toBe(72);
+  });
+});
+
+describe("CompetitiveIntelligenceService.updateWatchFrequency", () => {
+  it("refuses a watch that doesn't belong to the owner", async () => {
+    const svc = makeService({ claudeEnabled: false, existingWatches: [] });
+    await expect(svc.updateWatchFrequency("u1", "w-not-mine", 12)).rejects.toThrow(/watch could not be found/i);
+  });
+
+  it("updates the frequency, clamped to 1-72 hours", async () => {
+    const svc = makeService({ claudeEnabled: false, existingWatches: [{ id: "w1", ownerId: "u1" }] });
+    const row = await svc.updateWatchFrequency("u1", "w1", 48);
+    expect(row.checkIntervalHours).toBe(48);
   });
 });
 

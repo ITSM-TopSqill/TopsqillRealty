@@ -131,7 +131,7 @@ export class CompetitiveIntelligenceService {
 
   /* --------------------------- continuous monitoring --------------------------- */
 
-  async createWatch(userId: string, searchTerms: string, competitorId?: string) {
+  async createWatch(userId: string, searchTerms: string, competitorId?: string, checkIntervalHours?: number) {
     const term = searchTerms.trim();
     if (!term) throw new BadRequestException("A search term is needed.");
     const existing = await this.read.select().from(competitorWatches).where(eq(competitorWatches.ownerId, userId));
@@ -141,7 +141,10 @@ export class CompetitiveIntelligenceService {
       const [owned] = await this.read.select({ id: competitors.id }).from(competitors).where(and(eq(competitors.id, competitorId), eq(competitors.ownerId, userId))).limit(1);
       if (!owned) throw new NotFoundException("That competitor could not be found.");
     }
-    const [row] = await this.db.insert(competitorWatches).values({ id: newId(), ownerId: userId, searchTerms: term.slice(0, 200), competitorId: competitorId ?? null }).returning();
+    const [row] = await this.db.insert(competitorWatches).values({
+      id: newId(), ownerId: userId, searchTerms: term.slice(0, 200), competitorId: competitorId ?? null,
+      checkIntervalHours: clampInterval(checkIntervalHours),
+    }).returning();
     return row;
   }
 
@@ -150,10 +153,24 @@ export class CompetitiveIntelligenceService {
     return { items: rows };
   }
 
+  /** Richer alerts (Module 12 extension): how often a watch is re-checked is configurable per watch, not a single fixed global pace. */
+  async updateWatchFrequency(userId: string, id: string, checkIntervalHours: number) {
+    const [row] = await this.db.select().from(competitorWatches).where(and(eq(competitorWatches.id, id), eq(competitorWatches.ownerId, userId))).limit(1);
+    if (!row) throw new NotFoundException("That watch could not be found.");
+    const [updated] = await this.db.update(competitorWatches).set({ checkIntervalHours: clampInterval(checkIntervalHours) }).where(eq(competitorWatches.id, id)).returning();
+    return updated;
+  }
+
   async removeWatch(userId: string, id: string) {
     const [row] = await this.db.select().from(competitorWatches).where(and(eq(competitorWatches.id, id), eq(competitorWatches.ownerId, userId))).limit(1);
     if (!row) throw new NotFoundException("That watch could not be found.");
     await this.db.delete(competitorWatches).where(eq(competitorWatches.id, id));
     return { ok: true };
   }
+}
+
+/** 1-72 hours - frequent enough to be useful, never so frequent it hammers an API with no published commercial rate limit. */
+function clampInterval(hours?: number): number {
+  if (!hours || !Number.isFinite(hours)) return 6;
+  return Math.min(72, Math.max(1, Math.round(hours)));
 }

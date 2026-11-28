@@ -936,6 +936,8 @@ export const competitorWatches = pgTable("competitor_watches", {
   ownerId: varchar("owner_id", { length: 36 }).notNull(),
   searchTerms: varchar("search_terms", { length: 200 }).notNull(),
   competitorId: varchar("competitor_id", { length: 36 }),  // optional link to a saved `competitors` row
+  // How often (in hours) the worker re-checks this one watch - configurable per watch (Module 12 extension), default matches the old fixed 6-hour pace.
+  checkIntervalHours: integer("check_interval_hours").notNull().default(6),
   lastCheckedAt: timestamp("last_checked_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => ({ ownerIdx: index("competitor_watches_owner_idx").on(t.ownerId, t.createdAt.desc()) }));

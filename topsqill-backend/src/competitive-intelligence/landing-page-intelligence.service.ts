@@ -4,6 +4,7 @@ import { DB, DB_READ, type Database } from "../db/db.module";
 import { competitorLandingPageAnalyses, competitors } from "../db/schema";
 import { newId } from "../common/ids";
 import { ClaudeService } from "../ai/claude.service";
+import { NotificationsService } from "../notifications/notifications.service";
 import { PageFetcher } from "../ai/page-fetcher.service";
 import { checkUrl, FetchError } from "../common/safe-fetch";
 
@@ -36,6 +37,7 @@ export class LandingPageIntelligenceService {
     @Inject(DB_READ) private readonly read: Database,
     private readonly claude: ClaudeService,
     private readonly pageFetcher: PageFetcher,
+    private readonly notifications: NotificationsService,
   ) {}
 
   async analyse(userId: string, url: string, competitorId?: string) {
@@ -111,6 +113,8 @@ export class LandingPageIntelligenceService {
     const confidence = data.confidence === "high" || data.confidence === "medium" ? data.confidence : "low";
     const cap = (arr: unknown, n: number) => (Array.isArray(arr) ? arr.filter((x) => typeof x === "string" && x.trim()).slice(0, n).map((s: string) => s.trim().slice(0, 200)) : []);
 
+    const previous = competitorId ? await this.mostRecentFor(userId, competitorId) : null;
+
     const [row] = await this.db.insert(competitorLandingPageAnalyses).values({
       id: newId(), ownerId: userId, competitorId: competitorId ?? null, url: url?.slice(0, 500) ?? null, pageTitle: pageTitle?.slice(0, 300) ?? null,
       headline: data.headline.trim().slice(0, 300),
@@ -120,7 +124,44 @@ export class LandingPageIntelligenceService {
       formFields: cap(data.formFields, 10),
       confidence, source: "claude", inputSource,
     }).returning();
+
+    if (previous) await this.notifyOnPageChange(userId, competitorId!, previous, row);
     return row;
+  }
+
+  private async mostRecentFor(userId: string, competitorId: string) {
+    const [row] = await this.read.select().from(competitorLandingPageAnalyses)
+      .where(and(eq(competitorLandingPageAnalyses.ownerId, userId), eq(competitorLandingPageAnalyses.competitorId, competitorId)))
+      .orderBy(desc(competitorLandingPageAnalyses.createdAt)).limit(1);
+    return row ?? null;
+  }
+
+  /**
+   * Richer alerts (Module 12 extension): a landing-page change, detected by
+   * diffing the new breakdown's offers/CTAs/pricing against the most recent
+   * previous one saved for the same competitor - never a new AI call or a
+   * scheduled re-fetch, just a comparison of what's already stored from
+   * analyses the member themselves ran.
+   */
+  private async notifyOnPageChange(
+    userId: string, competitorId: string,
+    previous: { offers: string[]; ctas: string[]; pricingMentioned: string | null; headline: string },
+    fresh: { id: string; offers: string[]; ctas: string[]; pricingMentioned: string | null; headline: string },
+  ) {
+    const sameSet = (a: string[], b: string[]) => a.length === b.length && new Set(a).size === new Set([...a, ...b]).size;
+    const changes: string[] = [];
+    if (previous.headline !== fresh.headline) changes.push(`headline changed to "${fresh.headline}"`);
+    if (!sameSet(previous.offers, fresh.offers)) changes.push(`offers changed (${fresh.offers.join(", ") || "none shown now"})`);
+    if (!sameSet(previous.ctas, fresh.ctas)) changes.push(`CTAs changed (${fresh.ctas.join(", ") || "none shown now"})`);
+    if (previous.pricingMentioned !== fresh.pricingMentioned) changes.push(`pricing display changed (${fresh.pricingMentioned ?? "not shown now"})`);
+    if (!changes.length) return;
+    const [c] = await this.read.select({ name: competitors.name }).from(competitors).where(eq(competitors.id, competitorId)).limit(1);
+    const name = c?.name ?? "A tracked competitor";
+    await this.notifications.create({
+      userId, kind: "competitor", targetType: "competitor-landing-page-analysis", targetId: fresh.id,
+      title: `Landing page change detected for ${name}`,
+      body: changes.join("; ").slice(0, 300),
+    }).catch(() => null);
   }
 
   async list(userId: string, competitorId?: string, limit = 20) {

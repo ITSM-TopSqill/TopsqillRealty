@@ -4,7 +4,12 @@ import { useEffect, useState } from "react";
 import { clientApi } from "@/lib/api";
 import type { AdLibraryResult, PatternSummary, CompetitorCreativeAnalysis } from "@/lib/types";
 
-type Watch = { id: string; searchTerms: string; lastCheckedAt: string | null };
+type Watch = { id: string; searchTerms: string; lastCheckedAt: string | null; checkIntervalHours: number };
+
+const FREQUENCY_OPTIONS = [
+  { hours: 1, label: "Every hour" }, { hours: 6, label: "Every 6 hours" },
+  { hours: 12, label: "Every 12 hours" }, { hours: 24, label: "Daily" }, { hours: 72, label: "Every 3 days" },
+];
 
 const CONFIDENCE_COLOR: Record<string, string> = { high: "#12B76A", medium: "#B9850A", low: "#8D8AA3" };
 
@@ -84,6 +89,11 @@ export function CompetitorSearch({ initialQuery, competitorId, competitorName }:
 
   async function removeWatch(id: string) {
     try { await clientApi(`/v1/competitive-intelligence/watches/${id}`, { method: "DELETE" }); await refreshWatches(); }
+    catch (e) { setError((e as Error).message || "Something went wrong."); }
+  }
+
+  async function updateWatchFrequency(id: string, checkIntervalHours: number) {
+    try { await clientApi(`/v1/competitive-intelligence/watches/${id}/frequency`, { method: "PATCH", body: { checkIntervalHours } }); await refreshWatches(); }
     catch (e) { setError((e as Error).message || "Something went wrong."); }
   }
 
@@ -175,9 +185,14 @@ export function CompetitorSearch({ initialQuery, competitorId, competitorName }:
           <p className="small muted" style={{ marginTop: 2 }}>Re-checked every few hours. You&apos;ll get a notification only when a genuinely new ad shows up - never on the first check.</p>
           <div className="col" style={{ gap: 6, marginTop: 8 }}>
             {watches.map((w) => (
-              <div key={w.id} className="spread" style={{ gap: 8 }}>
+              <div key={w.id} className="spread" style={{ gap: 8, flexWrap: "wrap" }}>
                 <span className="small">{w.searchTerms}{w.lastCheckedAt ? <span className="muted"> · last checked {new Date(w.lastCheckedAt).toLocaleString("en-IN")}</span> : <span className="muted"> · not checked yet</span>}</span>
-                <button type="button" className="linklike small" onClick={() => removeWatch(w.id)}>Remove</button>
+                <div className="row" style={{ gap: 8 }}>
+                  <select aria-label={`Check frequency for ${w.searchTerms}`} value={w.checkIntervalHours} onChange={(e) => updateWatchFrequency(w.id, Number(e.target.value))}>
+                    {FREQUENCY_OPTIONS.map((f) => <option key={f.hours} value={f.hours}>{f.label}</option>)}
+                  </select>
+                  <button type="button" className="linklike small" onClick={() => removeWatch(w.id)}>Remove</button>
+                </div>
               </div>
             ))}
           </div>
