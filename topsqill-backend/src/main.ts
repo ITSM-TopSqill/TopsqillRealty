@@ -6,6 +6,7 @@ import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
 import { AppModule } from "./app.module";
 import { env, isProd } from "./common/env";
 import { isLocalStorage } from "./media/storage";
+import { AutonomousGrowthService } from "./competitive-intelligence/autonomous-growth.service";
 
 async function bootstrap() {
   const app = await NestFactory.create<NestFastifyApplication>(
@@ -67,5 +68,15 @@ async function bootstrap() {
 
   await app.listen({ port: env.PORT, host: "0.0.0.0" });
   new Logger("bootstrap").log(`Topsqill.ai API listening on ${env.PORT} (${env.NODE_ENV})`);
+
+  // Autonomous Growth Strategist (Module 13): checked every 15 minutes. Lives here, not in
+  // worker/, so it reuses MarketGapAnalysisService/CompetitiveStrategyService/
+  // AudienceStrategyService directly - one source of truth for what counts as a real,
+  // evidence-grounded suggestion - instead of re-implementing their prompts in raw SQL.
+  // Each due business is claimed with a single conditional UPDATE before it's worked
+  // (see AutonomousGrowthService.claim), so running more than one API instance never
+  // double-runs the same business.
+  const autonomousGrowth = app.get(AutonomousGrowthService);
+  setInterval(() => autonomousGrowth.runDueBusinesses().catch((e) => new Logger("autonomous-growth").error(e.message)), 15 * 60_000);
 }
 bootstrap();

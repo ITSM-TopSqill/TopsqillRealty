@@ -854,6 +854,10 @@ export const businesses = pgTable("businesses", {
   salesCycle: varchar("sales_cycle", { length: 60 }),
   marketingBudgetInr: bigint("marketing_budget_inr", { mode: "number" }),
   existingChannels: jsonb("existing_channels").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+  // Autonomous Growth Strategist (Module 13): off by default - a member opts in per business.
+  autonomousGrowthEnabled: boolean("autonomous_growth_enabled").notNull().default(false),
+  autonomousGrowthIntervalDays: integer("autonomous_growth_interval_days").notNull().default(7),
+  autonomousGrowthLastRunAt: timestamp("autonomous_growth_last_run_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => ({ ownerIdx: index("businesses_owner_idx").on(t.ownerId, t.createdAt.desc()) }));
@@ -1128,3 +1132,28 @@ export const audienceStrategies = pgTable("audience_strategies", {
   source: varchar("source", { length: 10 }).notNull().default("claude"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => ({ ownerIdx: index("audience_strategies_owner_idx").on(t.ownerId, t.createdAt.desc()) }));
+
+/**
+ * Autonomous Growth Strategist (Module 13): an audit trail of each
+ * scheduled run - what it produced (or why it produced nothing). Every
+ * item it creates still lands in the member's normal approve/reject queue
+ * (market_gap_analyses, competitive_strategies, audience_strategies) -
+ * nothing here is ever auto-applied; this table only records what ran.
+ */
+export const autonomousGrowthRuns = pgTable("autonomous_growth_runs", {
+  id: varchar("id", { length: 36 }).primaryKey(),
+  ownerId: varchar("owner_id", { length: 36 }).notNull(),
+  businessId: varchar("business_id", { length: 36 }).notNull(),
+  status: varchar("status", { length: 12 }).notNull(),  // 'completed' | 'skipped' | 'failed'
+  reason: text("reason"),                                 // why skipped/failed, or a short summary when completed
+  marketGapAnalysisId: varchar("market_gap_analysis_id", { length: 36 }),
+  competitiveStrategyId: varchar("competitive_strategy_id", { length: 36 }),
+  audienceStrategyId: varchar("audience_strategy_id", { length: 36 }),
+  opportunityCount: integer("opportunity_count").notNull().default(0),
+  strategyCount: integer("strategy_count").notNull().default(0),
+  segmentCount: integer("segment_count").notNull().default(0),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => ({
+  ownerIdx: index("autonomous_growth_runs_owner_idx").on(t.ownerId, t.createdAt.desc()),
+  businessIdx: index("autonomous_growth_runs_business_idx").on(t.businessId, t.createdAt.desc()),
+}));

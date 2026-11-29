@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { clientApi } from "@/lib/api";
+import { AutonomousGrowthPanel } from "@/components/AutonomousGrowthPanel";
 import type { Competitor, MarketGapAnalysis, CompetitiveStrategyBatch, CreativeConceptBatch, AudienceStrategyBatch } from "@/lib/types";
 
 type Business = { id: string; name: string };
@@ -184,6 +185,8 @@ export function MarketStrategyWorkspace() {
         {stratError ? <p className="error small" style={{ marginTop: 8 }}>{stratError}</p> : null}
         {audienceError ? <p className="error small" style={{ marginTop: 8 }}>{audienceError}</p> : null}
       </div>
+
+      {businessId ? <AutonomousGrowthPanel key={businessId} businessId={businessId} /> : null}
 
       {gap ? (
         <div className="card pad">

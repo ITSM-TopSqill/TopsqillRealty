@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from "@nestjs/common";
 import { ApiTags, ApiOperation } from "@nestjs/swagger";
-import { IsOptional, IsString, MaxLength, IsInt, Min, Max, IsIn, IsArray, ArrayMinSize, ArrayMaxSize, ValidateNested } from "class-validator";
+import { IsOptional, IsString, MaxLength, IsInt, Min, Max, IsIn, IsArray, ArrayMinSize, ArrayMaxSize, ValidateNested, IsBoolean } from "class-validator";
 import { Type } from "class-transformer";
 import { CompetitiveIntelligenceService } from "./competitive-intelligence.service";
 import { CompetitorDiscoveryService, CATEGORIES, type Category } from "./competitor-discovery.service";
@@ -10,6 +10,7 @@ import { CompetitiveStrategyService } from "./competitive-strategy.service";
 import { CreativeOpportunityService } from "./creative-opportunity.service";
 import { AudienceStrategyService } from "./audience-strategy.service";
 import { LandingPageIntelligenceService } from "./landing-page-intelligence.service";
+import { AutonomousGrowthService } from "./autonomous-growth.service";
 import { CurrentUser, AuthUser } from "../auth/public.decorator";
 
 class SearchQueryDto {
@@ -99,6 +100,12 @@ class AnalyseLandingPageManualDto {
   @IsOptional() @IsString() competitorId?: string;
 }
 
+class SetAutonomousGrowthDto {
+  @IsString() businessId: string;
+  @IsBoolean() enabled: boolean;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(30) intervalDays?: number;
+}
+
 /**
  * Competitive Intelligence: competitor discovery (Module 1), a real,
  * on-demand search of Meta's public Ad Library (Module 2, the one source
@@ -119,6 +126,7 @@ export class CompetitiveIntelligenceController {
     private readonly concepts: CreativeOpportunityService,
     private readonly audiences: AudienceStrategyService,
     private readonly landingPages: LandingPageIntelligenceService,
+    private readonly autonomousGrowth: AutonomousGrowthService,
   ) {}
 
   /* ------------------------------ dashboard ------------------------------ */
@@ -258,4 +266,17 @@ export class CompetitiveIntelligenceController {
   listLandingPages(@CurrentUser() user: AuthUser, @Query("competitorId") competitorId?: string, @Query("limit") limit?: string) {
     return this.landingPages.list(user.id, competitorId, limit ? Number(limit) : undefined);
   }
+
+  /* ------------------------------ autonomous growth strategist ------------------------------ */
+
+  @Get("autonomous-growth") @ApiOperation({ summary: "Whether the Autonomous Growth Strategist is on for this business, and how often it runs" })
+  getAutonomousGrowth(@CurrentUser() user: AuthUser, @Query("businessId") businessId: string) { return this.autonomousGrowth.getConfig(user.id, businessId); }
+
+  @Patch("autonomous-growth") @ApiOperation({ summary: "Turn the Autonomous Growth Strategist on or off for a business, and set how often it runs (1-30 days)" })
+  setAutonomousGrowth(@CurrentUser() user: AuthUser, @Body() dto: SetAutonomousGrowthDto) {
+    return this.autonomousGrowth.setConfig(user.id, dto.businessId, { enabled: dto.enabled, intervalDays: dto.intervalDays });
+  }
+
+  @Get("autonomous-growth/runs") @ApiOperation({ summary: "Past autonomous runs for this business - what each one found, or why it didn't run" })
+  listAutonomousGrowthRuns(@CurrentUser() user: AuthUser, @Query("businessId") businessId: string) { return this.autonomousGrowth.listRuns(user.id, businessId); }
 }

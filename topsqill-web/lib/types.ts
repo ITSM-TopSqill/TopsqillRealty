@@ -198,6 +198,12 @@ export type LandingPageAnalysis = {
   confidence: "low" | "medium" | "high"; inputSource: "fetched" | "manual"; createdAt: string;
 };
 
+export type AutonomousGrowthConfig = { enabled: boolean; intervalDays: number; lastRunAt: string | null };
+export type AutonomousGrowthRun = {
+  id: string; status: "completed" | "skipped" | "failed"; reason: string | null;
+  opportunityCount: number; strategyCount: number; segmentCount: number; createdAt: string;
+};
+
 export type ModuleTally = { batches: number; total: number; approved: number; rejected: number; pending: number };
 
 export type CompetitiveDashboard = {
