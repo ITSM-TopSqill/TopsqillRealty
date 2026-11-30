@@ -7,6 +7,7 @@ import { CreativeIntelligencePanel } from "@/components/CreativeIntelligencePane
 import type { Competitor, MarketGapAnalysis, CompetitiveStrategyBatch, CreativeConceptBatch, AudienceStrategyBatch } from "@/lib/types";
 
 type Business = { id: string; name: string };
+type MyListing = { id: string; title: string; status: string };
 const CONFIDENCE_COLOR: Record<string, string> = { high: "#12B76A", medium: "#B9850A", low: "#8D8AA3" };
 
 /**
@@ -21,6 +22,9 @@ const CONFIDENCE_COLOR: Record<string, string> = { high: "#12B76A", medium: "#B9
 export function MarketStrategyWorkspace() {
   const [businesses, setBusinesses] = useState<Business[]>([]);
   const [businessId, setBusinessId] = useState("");
+  const [myListings, setMyListings] = useState<MyListing[]>([]);
+  const [listingId, setListingId] = useState("");
+  const [groundIn, setGroundIn] = useState<"business" | "listing">("business");
   const [competitors, setCompetitors] = useState<Competitor[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
 
@@ -42,8 +46,12 @@ export function MarketStrategyWorkspace() {
 
   useEffect(() => {
     clientApi<{ items: Business[] }>("/v1/business").then((r) => { setBusinesses(r.items); if (r.items[0]) setBusinessId(r.items[0].id); }).catch(() => {});
+    clientApi<{ items: MyListing[] }>("/v1/listings/mine").then((r) => { setMyListings(r.items); if (r.items[0]) setListingId(r.items[0].id); }).catch(() => {});
     clientApi<{ items: Competitor[] }>("/v1/competitive-intelligence/competitors").then((r) => setCompetitors(r.items.filter((c) => c.status === "accepted"))).catch(() => {});
   }, []);
+
+  const groundingId = groundIn === "listing" ? listingId : businessId;
+  const groundingBody = groundIn === "listing" ? { listingId: listingId || undefined } : { businessId: businessId || undefined };
 
   function toggle(id: string) {
     setSelected((s) => { const next = new Set(s); if (next.has(id)) next.delete(id); else if (next.size < 5) next.add(id); return next; });
@@ -54,7 +62,7 @@ export function MarketStrategyWorkspace() {
     setGapBusy(true); setGapError(""); setGap(null); setStrategyBatch(null);
     try {
       const row = await clientApi<MarketGapAnalysis>("/v1/competitive-intelligence/market-gaps", {
-        method: "POST", body: { businessId: businessId || undefined, competitorIds: [...selected] },
+        method: "POST", body: { ...groundingBody, competitorIds: [...selected] },
       });
       setGap(row);
     } catch (e) { setGapError((e as Error).message || "Something went wrong."); }
@@ -74,7 +82,7 @@ export function MarketStrategyWorkspace() {
     setStratBusy(true); setStratError("");
     try {
       const row = await clientApi<CompetitiveStrategyBatch>("/v1/competitive-intelligence/strategies", {
-        method: "POST", body: { businessId: businessId || undefined, competitorIds: [...selected], marketGapAnalysisId: gap?.id },
+        method: "POST", body: { ...groundingBody, competitorIds: [...selected], marketGapAnalysisId: gap?.id },
       });
       setStrategyBatch(row);
     } catch (e) { setStratError((e as Error).message || "Something went wrong."); }
@@ -148,15 +156,37 @@ export function MarketStrategyWorkspace() {
         <b>Market Gap &amp; Strategy</b>
         <p className="small muted" style={{ marginTop: 2 }}>Compare your business against tracked competitors to find real opportunities, then generate differentiation strategies grounded in the evidence.</p>
 
+        {myListings.length ? (
+          <div className="row" style={{ gap: 14, marginTop: 10, flexWrap: "wrap", alignItems: "center" }}>
+            <label className="small" style={{ display: "flex", alignItems: "center", gap: 4, cursor: "pointer" }}>
+              <input type="radio" name="ground-in" checked={groundIn === "business"} onChange={() => setGroundIn("business")} /> Business profile
+            </label>
+            <label className="small" style={{ display: "flex", alignItems: "center", gap: 4, cursor: "pointer" }}>
+              <input type="radio" name="ground-in" checked={groundIn === "listing"} onChange={() => setGroundIn("listing")} /> A real estate listing
+            </label>
+          </div>
+        ) : null}
+
         <div className="row" style={{ gap: 12, marginTop: 10, flexWrap: "wrap" }}>
-          {businesses.length ? (
-            <div className="field" style={{ margin: 0 }}>
-              <label htmlFor="mg-biz">Business profile</label>
-              <select id="mg-biz" value={businessId} onChange={(e) => setBusinessId(e.target.value)}>
-                {businesses.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-              </select>
-            </div>
-          ) : <p className="small muted">Add a business profile first, so opportunities are grounded in your real positioning.</p>}
+          {groundIn === "business" ? (
+            businesses.length ? (
+              <div className="field" style={{ margin: 0 }}>
+                <label htmlFor="mg-biz">Business profile</label>
+                <select id="mg-biz" value={businessId} onChange={(e) => setBusinessId(e.target.value)}>
+                  {businesses.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                </select>
+              </div>
+            ) : <p className="small muted">Add a business profile first, so opportunities are grounded in your real positioning.</p>
+          ) : (
+            myListings.length ? (
+              <div className="field" style={{ margin: 0 }}>
+                <label htmlFor="mg-listing">Listing</label>
+                <select id="mg-listing" value={listingId} onChange={(e) => setListingId(e.target.value)}>
+                  {myListings.map((l) => <option key={l.id} value={l.id}>{l.title} ({l.status})</option>)}
+                </select>
+              </div>
+            ) : <p className="small muted">You have no listings yet.</p>
+          )}
         </div>
 
         {competitors.length ? (
@@ -174,11 +204,11 @@ export function MarketStrategyWorkspace() {
         ) : <p className="small muted" style={{ marginTop: 10 }}>No accepted competitors yet - accept at least one on the Competitive Intelligence page first.</p>}
 
         <div className="row" style={{ gap: 8, marginTop: 12, flexWrap: "wrap" }}>
-          <button type="button" className="btn btn-ai" disabled={gapBusy || !businessId} onClick={findGaps}>{gapBusy ? "Finding…" : "🔎 Find market-gap opportunities"}</button>
-          <button type="button" className="btn btn-o" disabled={stratBusy || !businessId} onClick={generateStrategies} title={gap ? "Builds on this analysis's approved opportunities" : "Generate strategies directly from business + competitors"}>
+          <button type="button" className="btn btn-ai" disabled={gapBusy || !groundingId} onClick={findGaps}>{gapBusy ? "Finding…" : "🔎 Find market-gap opportunities"}</button>
+          <button type="button" className="btn btn-o" disabled={stratBusy || !groundingId} onClick={generateStrategies} title={gap ? "Builds on this analysis's approved opportunities" : "Generate strategies directly from business/listing + competitors"}>
             {stratBusy ? "Generating…" : "🎯 Generate strategies"}
           </button>
-          <button type="button" className="btn btn-o" disabled={audienceBusy || !businessId} onClick={findAudienceSegments} title="Audience hypotheses from your business profile and saved CRM segments - competitors are optional context, not required">
+          <button type="button" className="btn btn-o" disabled={audienceBusy || !businessId || groundIn === "listing"} onClick={findAudienceSegments} title="Audience hypotheses from your business profile and saved CRM segments - not available yet for a listing">
             {audienceBusy ? "Finding…" : "👥 Find audience segments"}
           </button>
         </div>
@@ -224,7 +254,7 @@ export function MarketStrategyWorkspace() {
                       </button>
                     ) : null}
                   </div>
-                  {conceptBatches[o.id] ? <ConceptList batch={conceptBatches[o.id]} businessId={businessId} onResolve={(cid, status) => resolveConcept(o.id, conceptBatches[o.id].id, cid, status)} /> : null}
+                  {conceptBatches[o.id] ? <ConceptList batch={conceptBatches[o.id]} businessId={groundIn === "business" ? businessId : ""} listingId={groundIn === "listing" ? listingId : ""} onResolve={(cid, status) => resolveConcept(o.id, conceptBatches[o.id].id, cid, status)} /> : null}
                 </div>
               );
             })}
@@ -261,7 +291,7 @@ export function MarketStrategyWorkspace() {
                       </button>
                     ) : null}
                   </div>
-                  {conceptBatches[s.id] ? <ConceptList batch={conceptBatches[s.id]} businessId={businessId} onResolve={(cid, status) => resolveConcept(s.id, conceptBatches[s.id].id, cid, status)} /> : null}
+                  {conceptBatches[s.id] ? <ConceptList batch={conceptBatches[s.id]} businessId={groundIn === "business" ? businessId : ""} listingId={groundIn === "listing" ? listingId : ""} onResolve={(cid, status) => resolveConcept(s.id, conceptBatches[s.id].id, cid, status)} /> : null}
                 </div>
               );
             })}
@@ -307,18 +337,18 @@ export function MarketStrategyWorkspace() {
   );
 }
 
-function ConceptList({ batch, businessId, onResolve }: { batch: CreativeConceptBatch; businessId: string; onResolve: (conceptId: string, status: "approved" | "rejected") => void }) {
+function ConceptList({ batch, businessId, listingId, onResolve }: { batch: CreativeConceptBatch; businessId: string; listingId?: string; onResolve: (conceptId: string, status: "approved" | "rejected") => void }) {
   return (
     <div className="col" style={{ gap: 8, marginTop: 10 }}>
       {batch.concepts.map((c) => (
-        <ConceptCard key={c.id} batchId={batch.id} concept={c} decision={batch.decisions[c.id]} businessId={businessId} onResolve={onResolve} />
+        <ConceptCard key={c.id} batchId={batch.id} concept={c} decision={batch.decisions[c.id]} businessId={businessId} listingId={listingId} onResolve={onResolve} />
       ))}
     </div>
   );
 }
 
-function ConceptCard({ batchId, concept: c, decision, businessId, onResolve }: {
-  batchId: string; concept: CreativeConceptBatch["concepts"][number]; decision?: "approved" | "rejected"; businessId: string;
+function ConceptCard({ batchId, concept: c, decision, businessId, listingId, onResolve }: {
+  batchId: string; concept: CreativeConceptBatch["concepts"][number]; decision?: "approved" | "rejected"; businessId: string; listingId?: string;
   onResolve: (conceptId: string, status: "approved" | "rejected") => void;
 }) {
   const [budgetInr, setBudgetInr] = useState("10000");
@@ -331,9 +361,13 @@ function ConceptCard({ batchId, concept: c, decision, businessId, onResolve }: {
     if (!amount || amount <= 0) { setError("Enter a real budget."); return; }
     setBusy(true); setError("");
     try {
-      const row = await clientApi<{ id: string }>(`/v1/competitive-intelligence/concepts/${batchId}/items/${c.id}/create-campaign`, {
-        method: "POST", body: { businessId, budgetInr: amount },
-      });
+      const row = listingId
+        ? await clientApi<{ id: string }>("/v1/campaigns/from-concept", {
+            method: "POST", body: { listingId, creativeConceptBatchId: batchId, conceptId: c.id, budgetInr: amount },
+          })
+        : await clientApi<{ id: string }>(`/v1/competitive-intelligence/concepts/${batchId}/items/${c.id}/create-campaign`, {
+            method: "POST", body: { businessId, budgetInr: amount },
+          });
       setCreated(row);
     } catch (e) { setError((e as Error).message || "Something went wrong."); }
     finally { setBusy(false); }
@@ -359,13 +393,19 @@ function ConceptCard({ batchId, concept: c, decision, businessId, onResolve }: {
         {decision === "approved" && !created ? (
           <>
             <input type="number" min={1} value={budgetInr} onChange={(e) => setBudgetInr(e.target.value)} style={{ width: 110 }} aria-label="Budget in rupees" />
-            <button type="button" className="btn btn-o sm" disabled={busy} onClick={createCampaign}>{busy ? "Creating…" : "📣 Create draft campaign"}</button>
+            <button type="button" className="btn btn-o sm" disabled={busy} onClick={createCampaign}>
+              {busy ? "Creating…" : listingId ? "📣 Create real campaign for this listing" : "📣 Create draft campaign"}
+            </button>
           </>
         ) : null}
       </div>
       {created ? (
         <p className="small" style={{ marginTop: 6, color: "#12B76A" }}>
-          Draft campaign created. Review and launch it from <a href={`/business/${businessId}`}>this business&apos;s plans</a>.
+          {listingId ? (
+            <>Real draft campaign created, with this concept&apos;s own copy. Review and launch it from <a href={`/campaigns/${created.id}`}>the campaign</a>.</>
+          ) : (
+            <>Draft campaign created. Review and launch it from <a href={`/business/${businessId}`}>this business&apos;s plans</a>.</>
+          )}
         </p>
       ) : null}
       {error ? <p className="error small" style={{ marginTop: 6 }}>{error}</p> : null}
