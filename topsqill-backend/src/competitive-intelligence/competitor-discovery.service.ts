@@ -51,6 +51,10 @@ export class CompetitorDiscoveryService {
       status: "accepted", source: "manual",
       notes: input.notes?.trim().slice(0, 2000) || null,
     }).returning();
+
+    // A manually-added competitor is accepted immediately, with no separate accept step to hang the
+    // alert off - so the emerging-competitor alert (see setStatus) has to fire here too.
+    await this.notifyIfEmerging(userId, row);
     return row;
   }
 
@@ -65,16 +69,22 @@ export class CompetitorDiscoveryService {
     const [updated] = await this.db.update(competitors).set({ status, updatedAt: new Date() })
       .where(eq(competitors.id, id)).returning();
 
-    // Richer alerts (Module 12): accepting a genuinely emerging competitor is itself worth flagging -
-    // these move fast, and the member may not otherwise notice they just started tracking one.
-    if (status === "accepted" && updated.category === "emerging") {
-      await this.notifications.create({
-        userId, kind: "competitor", targetType: "competitor", targetId: updated.id,
-        title: `Now tracking an emerging competitor: ${updated.name}`,
-        body: "Emerging competitors can shift strategy fast - worth checking their ads and positioning more often than an established one.",
-      }).catch(() => null);
-    }
+    if (status === "accepted") await this.notifyIfEmerging(userId, updated);
     return updated;
+  }
+
+  /**
+   * Richer alerts (Module 12): accepting (or directly adding) a genuinely
+   * emerging competitor is itself worth flagging - these move fast, and
+   * the member may not otherwise notice they just started tracking one.
+   */
+  private async notifyIfEmerging(userId: string, row: typeof competitors.$inferSelect) {
+    if (row.category !== "emerging") return;
+    await this.notifications.create({
+      userId, kind: "competitor", targetType: "competitor", targetId: row.id,
+      title: `Now tracking an emerging competitor: ${row.name}`,
+      body: "Emerging competitors can shift strategy fast - worth checking their ads and positioning more often than an established one.",
+    }).catch(() => null);
   }
 
   async remove(userId: string, id: string) {
