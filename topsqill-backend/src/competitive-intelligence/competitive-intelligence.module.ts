@@ -10,12 +10,13 @@ import { AudienceStrategyService } from "./audience-strategy.service";
 import { LandingPageIntelligenceService } from "./landing-page-intelligence.service";
 import { AutonomousGrowthService } from "./autonomous-growth.service";
 import { EvidenceAuditService } from "./evidence-audit.service";
+import { CreativeIntelligenceService } from "./creative-intelligence.service";
 import { CompetitiveIntelligenceController } from "./competitive-intelligence.controller";
 
 const PROVIDERS = [
   CompetitiveIntelligenceService, CompetitorDiscoveryService, CompetitorCreativeAnalysisService,
   MarketGapAnalysisService, CompetitiveStrategyService, CreativeOpportunityService, AudienceStrategyService,
-  LandingPageIntelligenceService, AutonomousGrowthService, EvidenceAuditService,
+  LandingPageIntelligenceService, AutonomousGrowthService, EvidenceAuditService, CreativeIntelligenceService,
 ];
 
 @Module({

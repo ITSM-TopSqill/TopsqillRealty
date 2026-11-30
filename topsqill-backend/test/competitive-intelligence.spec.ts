@@ -21,7 +21,7 @@ function chainable(rows: unknown[]) {
 function makeService(opts: {
   claudeEnabled: boolean; askResult?: string | null; existingWatches?: Record<string, unknown>[]; insertedWatch?: Record<string, unknown>;
   modules?: Partial<{
-    discovery: unknown; analysis: unknown; landingPages: unknown; gaps: unknown; strategies: unknown; concepts: unknown; audiences: unknown; genericCampaigns: unknown;
+    discovery: unknown; analysis: unknown; landingPages: unknown; gaps: unknown; strategies: unknown; concepts: unknown; audiences: unknown; creativeIntelligence: unknown; genericCampaigns: unknown;
   }>;
 }) {
   const db = {
@@ -42,7 +42,7 @@ function makeService(opts: {
     db as any, read as any, claude as any,
     (m.discovery ?? emptyList()) as any, (m.analysis ?? emptyList()) as any, (m.gaps ?? emptyList()) as any,
     (m.strategies ?? emptyList()) as any, (m.concepts ?? emptyList()) as any, (m.audiences ?? emptyList()) as any,
-    (m.landingPages ?? emptyList()) as any, (m.genericCampaigns ?? emptyList()) as any,
+    (m.landingPages ?? emptyList()) as any, (m.creativeIntelligence ?? emptyList()) as any, (m.genericCampaigns ?? emptyList()) as any,
   );
 }
 
@@ -135,6 +135,7 @@ describe("CompetitiveIntelligenceService.dashboard", () => {
         strategies: { list: vi.fn().mockResolvedValue({ items: [] }) },
         concepts: { list: vi.fn().mockResolvedValue({ items: [] }) },
         audiences: { list: vi.fn().mockResolvedValue({ items: [] }) },
+        creativeIntelligence: { list: vi.fn().mockResolvedValue({ items: [{ decisions: {}, findings: [{ id: "f1" }] }] }) },
         genericCampaigns: { list: vi.fn().mockResolvedValue({ items: [{ sourceConceptId: "c1" }, { sourceConceptId: null }] }) },
       },
     });
@@ -142,6 +143,7 @@ describe("CompetitiveIntelligenceService.dashboard", () => {
     expect(row.competitors).toEqual({ total: 4, accepted: 2, suggested: 1, rejected: 1 });
     expect(row.creativeAnalyses.total).toBe(1);
     expect(row.landingPageAnalyses.total).toBe(1);
+    expect(row.creativeIntelligence).toEqual({ batches: 1, total: 1, approved: 0, rejected: 0, pending: 1 });
     expect(row.marketGaps).toEqual({ batches: 1, total: 3, approved: 1, rejected: 1, pending: 1 });
     expect(row.campaigns).toEqual({ total: 2, fromConcepts: 1 });
   });

@@ -70,6 +70,7 @@ export function CompetitiveDashboardView() {
           <ModuleCard title="Differentiation strategies" href="/market-strategy" tally={data.strategies} unit="strategy" unitPlural="strategies" />
           <ModuleCard title="Creative concepts" href="/market-strategy" tally={data.concepts} unit="concept" unitPlural="concepts" />
           <ModuleCard title="Audience segments" href="/market-strategy" tally={data.audienceStrategies} unit="segment" unitPlural="segments" />
+          <ModuleCard title="Creative intelligence findings" href="/market-strategy" tally={data.creativeIntelligence} unit="finding" unitPlural="findings" />
           <StatCard title="Draft campaigns" href={businessId ? `/business/${businessId}` : "/market-strategy"}
             lines={
               "available" in data.campaigns

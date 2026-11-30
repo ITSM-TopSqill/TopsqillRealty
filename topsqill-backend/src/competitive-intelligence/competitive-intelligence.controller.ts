@@ -12,6 +12,7 @@ import { AudienceStrategyService } from "./audience-strategy.service";
 import { LandingPageIntelligenceService } from "./landing-page-intelligence.service";
 import { AutonomousGrowthService } from "./autonomous-growth.service";
 import { EvidenceAuditService } from "./evidence-audit.service";
+import { CreativeIntelligenceService } from "./creative-intelligence.service";
 import { CurrentUser, AuthUser } from "../auth/public.decorator";
 
 class SearchQueryDto {
@@ -60,6 +61,11 @@ class SetCompetitorStatusDto { @IsIn(["accepted", "rejected"]) status: "accepted
 class AnalyseGapDto {
   @IsOptional() @IsString() businessId?: string;
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(5) @IsString({ each: true }) competitorIds: string[];
+}
+
+class AnalyseCreativeIntelligenceDto {
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(5) @IsString({ each: true }) competitorIds: string[];
+  @IsOptional() @IsArray() @ArrayMaxSize(8) @IsString({ each: true }) campaignIds?: string[];
 }
 
 class GenerateStrategyDto {
@@ -129,6 +135,7 @@ export class CompetitiveIntelligenceController {
     private readonly landingPages: LandingPageIntelligenceService,
     private readonly autonomousGrowth: AutonomousGrowthService,
     private readonly evidenceAudit: EvidenceAuditService,
+    private readonly creativeIntelligence: CreativeIntelligenceService,
   ) {}
 
   /* ------------------------------ dashboard ------------------------------ */
@@ -286,4 +293,22 @@ export class CompetitiveIntelligenceController {
 
   @Get("competitors/:id/audit") @ApiOperation({ summary: "Every AI-generated claim saved about this competitor, time-ordered - what was said, when, and from which module" })
   auditCompetitor(@CurrentUser() user: AuthUser, @Param("id") id: string) { return this.evidenceAudit.forCompetitor(user.id, id); }
+
+  /* ------------------------------ creative intelligence ------------------------------ */
+
+  @Post("creative-intelligence") @ApiOperation({ summary: "Compare your own real campaign creative and recorded results against competitor creative patterns - grounded in your actual leads/spend, never a guess about competitor performance" })
+  analyseCreativeIntelligence(@CurrentUser() user: AuthUser, @Body() dto: AnalyseCreativeIntelligenceDto) {
+    return this.creativeIntelligence.analyse(user.id, dto);
+  }
+
+  @Get("creative-intelligence") @ApiOperation({ summary: "List past creative-intelligence analyses" })
+  listCreativeIntelligence(@CurrentUser() user: AuthUser) { return this.creativeIntelligence.list(user.id); }
+
+  @Get("creative-intelligence/:id")
+  getCreativeIntelligence(@CurrentUser() user: AuthUser, @Param("id") id: string) { return this.creativeIntelligence.get(user.id, id); }
+
+  @Post("creative-intelligence/:id/findings/:findingId/resolve") @ApiOperation({ summary: "Approve or reject one finding" })
+  resolveCreativeIntelligenceFinding(@CurrentUser() user: AuthUser, @Param("id") id: string, @Param("findingId") findingId: string, @Body() dto: ResolveItemDto) {
+    return this.creativeIntelligence.resolveFinding(user.id, id, findingId, dto.status);
+  }
 }

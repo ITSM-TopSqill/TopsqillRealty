@@ -13,6 +13,7 @@ import { CompetitiveStrategyService } from "./competitive-strategy.service";
 import { CreativeOpportunityService } from "./creative-opportunity.service";
 import { AudienceStrategyService } from "./audience-strategy.service";
 import { LandingPageIntelligenceService } from "./landing-page-intelligence.service";
+import { CreativeIntelligenceService } from "./creative-intelligence.service";
 import { GenericCampaignsService } from "../business/generic-campaigns.service";
 
 function tally(rows: { decisions: unknown }[], itemsOf: (row: { decisions: unknown }) => { id: string }[]) {
@@ -58,6 +59,7 @@ export class CompetitiveIntelligenceService {
     private readonly concepts: CreativeOpportunityService,
     private readonly audiences: AudienceStrategyService,
     private readonly landingPages: LandingPageIntelligenceService,
+    private readonly creativeIntelligence: CreativeIntelligenceService,
     private readonly genericCampaigns: GenericCampaignsService,
   ) {}
 
@@ -69,7 +71,7 @@ export class CompetitiveIntelligenceService {
    * CommandCentreService.
    */
   async dashboard(userId: string, businessId?: string) {
-    const [competitorRows, analyses, landingPages, gapRows, strategyRows, conceptRows, audienceRows, campaigns] = await Promise.all([
+    const [competitorRows, analyses, landingPages, gapRows, strategyRows, conceptRows, audienceRows, creativeIntel, campaigns] = await Promise.all([
       this.discovery.list(userId),
       this.analysis.list(userId, undefined, 50),
       this.landingPages.list(userId, undefined, 50),
@@ -77,6 +79,7 @@ export class CompetitiveIntelligenceService {
       this.strategies.list(userId, businessId),
       this.concepts.list(userId),
       this.audiences.list(userId, businessId),
+      this.creativeIntelligence.list(userId),
       businessId ? this.genericCampaigns.list(userId, businessId) : Promise.resolve({ items: [] }),
     ]);
 
@@ -93,6 +96,7 @@ export class CompetitiveIntelligenceService {
       strategies: tally(strategyRows.items as { decisions: unknown }[], (r) => (r as unknown as { strategies: { id: string }[] }).strategies),
       concepts: tally(conceptRows.items as { decisions: unknown }[], (r) => (r as unknown as { concepts: { id: string }[] }).concepts),
       audienceStrategies: tally(audienceRows.items as { decisions: unknown }[], (r) => (r as unknown as { segments: { id: string }[] }).segments),
+      creativeIntelligence: tally(creativeIntel.items as { decisions: unknown }[], (r) => (r as unknown as { findings: { id: string }[] }).findings),
       campaigns: businessId ? { total: campaigns.items.length, fromConcepts } : { available: false as const, reason: "Pick a business profile to see its draft campaigns." },
     };
   }

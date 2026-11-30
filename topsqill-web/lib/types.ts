@@ -210,6 +210,19 @@ export type AuditEntry = {
 };
 export type CompetitorAuditTrail = { competitor: { id: string; name: string }; entries: AuditEntry[] };
 
+export type CreativeIntelligenceCategory =
+  | "creative_similarity" | "overused_message" | "missing_benefit" | "weak_hook"
+  | "missing_format" | "unclear_cta" | "missing_proof" | "new_opportunity";
+
+export type CreativeIntelligenceFinding = {
+  id: string; category: CreativeIntelligenceCategory; observation: string; evidence: string;
+  recommendation: string; confidence: "low" | "medium" | "high"; risk: string;
+};
+export type CreativeIntelligenceBatch = {
+  id: string; campaignIds: string[]; competitorIds: string[];
+  findings: CreativeIntelligenceFinding[]; decisions: Record<string, "approved" | "rejected">; createdAt: string;
+};
+
 export type ModuleTally = { batches: number; total: number; approved: number; rejected: number; pending: number };
 
 export type CompetitiveDashboard = {
@@ -220,6 +233,7 @@ export type CompetitiveDashboard = {
   strategies: ModuleTally;
   concepts: ModuleTally;
   audienceStrategies: ModuleTally;
+  creativeIntelligence: ModuleTally;
   campaigns: { total: number; fromConcepts: number } | { available: false; reason: string };
 };
 

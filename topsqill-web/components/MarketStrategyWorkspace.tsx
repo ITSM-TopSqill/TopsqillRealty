@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { clientApi } from "@/lib/api";
 import { AutonomousGrowthPanel } from "@/components/AutonomousGrowthPanel";
+import { CreativeIntelligencePanel } from "@/components/CreativeIntelligencePanel";
 import type { Competitor, MarketGapAnalysis, CompetitiveStrategyBatch, CreativeConceptBatch, AudienceStrategyBatch } from "@/lib/types";
 
 type Business = { id: string; name: string };
@@ -187,6 +188,7 @@ export function MarketStrategyWorkspace() {
       </div>
 
       {businessId ? <AutonomousGrowthPanel key={businessId} businessId={businessId} /> : null}
+      <CreativeIntelligencePanel selectedCompetitorIds={[...selected]} />
 
       {gap ? (
         <div className="card pad">

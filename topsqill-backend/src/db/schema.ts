@@ -1140,6 +1140,25 @@ export const audienceStrategies = pgTable("audience_strategies", {
  * (market_gap_analyses, competitive_strategies, audience_strategies) -
  * nothing here is ever auto-applied; this table only records what ran.
  */
+/**
+ * Competitive Creative Intelligence (Module 8): one generated batch of
+ * findings comparing the member's own real campaign creative and recorded
+ * performance against competitor creative patterns already analysed
+ * (Module 3/4). `campaignIds` names the member's own campaigns actually
+ * used as evidence - a real, auditable link back to real data, never a
+ * recomputation of metrics that live on the campaigns table itself.
+ */
+export const creativeIntelligenceAnalyses = pgTable("creative_intelligence_analyses", {
+  id: varchar("id", { length: 36 }).primaryKey(),
+  ownerId: varchar("owner_id", { length: 36 }).notNull(),
+  campaignIds: jsonb("campaign_ids").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+  competitorIds: jsonb("competitor_ids").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+  findings: jsonb("findings").$type<Record<string, unknown>[]>().notNull(),
+  decisions: jsonb("decisions").$type<Record<string, "approved" | "rejected">>().notNull().default(sql`'{}'::jsonb`),
+  source: varchar("source", { length: 10 }).notNull().default("claude"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => ({ ownerIdx: index("creative_intelligence_analyses_owner_idx").on(t.ownerId, t.createdAt.desc()) }));
+
 export const autonomousGrowthRuns = pgTable("autonomous_growth_runs", {
   id: varchar("id", { length: 36 }).primaryKey(),
   ownerId: varchar("owner_id", { length: 36 }).notNull(),
