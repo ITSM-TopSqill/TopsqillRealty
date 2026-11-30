@@ -204,6 +204,12 @@ export type AutonomousGrowthRun = {
   opportunityCount: number; strategyCount: number; segmentCount: number; createdAt: string;
 };
 
+export type AuditEntry = {
+  id: string; kind: "creative_analysis" | "landing_page" | "market_gap" | "strategy" | "audience_strategy";
+  createdAt: string; source: string; summary: string;
+};
+export type CompetitorAuditTrail = { competitor: { id: string; name: string }; entries: AuditEntry[] };
+
 export type ModuleTally = { batches: number; total: number; approved: number; rejected: number; pending: number };
 
 export type CompetitiveDashboard = {

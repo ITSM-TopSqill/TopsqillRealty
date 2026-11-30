@@ -11,6 +11,7 @@ import { CreativeOpportunityService } from "./creative-opportunity.service";
 import { AudienceStrategyService } from "./audience-strategy.service";
 import { LandingPageIntelligenceService } from "./landing-page-intelligence.service";
 import { AutonomousGrowthService } from "./autonomous-growth.service";
+import { EvidenceAuditService } from "./evidence-audit.service";
 import { CurrentUser, AuthUser } from "../auth/public.decorator";
 
 class SearchQueryDto {
@@ -127,6 +128,7 @@ export class CompetitiveIntelligenceController {
     private readonly audiences: AudienceStrategyService,
     private readonly landingPages: LandingPageIntelligenceService,
     private readonly autonomousGrowth: AutonomousGrowthService,
+    private readonly evidenceAudit: EvidenceAuditService,
   ) {}
 
   /* ------------------------------ dashboard ------------------------------ */
@@ -279,4 +281,9 @@ export class CompetitiveIntelligenceController {
 
   @Get("autonomous-growth/runs") @ApiOperation({ summary: "Past autonomous runs for this business - what each one found, or why it didn't run" })
   listAutonomousGrowthRuns(@CurrentUser() user: AuthUser, @Query("businessId") businessId: string) { return this.autonomousGrowth.listRuns(user.id, businessId); }
+
+  /* ------------------------------ evidence & audit ------------------------------ */
+
+  @Get("competitors/:id/audit") @ApiOperation({ summary: "Every AI-generated claim saved about this competitor, time-ordered - what was said, when, and from which module" })
+  auditCompetitor(@CurrentUser() user: AuthUser, @Param("id") id: string) { return this.evidenceAudit.forCompetitor(user.id, id); }
 }

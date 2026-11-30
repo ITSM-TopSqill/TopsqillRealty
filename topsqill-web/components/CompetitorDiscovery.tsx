@@ -2,7 +2,12 @@
 
 import { useEffect, useState } from "react";
 import { clientApi } from "@/lib/api";
-import type { Competitor, CompetitorCategory } from "@/lib/types";
+import type { Competitor, CompetitorCategory, CompetitorAuditTrail } from "@/lib/types";
+
+const KIND_LABEL: Record<string, string> = {
+  creative_analysis: "Ad creative analysis", landing_page: "Landing page analysis",
+  market_gap: "Market-gap analysis", strategy: "Strategy generation", audience_strategy: "Audience strategy",
+};
 
 const CATEGORIES: { value: CompetitorCategory; label: string }[] = [
   { value: "direct", label: "Direct" },
@@ -33,6 +38,9 @@ export function CompetitorDiscovery({ onSelect }: { onSelect: (c: Competitor) =>
   const [busy, setBusy] = useState(false);
   const [suggesting, setSuggesting] = useState(false);
   const [error, setError] = useState("");
+  const [auditFor, setAuditFor] = useState<string | null>(null);
+  const [audit, setAudit] = useState<CompetitorAuditTrail | null>(null);
+  const [auditBusy, setAuditBusy] = useState(false);
 
   useEffect(() => { refresh(); loadBusinesses(); }, []);
 
@@ -73,6 +81,14 @@ export function CompetitorDiscovery({ onSelect }: { onSelect: (c: Competitor) =>
   async function remove(id: string) {
     try { await clientApi(`/v1/competitive-intelligence/competitors/${id}`, { method: "DELETE" }); refresh(); }
     catch (err) { setError((err as Error).message); }
+  }
+
+  async function toggleAudit(id: string) {
+    if (auditFor === id) { setAuditFor(null); setAudit(null); return; }
+    setAuditFor(id); setAudit(null); setAuditBusy(true);
+    try { setAudit(await clientApi<CompetitorAuditTrail>(`/v1/competitive-intelligence/competitors/${id}/audit`)); }
+    catch (err) { setError((err as Error).message); }
+    finally { setAuditBusy(false); }
   }
 
   const suggested = items.filter((c) => c.status === "suggested");
@@ -137,15 +153,35 @@ export function CompetitorDiscovery({ onSelect }: { onSelect: (c: Competitor) =>
       {tracked.length ? (
         <div className="col" style={{ gap: 6, marginTop: 12 }}>
           {tracked.map((c) => (
-            <div key={c.id} className="spread" style={{ gap: 8, flexWrap: "wrap" }}>
-              <button type="button" className="linklike small" style={{ textAlign: "left" }} onClick={() => onSelect(c)} title="Search this competitor's ads">
-                {c.name}
-              </button>
-              <div className="row" style={{ gap: 6 }}>
-                <CategoryPill category={c.category} />
-                {c.status === "rejected" ? <span className="small muted">rejected</span> : null}
-                <button type="button" className="linklike small" onClick={() => remove(c.id)}>Remove</button>
+            <div key={c.id} className="col" style={{ gap: 4 }}>
+              <div className="spread" style={{ gap: 8, flexWrap: "wrap" }}>
+                <button type="button" className="linklike small" style={{ textAlign: "left" }} onClick={() => onSelect(c)} title="Search this competitor's ads">
+                  {c.name}
+                </button>
+                <div className="row" style={{ gap: 6 }}>
+                  <CategoryPill category={c.category} />
+                  {c.status === "rejected" ? <span className="small muted">rejected</span> : null}
+                  <button type="button" className="linklike small" onClick={() => toggleAudit(c.id)}>{auditFor === c.id ? "Hide audit trail" : "Audit trail"}</button>
+                  <button type="button" className="linklike small" onClick={() => remove(c.id)}>Remove</button>
+                </div>
               </div>
+              {auditFor === c.id ? (
+                <div className="card pad" style={{ background: "color-mix(in srgb,#8D8AA3 6%,transparent)" }}>
+                  {auditBusy ? <p className="small muted">Loading…</p> : audit?.entries.length ? (
+                    <div className="col" style={{ gap: 6 }}>
+                      {audit.entries.map((e) => (
+                        <div key={e.id} className="col" style={{ gap: 1 }}>
+                          <div className="spread" style={{ gap: 6, flexWrap: "wrap" }}>
+                            <b className="small">{KIND_LABEL[e.kind] ?? e.kind}</b>
+                            <span className="small muted">{new Date(e.createdAt).toLocaleString("en-IN")} · {e.source}</span>
+                          </div>
+                          <p className="small muted">{e.summary}</p>
+                        </div>
+                      ))}
+                    </div>
+                  ) : <p className="small muted">Nothing recorded yet for this competitor.</p>}
+                </div>
+              ) : null}
             </div>
           ))}
         </div>
