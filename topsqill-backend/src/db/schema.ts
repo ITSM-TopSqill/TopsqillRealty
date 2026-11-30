@@ -873,6 +873,28 @@ export const businesses = pgTable("businesses", {
 }, (t) => ({ ownerIdx: index("businesses_owner_idx").on(t.ownerId, t.createdAt.desc()) }));
 
 /**
+ * A structured listing for whatever a non-real-estate business actually
+ * sells - a specific product, course, service or vehicle - the generic-
+ * business equivalent of a real-estate `listings` row. `fieldGroup` is
+ * derived once, at creation, from the business's industry (see
+ * listing-fields.ts); `fields` holds that group's own structured data, never
+ * free text standing in for it. Real estate's own `listings` table is
+ * untouched by this - this is only for the generic Business flow.
+ */
+export const businessListings = pgTable("business_listings", {
+  id: varchar("id", { length: 36 }).primaryKey(),
+  businessId: varchar("business_id", { length: 36 }).notNull(),
+  ownerId: varchar("owner_id", { length: 36 }).notNull(),
+  name: varchar("name", { length: 160 }).notNull(),
+  fieldGroup: varchar("field_group", { length: 20 }).notNull(),
+  fields: jsonb("fields").$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
+  description: text("description"),
+  status: varchar("status", { length: 12 }).notNull().default("active"),  // 'active' | 'paused' | 'draft'
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => ({ businessIdx: index("business_listings_business_idx").on(t.businessId, t.createdAt.desc()) }));
+
+/**
  * A draft marketing plan for a non-real-estate business (Universal Campaign
  * Objectives/Conversion Engine, Sections 5-6). Deliberately not wired to
  * Meta/Google launch yet - see MarketingAssistantService's sibling
@@ -883,6 +905,8 @@ export const genericCampaigns = pgTable("generic_campaigns", {
   id: varchar("id", { length: 36 }).primaryKey(),
   businessId: varchar("business_id", { length: 36 }).notNull(),
   ownerId: varchar("owner_id", { length: 36 }).notNull(),
+  // Which specific product/course/service this plan is for, when the business has one set up.
+  businessListingId: varchar("business_listing_id", { length: 36 }),
   name: varchar("name", { length: 160 }).notNull(),
   objective: varchar("objective", { length: 60 }).notNull(),
   conversionEvent: varchar("conversion_event", { length: 80 }).notNull(),
@@ -1078,6 +1102,8 @@ export const marketGapAnalyses = pgTable("market_gap_analyses", {
   businessId: varchar("business_id", { length: 36 }),
   // Alternative grounding to a real estate listing instead of a generic business profile.
   listingId: varchar("listing_id", { length: 36 }),
+  // Alternative grounding to one specific product/course/service of a business, instead of its whole profile.
+  businessListingId: varchar("business_listing_id", { length: 36 }),
   competitorIds: jsonb("competitor_ids").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
   opportunities: jsonb("opportunities").$type<Record<string, unknown>[]>().notNull(),
   decisions: jsonb("decisions").$type<Record<string, "approved" | "rejected">>().notNull().default(sql`'{}'::jsonb`),
@@ -1097,6 +1123,7 @@ export const competitiveStrategies = pgTable("competitive_strategies", {
   ownerId: varchar("owner_id", { length: 36 }).notNull(),
   businessId: varchar("business_id", { length: 36 }),
   listingId: varchar("listing_id", { length: 36 }),
+  businessListingId: varchar("business_listing_id", { length: 36 }),
   competitorIds: jsonb("competitor_ids").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
   marketGapAnalysisId: varchar("market_gap_analysis_id", { length: 36 }),
   strategies: jsonb("strategies").$type<Record<string, unknown>[]>().notNull(),

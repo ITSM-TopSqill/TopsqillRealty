@@ -1,10 +1,11 @@
 import { Injectable, Inject, BadRequestException, NotFoundException } from "@nestjs/common";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { DB, DB_READ, type Database } from "../db/db.module";
-import { marketGapAnalyses, competitors, competitorCreativeAnalyses, competitorLandingPageAnalyses, businesses, listings } from "../db/schema";
+import { marketGapAnalyses, competitors, competitorCreativeAnalyses, competitorLandingPageAnalyses, businesses, listings, businessListings } from "../db/schema";
 import { newId } from "../common/ids";
 import { ClaudeService } from "../ai/claude.service";
 import { industryContextText } from "../business/industries";
+import { businessListingContextText } from "../business/listing-fields";
 import { listingContextText } from "./listing-context";
 import { validateOpportunities, type MarketGapOpportunity } from "./market-gap";
 import { stripCompetitorPerformanceClaims } from "./evidence-provenance";
@@ -28,7 +29,7 @@ export class MarketGapAnalysisService {
     private readonly claude: ClaudeService,
   ) {}
 
-  async analyse(userId: string, input: { businessId?: string; listingId?: string; competitorIds: string[] }) {
+  async analyse(userId: string, input: { businessId?: string; listingId?: string; businessListingId?: string; competitorIds: string[] }) {
     const ids = [...new Set(input.competitorIds ?? [])].slice(0, MAX_COMPETITORS);
     if (!ids.length) throw new BadRequestException("Pick at least one tracked competitor to compare against.");
 
@@ -49,6 +50,12 @@ export class MarketGapAnalysisService {
         biz.pricingNotes && `Pricing: ${biz.pricingNotes}`,
         biz.acquisitionGoals && `Acquisition goals: ${biz.acquisitionGoals}`,
       ].filter(Boolean).join("\n");
+      if (input.businessListingId) {
+        const [bl] = await this.read.select().from(businessListings)
+          .where(and(eq(businessListings.id, input.businessListingId), eq(businessListings.ownerId, userId), eq(businessListings.businessId, biz.id))).limit(1);
+        if (!bl) throw new BadRequestException("That listing could not be found for this business.");
+        businessText += `\n\nFocused on this specific listing:\n${businessListingContextText(bl)}`;
+      }
     } else if (input.listingId) {
       const [listing] = await this.read.select().from(listings).where(and(eq(listings.id, input.listingId), eq(listings.ownerId, userId))).limit(1);
       if (!listing) throw new BadRequestException("That listing could not be found.");
@@ -106,6 +113,7 @@ export class MarketGapAnalysisService {
 
     const [row] = await this.db.insert(marketGapAnalyses).values({
       id: newId(), ownerId: userId, businessId: input.businessId ?? null, listingId: input.listingId ?? null,
+      businessListingId: input.businessListingId ?? null,
       competitorIds: trackedCompetitors.map((c) => c.id), opportunities: opportunities as never, source: "claude",
     }).returning();
     return row;

@@ -141,7 +141,7 @@ export class CreativeOpportunityService {
    * campaign needs real uploaded media this concept doesn't have, so
    * that path isn't attempted here.
    */
-  async createCampaign(userId: string, id: string, conceptId: string, input: { businessId: string; budgetInr: number; days?: number; objective?: string; conversionEvent?: string }) {
+  async createCampaign(userId: string, id: string, conceptId: string, input: { businessId: string; businessListingId?: string; budgetInr: number; days?: number; objective?: string; conversionEvent?: string }) {
     const batch = await this.get(userId, id);
     const concept = (batch.concepts as unknown as CreativeConcept[]).find((c) => c.id === conceptId);
     if (!concept) throw new BadRequestException("That concept could not be found.");
@@ -157,7 +157,7 @@ export class CreativeOpportunityService {
     if (!objective || !conversionEvent) throw new BadRequestException("Pick an objective and a conversion event - none could be defaulted for this industry.");
 
     return this.genericCampaigns.create(userId, {
-      businessId: business.id, name: `${business.name} | ${concept.angle}`.slice(0, 160),
+      businessId: business.id, businessListingId: input.businessListingId, name: `${business.name} | ${concept.angle}`.slice(0, 160),
       objective, conversionEvent, budgetInr: input.budgetInr, days: input.days,
       notes: `From Creative Opportunity Generator: ${batch.label}`.slice(0, 400),
       creative: {

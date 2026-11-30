@@ -1,12 +1,12 @@
 import { Injectable, Inject, NotFoundException, BadRequestException } from "@nestjs/common";
 import { and, desc, eq } from "drizzle-orm";
 import { DB, DB_READ, type Database } from "../db/db.module";
-import { businesses, genericCampaigns } from "../db/schema";
+import { businesses, businessListings, genericCampaigns } from "../db/schema";
 import { newId } from "../common/ids";
 import { industryById } from "./industries";
 
 type CreateInput = {
-  businessId: string; name: string; objective: string; conversionEvent: string; budgetInr: number; days?: number; notes?: string;
+  businessId: string; businessListingId?: string; name: string; objective: string; conversionEvent: string; budgetInr: number; days?: number; notes?: string;
   creative?: Record<string, unknown>; sourceConceptBatchId?: string; sourceConceptId?: string;
 };
 
@@ -39,8 +39,13 @@ export class GenericCampaignsService {
     if (ind && !ind.objectives.includes(input.objective)) {
       throw new BadRequestException(`"${input.objective}" isn't one of the objectives recommended for ${ind.label}. Pick one of: ${ind.objectives.join(", ")}.`);
     }
+    if (input.businessListingId) {
+      const [listing] = await this.read.select().from(businessListings)
+        .where(and(eq(businessListings.id, input.businessListingId), eq(businessListings.ownerId, userId), eq(businessListings.businessId, business.id))).limit(1);
+      if (!listing) throw new BadRequestException("That listing could not be found for this business.");
+    }
     const [row] = await this.db.insert(genericCampaigns).values({
-      id: newId(), businessId: business.id, ownerId: userId, name: input.name.trim().slice(0, 160),
+      id: newId(), businessId: business.id, businessListingId: input.businessListingId ?? null, ownerId: userId, name: input.name.trim().slice(0, 160),
       objective: input.objective.slice(0, 60), conversionEvent: input.conversionEvent.slice(0, 80),
       budgetInr: Math.round(input.budgetInr), days: input.days && input.days >= 3 ? Math.min(Math.round(input.days), 90) : 15,
       notes: input.notes?.slice(0, 400) || null,

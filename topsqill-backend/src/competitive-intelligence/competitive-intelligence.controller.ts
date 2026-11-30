@@ -65,6 +65,7 @@ class SetCompetitorStatusDto { @IsIn(["accepted", "rejected"]) status: "accepted
 class AnalyseGapDto {
   @IsOptional() @IsString() businessId?: string;
   @IsOptional() @IsString() listingId?: string;
+  @IsOptional() @IsString() businessListingId?: string;
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(5) @IsString({ each: true }) competitorIds: string[];
 }
 
@@ -76,6 +77,7 @@ class AnalyseCreativeIntelligenceDto {
 class GenerateStrategyDto {
   @IsOptional() @IsString() businessId?: string;
   @IsOptional() @IsString() listingId?: string;
+  @IsOptional() @IsString() businessListingId?: string;
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(5) @IsString({ each: true }) competitorIds: string[];
   @IsOptional() @IsString() marketGapAnalysisId?: string;
 }
@@ -91,6 +93,7 @@ class GenerateConceptsDto {
 
 class CreateCampaignFromConceptDto {
   @IsString() businessId: string;
+  @IsOptional() @IsString() businessListingId?: string;
   @IsInt() @Min(1) budgetInr: number;
   @IsOptional() @IsInt() @Min(3) @Max(90) days?: number;
   @IsOptional() @IsString() objective?: string;

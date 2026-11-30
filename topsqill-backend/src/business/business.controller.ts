@@ -1,8 +1,9 @@
-import { Body, Controller, Get, Param, Post } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Param, Patch, Post } from "@nestjs/common";
 import { ApiTags, ApiOperation } from "@nestjs/swagger";
-import { IsArray, IsIn, IsInt, IsOptional, IsString, Min, MaxLength, ArrayMaxSize } from "class-validator";
+import { IsArray, IsIn, IsInt, IsObject, IsOptional, IsString, Min, MaxLength, ArrayMaxSize } from "class-validator";
 import { BusinessService } from "./business.service";
 import { GenericCampaignsService } from "./generic-campaigns.service";
+import { BusinessListingsService } from "./business-listings.service";
 import { INDUSTRIES } from "./industries";
 import { CurrentUser, AuthUser } from "../auth/public.decorator";
 
@@ -28,12 +29,27 @@ class CreateBusinessDto {
 
 class CreateGenericCampaignDto {
   @IsString() businessId: string;
+  @IsOptional() @IsString() businessListingId?: string;
   @IsString() @MaxLength(160) name: string;
   @IsString() @MaxLength(60) objective: string;
   @IsString() @MaxLength(80) conversionEvent: string;
   @IsInt() @Min(1) budgetInr: number;
   @IsOptional() @IsInt() @Min(3) days?: number;
   @IsOptional() @IsString() @MaxLength(400) notes?: string;
+}
+
+class CreateBusinessListingDto {
+  @IsString() businessId: string;
+  @IsString() @MaxLength(160) name: string;
+  @IsOptional() @IsString() @MaxLength(2000) description?: string;
+  @IsObject() fields: Record<string, unknown>;
+}
+
+class UpdateBusinessListingDto {
+  @IsOptional() @IsString() @MaxLength(160) name?: string;
+  @IsOptional() @IsString() @MaxLength(2000) description?: string;
+  @IsOptional() @IsIn(["active", "paused", "draft"]) status?: "active" | "paused" | "draft";
+  @IsOptional() @IsObject() fields?: Record<string, unknown>;
 }
 
 /**
@@ -44,7 +60,7 @@ class CreateGenericCampaignDto {
 @ApiTags("business")
 @Controller("v1/business")
 export class BusinessController {
-  constructor(private readonly svc: BusinessService, private readonly campaigns: GenericCampaignsService) {}
+  constructor(private readonly svc: BusinessService, private readonly campaigns: GenericCampaignsService, private readonly listings: BusinessListingsService) {}
 
   @Get("industries") @ApiOperation({ summary: "The universal industry taxonomy, grouped by sector" })
   industries() { return this.svc.industries(); }
@@ -69,4 +85,26 @@ export class BusinessController {
 
   @Get("campaigns/:id")
   getCampaign(@CurrentUser() user: AuthUser, @Param("id") id: string) { return this.campaigns.get(user.id, id); }
+
+  /* ----------------------------- business listings ----------------------------- */
+
+  @Get(":id/listing-fields") @ApiOperation({ summary: "Which structured fields this business's listings use, derived from its industry" })
+  listingFields(@CurrentUser() user: AuthUser, @Param("id") id: string) { return this.listings.fieldsFor(user.id, id); }
+
+  @Get(":id/listings") @ApiOperation({ summary: "This business's listings (products/courses/services/etc.)" })
+  listListings(@CurrentUser() user: AuthUser, @Param("id") id: string) { return this.listings.list(user.id, id); }
+
+  @Post("listings") @ApiOperation({ summary: "Create a structured listing for a business - the field shape is fixed by the business's industry" })
+  createListing(@CurrentUser() user: AuthUser, @Body() dto: CreateBusinessListingDto) { return this.listings.create(user.id, dto); }
+
+  @Get("listings/:listingId")
+  getListing(@CurrentUser() user: AuthUser, @Param("listingId") listingId: string) { return this.listings.get(user.id, listingId); }
+
+  @Patch("listings/:listingId")
+  updateListing(@CurrentUser() user: AuthUser, @Param("listingId") listingId: string, @Body() dto: UpdateBusinessListingDto) {
+    return this.listings.update(user.id, listingId, dto);
+  }
+
+  @Delete("listings/:listingId")
+  removeListing(@CurrentUser() user: AuthUser, @Param("listingId") listingId: string) { return this.listings.remove(user.id, listingId); }
 }
