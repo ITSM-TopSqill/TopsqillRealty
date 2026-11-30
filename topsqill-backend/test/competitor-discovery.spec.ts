@@ -21,13 +21,13 @@ function chainable(rows: unknown[]) {
 function makeService(opts: {
   claudeEnabled?: boolean; jsonResult?: { data: unknown; source: "claude" | "rules" };
   existing?: Record<string, unknown>[]; business?: Record<string, unknown> | null;
-  inserted?: Record<string, unknown>[];
+  inserted?: Record<string, unknown>[]; updated?: Record<string, unknown>;
 }) {
   const selectCalls: unknown[] = [];
   const db = {
     select: () => chainable(opts.existing ?? []),
     insert: () => ({ values: (v: unknown) => ({ returning: () => Promise.resolve(Array.isArray(v) ? (opts.inserted ?? v) : [opts.inserted?.[0] ?? { id: "c1", ...(v as object) }]) }) }),
-    update: () => ({ set: () => ({ where: () => ({ returning: () => Promise.resolve([{ id: "c1", status: "accepted" }]) }) }) }),
+    update: () => ({ set: () => ({ where: () => ({ returning: () => Promise.resolve([opts.updated ?? { id: "c1", status: "accepted" }]) }) }) }),
     delete: () => ({ where: () => Promise.resolve() }),
   };
   const read = {
@@ -42,8 +42,9 @@ function makeService(opts: {
     enabledFor: vi.fn().mockResolvedValue(opts.claudeEnabled ?? true),
     json: vi.fn().mockResolvedValue(opts.jsonResult ?? { data: { suggestions: [] }, source: "claude" }),
   };
+  const notifications = { create: vi.fn().mockResolvedValue(null) };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return new CompetitorDiscoveryService(db as any, read as any, claude as any);
+  return new CompetitorDiscoveryService(db as any, read as any, claude as any, notifications as any);
 }
 
 describe("CompetitorDiscoveryService.add", () => {
@@ -99,5 +100,23 @@ describe("CompetitorDiscoveryService.suggest", () => {
     const { items } = await svc.suggest("u1", "biz1");
     expect(items[0].status).toBe("suggested");
     expect(items[0].source).toBe("ai");
+  });
+});
+
+describe("CompetitorDiscoveryService.setStatus", () => {
+  it("notifies when an emerging competitor is accepted (Module 12 richer alerts)", async () => {
+    const svc = makeService({ existing: [{ id: "c1" }], updated: { id: "c1", name: "FastRise Co", category: "emerging", status: "accepted" } });
+    await svc.setStatus("u1", "c1", "accepted");
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const notify = (svc as any).notifications.create as ReturnType<typeof vi.fn>;
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(notify.mock.calls[0][0].title).toMatch(/emerging competitor/i);
+  });
+
+  it("never notifies for a non-emerging competitor or a rejection", async () => {
+    const svc = makeService({ existing: [{ id: "c1" }], updated: { id: "c1", name: "Rival Realty", category: "direct", status: "accepted" } });
+    await svc.setStatus("u1", "c1", "accepted");
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    expect(((svc as any).notifications.create as ReturnType<typeof vi.fn>)).not.toHaveBeenCalled();
   });
 });

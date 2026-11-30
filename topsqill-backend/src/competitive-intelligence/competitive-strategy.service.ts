@@ -4,6 +4,7 @@ import { DB, DB_READ, type Database } from "../db/db.module";
 import { competitiveStrategies, competitors, marketGapAnalyses, businesses } from "../db/schema";
 import { newId } from "../common/ids";
 import { ClaudeService } from "../ai/claude.service";
+import { NotificationsService } from "../notifications/notifications.service";
 import { industryById, industryContextText } from "../business/industries";
 import { STRATEGY_TEMPLATES, recommendedTemplatesFor, validateStrategies, type CompetitiveStrategyItem } from "./strategy";
 import type { MarketGapOpportunity } from "./market-gap";
@@ -23,6 +24,7 @@ export class CompetitiveStrategyService {
     @Inject(DB) private readonly db: Database,
     @Inject(DB_READ) private readonly read: Database,
     private readonly claude: ClaudeService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   async generate(userId: string, input: { businessId?: string; competitorIds: string[]; marketGapAnalysisId?: string }) {
@@ -111,6 +113,40 @@ export class CompetitiveStrategyService {
     const row = await this.get(userId, id);
     const decisions = { ...(row.decisions ?? {}), [strategyId]: decision };
     const [updated] = await this.db.update(competitiveStrategies).set({ decisions: decisions as never }).where(eq(competitiveStrategies.id, id)).returning();
+
+    if (decision === "approved" && row.businessId) await this.notifyOnPositioningShift(userId, row.businessId, row, strategyId);
     return updated;
+  }
+
+  /**
+   * Richer alerts (Module 12): approving a strategy built on a different
+   * template than the business's last approved one is a real shift in
+   * competitive positioning - worth flagging, since it's easy to drift
+   * without noticing across several separate sessions.
+   */
+  private async notifyOnPositioningShift(userId: string, businessId: string, batch: typeof competitiveStrategies.$inferSelect, strategyId: string) {
+    const items = batch.strategies as unknown as CompetitiveStrategyItem[];
+    const approvedItem = items.find((s) => s.id === strategyId);
+    if (!approvedItem) return;
+
+    const priorBatches = await this.read.select().from(competitiveStrategies)
+      .where(and(eq(competitiveStrategies.ownerId, userId), eq(competitiveStrategies.businessId, businessId)))
+      .orderBy(desc(competitiveStrategies.createdAt));
+    for (const prior of priorBatches) {
+      if (prior.id === batch.id) continue;
+      const priorItems = prior.strategies as unknown as CompetitiveStrategyItem[];
+      const priorDecisions = prior.decisions as Record<string, "approved" | "rejected">;
+      const priorApproved = priorItems.find((s) => priorDecisions[s.id] === "approved");
+      if (!priorApproved) continue;
+      if (priorApproved.template !== approvedItem.template) {
+        const priorLabel = STRATEGY_TEMPLATES.find((t) => t.id === priorApproved.template)?.label ?? priorApproved.template;
+        await this.notifications.create({
+          userId, kind: "competitor", targetType: "competitive-strategy", targetId: batch.id,
+          title: "Your competitive positioning has shifted",
+          body: `Previously approved "${priorLabel}" - now approving "${approvedItem.label}". Worth checking your messaging stays consistent across live campaigns.`,
+        }).catch(() => null);
+      }
+      return;   // only compare against the most recent prior approval
+    }
   }
 }

@@ -39,8 +39,9 @@ function makeService(opts: {
     enabledFor: vi.fn().mockResolvedValue(opts.claudeEnabled ?? true),
     json: vi.fn().mockResolvedValue(opts.jsonResult ?? { data: {}, source: "claude" }),
   };
+  const notifications = { create: vi.fn().mockResolvedValue(null) };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return new CompetitiveStrategyService(db as any, read as any, claude as any);
+  return new CompetitiveStrategyService(db as any, read as any, claude as any, notifications as any);
 }
 
 const SAMPLE_STRATEGY = {
@@ -124,5 +125,25 @@ describe("CompetitiveStrategyService.resolveStrategy", () => {
     const svc = makeService({ readQueue: [[{ id: "strat-batch-1", ownerId: "u1", decisions: {} }]] });
     const row = await svc.resolveStrategy("u1", "strat-batch-1", "strat-1", "approved");
     expect(row).toBeTruthy();
+  });
+
+  it("notifies on a competitive-positioning shift when approving a strategy built on a different template than the last one approved for this business (Module 12)", async () => {
+    const current = { id: "strat-batch-2", ownerId: "u1", businessId: "b1", decisions: {}, strategies: [{ id: "strat-1", template: "premium", label: "Build premium positioning" }] };
+    const prior = { id: "strat-batch-1", businessId: "b1", strategies: [{ id: "strat-0", template: "price_value", label: "Differentiate on price and value" }], decisions: { "strat-0": "approved" } };
+    const svc = makeService({ readQueue: [[current], [current, prior]] });
+    await svc.resolveStrategy("u1", "strat-batch-2", "strat-1", "approved");
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const notify = (svc as any).notifications.create as ReturnType<typeof vi.fn>;
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(notify.mock.calls[0][0].title).toMatch(/positioning has shifted/i);
+  });
+
+  it("never notifies when approving the same template as the last approved strategy", async () => {
+    const current = { id: "strat-batch-2", ownerId: "u1", businessId: "b1", decisions: {}, strategies: [{ id: "strat-1", template: "price_value", label: "Differentiate on price and value" }] };
+    const prior = { id: "strat-batch-1", businessId: "b1", strategies: [{ id: "strat-0", template: "price_value", label: "Differentiate on price and value" }], decisions: { "strat-0": "approved" } };
+    const svc = makeService({ readQueue: [[current], [current, prior]] });
+    await svc.resolveStrategy("u1", "strat-batch-2", "strat-1", "approved");
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    expect(((svc as any).notifications.create as ReturnType<typeof vi.fn>)).not.toHaveBeenCalled();
   });
 });

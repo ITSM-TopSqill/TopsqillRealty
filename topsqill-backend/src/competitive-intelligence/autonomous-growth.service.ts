@@ -10,6 +10,8 @@ import { AudienceStrategyService } from "./audience-strategy.service";
 
 const MAX_INTERVAL_DAYS = 30;
 const MIN_INTERVAL_DAYS = 1;
+export const AUTONOMOUS_GROWTH_MODES = ["research_only", "recommendations"] as const;
+export type AutonomousGrowthMode = (typeof AUTONOMOUS_GROWTH_MODES)[number];
 /** Businesses actually run per tick - a deliberately slow pace, since every run spends real Claude usage three times over (gap, strategy, audience). */
 const BATCH_SIZE = 3;
 /** Skip a business already sitting on this many undecided suggestions - more autonomous output would just pile up unread, not help. */
@@ -54,17 +56,19 @@ export class AutonomousGrowthService {
     return {
       enabled: business.autonomousGrowthEnabled,
       intervalDays: business.autonomousGrowthIntervalDays,
+      mode: business.autonomousGrowthMode as AutonomousGrowthMode,
       lastRunAt: business.autonomousGrowthLastRunAt,
     };
   }
 
-  async setConfig(userId: string, businessId: string, input: { enabled: boolean; intervalDays?: number }) {
+  async setConfig(userId: string, businessId: string, input: { enabled: boolean; intervalDays?: number; mode?: string }) {
     await this.ownedBusiness(userId, businessId);
     const intervalDays = Math.min(MAX_INTERVAL_DAYS, Math.max(MIN_INTERVAL_DAYS, Math.round(input.intervalDays ?? 7)));
+    const mode = (AUTONOMOUS_GROWTH_MODES as readonly string[]).includes(input.mode ?? "") ? (input.mode as AutonomousGrowthMode) : "recommendations";
     const [row] = await this.db.update(businesses)
-      .set({ autonomousGrowthEnabled: input.enabled, autonomousGrowthIntervalDays: intervalDays })
+      .set({ autonomousGrowthEnabled: input.enabled, autonomousGrowthIntervalDays: intervalDays, autonomousGrowthMode: mode })
       .where(eq(businesses.id, businessId)).returning();
-    return { enabled: row.autonomousGrowthEnabled, intervalDays: row.autonomousGrowthIntervalDays, lastRunAt: row.autonomousGrowthLastRunAt };
+    return { enabled: row.autonomousGrowthEnabled, intervalDays: row.autonomousGrowthIntervalDays, mode: row.autonomousGrowthMode as AutonomousGrowthMode, lastRunAt: row.autonomousGrowthLastRunAt };
   }
 
   async listRuns(userId: string, businessId: string) {
@@ -129,24 +133,29 @@ export class AutonomousGrowthService {
     const pending = await this.pendingCount(business.id);
     if (pending >= MAX_PENDING) { await record({ reason: `Already ${pending} unreviewed suggestions for this business - skipped so output doesn't pile up unread.` }); return; }
 
+    const mode = (business.autonomousGrowthMode as AutonomousGrowthMode) ?? "recommendations";
     try {
       const gap = await this.gaps.analyse(business.ownerId, { businessId: business.id, competitorIds });
       const opportunities = (gap.opportunities as unknown as { id: string }[]).length;
 
       let strategyBatch: Awaited<ReturnType<CompetitiveStrategyService["generate"]>> | null = null;
-      try { strategyBatch = await this.strategies.generate(business.ownerId, { businessId: business.id, competitorIds, marketGapAnalysisId: gap.id }); }
-      catch { /* a thin gap analysis can leave strategy generation with nothing to build on - the gap findings alone are still worth surfacing */ }
-
       let audienceBatch: Awaited<ReturnType<AudienceStrategyService["generate"]>> | null = null;
-      try { audienceBatch = await this.audiences.generate(business.ownerId, { businessId: business.id, competitorIds }); }
-      catch { /* same - audience hypotheses are a bonus, not a dependency */ }
+      if (mode === "recommendations") {
+        try { strategyBatch = await this.strategies.generate(business.ownerId, { businessId: business.id, competitorIds, marketGapAnalysisId: gap.id }); }
+        catch { /* a thin gap analysis can leave strategy generation with nothing to build on - the gap findings alone are still worth surfacing */ }
+
+        try { audienceBatch = await this.audiences.generate(business.ownerId, { businessId: business.id, competitorIds }); }
+        catch { /* same - audience hypotheses are a bonus, not a dependency */ }
+      }
 
       const strategyCount = strategyBatch ? (strategyBatch.strategies as unknown as { id: string }[]).length : 0;
       const segmentCount = audienceBatch ? (audienceBatch.segments as unknown as { id: string }[]).length : 0;
 
       await record({
         status: "completed",
-        reason: `Found ${opportunities} opportunit${opportunities === 1 ? "y" : "ies"}, ${strategyCount} strateg${strategyCount === 1 ? "y" : "ies"}, ${segmentCount} audience segment${segmentCount === 1 ? "" : "s"}.`,
+        reason: mode === "research_only"
+          ? `Found ${opportunities} opportunit${opportunities === 1 ? "y" : "ies"} (research-only mode - strategy/audience generation skipped).`
+          : `Found ${opportunities} opportunit${opportunities === 1 ? "y" : "ies"}, ${strategyCount} strateg${strategyCount === 1 ? "y" : "ies"}, ${segmentCount} audience segment${segmentCount === 1 ? "" : "s"}.`,
         marketGapAnalysisId: gap.id, competitiveStrategyId: strategyBatch?.id ?? null, audienceStrategyId: audienceBatch?.id ?? null,
         opportunityCount: opportunities, strategyCount, segmentCount,
       });

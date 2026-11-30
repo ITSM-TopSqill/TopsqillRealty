@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { industryContextText } from "../src/business/industries";
+import { industryContextText, messagingAnglesFor } from "../src/business/industries";
 import { recommendedTemplatesFor, STRATEGY_TEMPLATES } from "../src/competitive-intelligence/strategy";
 
 const VALID_IDS = new Set(STRATEGY_TEMPLATES.map((t) => t.id));
@@ -20,6 +20,18 @@ describe("industryContextText", () => {
   it("flags the ad-policy note only for sensitive industries", () => {
     expect(industryContextText("insurance")).toMatch(/ad-policy restrictions/i);
     expect(industryContextText("ecommerce_general")).not.toMatch(/ad-policy restrictions/i);
+  });
+
+  it("includes sector-specific messaging angles from the spec's own per-vertical examples (Module 14)", () => {
+    expect(industryContextText("ecommerce_general")).toMatch(/bundles/i);
+    expect(industryContextText("saas")).toMatch(/trial/i);
+    expect(industryContextText("hospitals_clinics")).toMatch(/never implied diagnoses/i);
+  });
+});
+
+describe("messagingAnglesFor", () => {
+  it("falls back to the 'other' list for an unrecognised industry", () => {
+    expect(messagingAnglesFor("not-a-real-industry")).toEqual(messagingAnglesFor("other"));
   });
 });
 

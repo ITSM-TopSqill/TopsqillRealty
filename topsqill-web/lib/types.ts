@@ -198,7 +198,8 @@ export type LandingPageAnalysis = {
   confidence: "low" | "medium" | "high"; inputSource: "fetched" | "manual"; createdAt: string;
 };
 
-export type AutonomousGrowthConfig = { enabled: boolean; intervalDays: number; lastRunAt: string | null };
+export type AutonomousGrowthMode = "research_only" | "recommendations";
+export type AutonomousGrowthConfig = { enabled: boolean; intervalDays: number; mode: AutonomousGrowthMode; lastRunAt: string | null };
 export type AutonomousGrowthRun = {
   id: string; status: "completed" | "skipped" | "failed"; reason: string | null;
   opportunityCount: number; strategyCount: number; segmentCount: number; createdAt: string;
@@ -208,7 +209,7 @@ export type EvidenceSource = "publicly_observed" | "licensed_third_party" | "use
 
 export type AuditEntry = {
   id: string; kind: "creative_analysis" | "landing_page" | "market_gap" | "strategy" | "audience_strategy" | "creative_intelligence";
-  createdAt: string; source: string; evidenceSource: EvidenceSource; summary: string;
+  createdAt: string; source: string; evidenceSource: EvidenceSource; summary: string; ageDays: number; stale: boolean;
 };
 export type CompetitorAuditTrail = { competitor: { id: string; name: string }; entries: AuditEntry[] };
 

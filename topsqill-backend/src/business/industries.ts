@@ -141,12 +141,41 @@ export function recommendationsFor(industryId: string) {
  * the meaning of. Still a lookup, not a model call - nothing here is ever
  * invented per-business.
  */
+/**
+ * Industry Tie-In (Module 14): the specific messaging angles the spec
+ * names per vertical (e-commerce: bundles/shipping/reviews; SaaS: trials/
+ * demos/switching; etc.) - a deterministic nudge offered alongside the
+ * real evidence, same "lookup, not a model call" discipline as the rest
+ * of this file. Sector-level, not per-industry, since the spec's own
+ * examples are written at that grain.
+ */
+const SECTOR_MESSAGING_ANGLES: Record<Sector, string[]> = {
+  property: ["verified pricing and RERA/compliance status", "amenities and location", "possession timeline and site visits", "trust and builder track record"],
+  ecommerce: ["product positioning and price", "offers and bundles", "shipping and delivery promise", "product reviews and repeat-purchase value"],
+  education: ["course/programme outcomes", "teaching methods and faculty", "admissions process and deadlines", "verified credentials and placement record"],
+  healthcare: ["permitted service information only", "appointment experience and accessibility", "verified credentials and facilities", "never implied diagnoses or outcome guarantees"],
+  finance: ["eligibility and process clarity", "verified rates/terms only, never guaranteed returns", "trust, security and regulatory compliance", "switching cost versus current provider"],
+  automotive: ["test-drive and ownership experience", "financing and exchange offers", "service network and after-sales", "running cost versus alternatives"],
+  hospitality: ["experiences and packages", "location and seasonal demand", "service quality and reviews", "flexible booking/cancellation terms"],
+  technology: ["features and integrations", "pricing tiers and free trial", "switching from a competitor", "demos and proof of concept"],
+  b2b: ["business outcomes, not just features", "case studies and ROI proof", "integration with existing stack", "decision-maker-level trust signals"],
+  entertainment: ["experience and exclusivity", "social proof and FOMO", "early-bird or group pricing", "convenience of booking"],
+  home_services: ["response time and reliability", "verified reviews and local trust", "transparent pricing/quotes", "warranty or guarantee terms"],
+  other: ["clear value proposition", "trust signals", "transparent pricing", "a specific, low-friction next step"],
+};
+
+export function messagingAnglesFor(industryId: string): string[] {
+  const ind = industryById(industryId) ?? industryById("other")!;
+  return SECTOR_MESSAGING_ANGLES[ind.sector] ?? SECTOR_MESSAGING_ANGLES.other;
+}
+
 export function industryContextText(industryId: string): string {
   const ind = industryById(industryId) ?? industryById("other")!;
   const lines = [
     `Industry: ${ind.label} (${ind.sector} sector)`,
     `Typical campaign objectives for this industry: ${ind.objectives.join(", ")}`,
     `Typical conversion events to aim for: ${ind.conversionEvents.join(", ")}`,
+    `Messaging angles that often work well in this sector: ${messagingAnglesFor(industryId).join("; ")}.`,
   ];
   if (ind.sensitive) lines.push(`Note: this industry carries extra ad-policy restrictions on most platforms - don't suggest anything that would need special ad category approval or isn't normally allowed for this category.`);
   return lines.join("\n");

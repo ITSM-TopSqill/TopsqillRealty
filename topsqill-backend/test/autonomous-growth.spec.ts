@@ -28,11 +28,11 @@ function makeRead(rowsByTable: Map<unknown, unknown[]>) {
   };
 }
 
-function makeDb(opts: { claimSucceeds?: boolean; inserted?: Record<string, unknown>[] }) {
+function makeDb(opts: { claimSucceeds?: boolean; inserted?: Record<string, unknown>[]; business?: Record<string, unknown> }) {
   return {
     update: () => ({
       set: (patch: Record<string, unknown>) => ({
-        where: () => ({ returning: () => Promise.resolve(opts.claimSucceeds === false ? [] : [{ ...BUSINESS, ...patch }]) }),
+        where: () => ({ returning: () => Promise.resolve(opts.claimSucceeds === false ? [] : [{ ...(opts.business ?? BUSINESS), ...patch }]) }),
       }),
     }),
     insert: () => ({
@@ -44,6 +44,7 @@ function makeDb(opts: { claimSucceeds?: boolean; inserted?: Record<string, unkno
 function makeService(opts: {
   rowsByTable?: Map<unknown, unknown[]>;
   claimSucceeds?: boolean;
+  business?: Record<string, unknown>;
   inserted?: Record<string, unknown>[];
   gapResult?: unknown; gapError?: Error;
   strategyResult?: unknown; strategyError?: Error;
@@ -51,7 +52,7 @@ function makeService(opts: {
 }) {
   const inserted = opts.inserted ?? [];
   const read = makeRead(opts.rowsByTable ?? new Map());
-  const db = makeDb({ claimSucceeds: opts.claimSucceeds, inserted });
+  const db = makeDb({ claimSucceeds: opts.claimSucceeds, inserted, business: opts.business });
   const notifications = { create: vi.fn().mockResolvedValue(null) };
   const gaps = { analyse: opts.gapError ? vi.fn().mockRejectedValue(opts.gapError) : vi.fn().mockResolvedValue(opts.gapResult ?? { id: "gap1", opportunities: [{ id: "o1" }] }) };
   const strategies = { generate: opts.strategyError ? vi.fn().mockRejectedValue(opts.strategyError) : vi.fn().mockResolvedValue(opts.strategyResult ?? { id: "strat1", strategies: [{ id: "s1" }] }) };
@@ -78,6 +79,17 @@ describe("AutonomousGrowthService.getConfig / setConfig", () => {
     const { svc } = makeService({ rowsByTable: new Map([[businesses, [BUSINESS]]]) });
     expect((await svc.setConfig("u1", "b1", { enabled: true, intervalDays: 0 })).intervalDays).toBe(1);
     expect((await svc.setConfig("u1", "b1", { enabled: true, intervalDays: 90 })).intervalDays).toBe(30);
+  });
+
+  it("defaults to 'recommendations' mode and rejects an unrecognised mode rather than saving it (Module 13 operating modes)", async () => {
+    const { svc } = makeService({ rowsByTable: new Map([[businesses, [BUSINESS]]]) });
+    expect((await svc.setConfig("u1", "b1", { enabled: true })).mode).toBe("recommendations");
+    expect((await svc.setConfig("u1", "b1", { enabled: true, mode: "autonomous_execution" })).mode).toBe("recommendations");
+  });
+
+  it("accepts 'research_only' as a real mode", async () => {
+    const { svc } = makeService({ rowsByTable: new Map([[businesses, [BUSINESS]]]) });
+    expect((await svc.setConfig("u1", "b1", { enabled: true, mode: "research_only" })).mode).toBe("research_only");
   });
 });
 
@@ -132,6 +144,25 @@ describe("AutonomousGrowthService.runDueBusinesses", () => {
     expect(inserted[0].segmentCount).toBe(1);
     expect(notifications.create).toHaveBeenCalledTimes(1);
     expect(notifications.create.mock.calls[0][0].title).toMatch(/new competitive intelligence/i);
+  });
+
+  it("in 'research_only' mode, runs only the gap analysis and skips strategy/audience generation entirely (Module 13 operating modes)", async () => {
+    const inserted: Record<string, unknown>[] = [];
+    const { svc, strategies, audiences } = makeService({
+      inserted,
+      business: { id: "b1", ownerId: "u1", name: "Acme Realty", autonomousGrowthMode: "research_only" },
+      rowsByTable: new Map([
+        [businesses, [{ id: "b1" }]],
+        [competitors, [{ id: "c1" }]],
+        [marketGapAnalyses, []], [competitiveStrategies, []], [audienceStrategies, []],
+      ]),
+    });
+    await svc.runDueBusinesses();
+    expect(strategies.generate).not.toHaveBeenCalled();
+    expect(audiences.generate).not.toHaveBeenCalled();
+    expect(inserted[0].strategyCount).toBe(0);
+    expect(inserted[0].segmentCount).toBe(0);
+    expect(inserted[0].reason).toMatch(/research-only mode/i);
   });
 
   it("still surfaces gap opportunities even when strategy/audience generation finds nothing to build on", async () => {

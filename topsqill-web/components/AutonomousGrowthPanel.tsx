@@ -2,10 +2,15 @@
 
 import { useEffect, useState } from "react";
 import { clientApi } from "@/lib/api";
-import type { AutonomousGrowthConfig, AutonomousGrowthRun } from "@/lib/types";
+import type { AutonomousGrowthConfig, AutonomousGrowthMode, AutonomousGrowthRun } from "@/lib/types";
 
 const INTERVAL_OPTIONS = [
   { days: 1, label: "Daily" }, { days: 3, label: "Every 3 days" }, { days: 7, label: "Weekly" }, { days: 14, label: "Every 2 weeks" }, { days: 30, label: "Monthly" },
+];
+
+const MODE_OPTIONS: { value: AutonomousGrowthMode; label: string; hint: string }[] = [
+  { value: "recommendations", label: "Research + recommendations", hint: "Market gaps, strategies and audience segments" },
+  { value: "research_only", label: "Research only", hint: "Market-gap opportunities only - no strategy/audience generation" },
 ];
 
 const STATUS_COLOR: Record<string, string> = { completed: "#12B76A", skipped: "#8D8AA3", failed: "#D92D20" };
@@ -21,13 +26,14 @@ export function AutonomousGrowthPanel({ businessId }: { businessId: string }) {
   const [config, setConfig] = useState<AutonomousGrowthConfig | null>(null);
   const [runs, setRuns] = useState<AutonomousGrowthRun[]>([]);
   const [intervalDays, setIntervalDays] = useState(7);
+  const [mode, setMode] = useState<AutonomousGrowthMode>("recommendations");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
     if (!businessId) return;
     clientApi<AutonomousGrowthConfig>(`/v1/competitive-intelligence/autonomous-growth?businessId=${encodeURIComponent(businessId)}`)
-      .then((c) => { setConfig(c); setIntervalDays(c.intervalDays); }).catch(() => {});
+      .then((c) => { setConfig(c); setIntervalDays(c.intervalDays); setMode(c.mode); }).catch(() => {});
     clientApi<{ items: AutonomousGrowthRun[] }>(`/v1/competitive-intelligence/autonomous-growth/runs?businessId=${encodeURIComponent(businessId)}`)
       .then((r) => setRuns(r.items)).catch(() => {});
   }, [businessId]);
@@ -35,7 +41,7 @@ export function AutonomousGrowthPanel({ businessId }: { businessId: string }) {
   async function setEnabled(enabled: boolean) {
     setBusy(true); setError("");
     try {
-      const c = await clientApi<AutonomousGrowthConfig>("/v1/competitive-intelligence/autonomous-growth", { method: "PATCH", body: { businessId, enabled, intervalDays } });
+      const c = await clientApi<AutonomousGrowthConfig>("/v1/competitive-intelligence/autonomous-growth", { method: "PATCH", body: { businessId, enabled, intervalDays, mode } });
       setConfig(c);
     } catch (e) { setError((e as Error).message || "Something went wrong."); }
     finally { setBusy(false); }
@@ -46,7 +52,18 @@ export function AutonomousGrowthPanel({ businessId }: { businessId: string }) {
     if (!config?.enabled) return;
     setBusy(true); setError("");
     try {
-      const c = await clientApi<AutonomousGrowthConfig>("/v1/competitive-intelligence/autonomous-growth", { method: "PATCH", body: { businessId, enabled: true, intervalDays: days } });
+      const c = await clientApi<AutonomousGrowthConfig>("/v1/competitive-intelligence/autonomous-growth", { method: "PATCH", body: { businessId, enabled: true, intervalDays: days, mode } });
+      setConfig(c);
+    } catch (e) { setError((e as Error).message || "Something went wrong."); }
+    finally { setBusy(false); }
+  }
+
+  async function saveMode(next: AutonomousGrowthMode) {
+    setMode(next);
+    if (!config?.enabled) return;
+    setBusy(true); setError("");
+    try {
+      const c = await clientApi<AutonomousGrowthConfig>("/v1/competitive-intelligence/autonomous-growth", { method: "PATCH", body: { businessId, enabled: true, intervalDays, mode: next } });
       setConfig(c);
     } catch (e) { setError((e as Error).message || "Something went wrong."); }
     finally { setBusy(false); }
@@ -76,6 +93,14 @@ export function AutonomousGrowthPanel({ businessId }: { businessId: string }) {
           {INTERVAL_OPTIONS.map((o) => <option key={o.days} value={o.days}>{o.label}</option>)}
         </select>
         {config.lastRunAt ? <span className="small muted">Last ran {new Date(config.lastRunAt).toLocaleString("en-IN")}</span> : <span className="small muted">Hasn&apos;t run yet</span>}
+      </div>
+
+      <div className="row" style={{ gap: 8, marginTop: 8, alignItems: "center", flexWrap: "wrap" }}>
+        <label htmlFor="ags-mode" className="small muted">Mode</label>
+        <select id="ags-mode" value={mode} disabled={busy} onChange={(e) => saveMode(e.target.value as AutonomousGrowthMode)}>
+          {MODE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+        </select>
+        <span className="small muted">{MODE_OPTIONS.find((o) => o.value === mode)?.hint}</span>
       </div>
       {error ? <p className="error small" style={{ marginTop: 8 }}>{error}</p> : null}
 

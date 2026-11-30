@@ -4,6 +4,7 @@ import { DB, DB_READ, type Database } from "../db/db.module";
 import { competitors, businesses } from "../db/schema";
 import { newId } from "../common/ids";
 import { ClaudeService } from "../ai/claude.service";
+import { NotificationsService } from "../notifications/notifications.service";
 import { industryContextText } from "../business/industries";
 
 export const CATEGORIES = [
@@ -30,6 +31,7 @@ export class CompetitorDiscoveryService {
     @Inject(DB) private readonly db: Database,
     @Inject(DB_READ) private readonly read: Database,
     private readonly claude: ClaudeService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   private async countForOwner(userId: string) {
@@ -62,6 +64,16 @@ export class CompetitorDiscoveryService {
     if (!row) throw new NotFoundException("That competitor could not be found.");
     const [updated] = await this.db.update(competitors).set({ status, updatedAt: new Date() })
       .where(eq(competitors.id, id)).returning();
+
+    // Richer alerts (Module 12): accepting a genuinely emerging competitor is itself worth flagging -
+    // these move fast, and the member may not otherwise notice they just started tracking one.
+    if (status === "accepted" && updated.category === "emerging") {
+      await this.notifications.create({
+        userId, kind: "competitor", targetType: "competitor", targetId: updated.id,
+        title: `Now tracking an emerging competitor: ${updated.name}`,
+        body: "Emerging competitors can shift strategy fast - worth checking their ads and positioning more often than an established one.",
+      }).catch(() => null);
+    }
     return updated;
   }
 

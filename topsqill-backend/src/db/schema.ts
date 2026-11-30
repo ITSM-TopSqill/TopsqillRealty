@@ -858,6 +858,12 @@ export const businesses = pgTable("businesses", {
   autonomousGrowthEnabled: boolean("autonomous_growth_enabled").notNull().default(false),
   autonomousGrowthIntervalDays: integer("autonomous_growth_interval_days").notNull().default(7),
   autonomousGrowthLastRunAt: timestamp("autonomous_growth_last_run_at", { withTimezone: true }),
+  // 'research_only' (market gaps only) or 'recommendations' (gaps + strategy + audience, the original
+  // default). The spec's other two modes - "prepare actions for approval" and "autonomous execution
+  // within approved limits" - would mean generating a concept or launching a campaign without a human
+  // having approved the opportunity/strategy it's built on first, which breaks the approve-before-act
+  // discipline this whole feature (and Phase 4) is built on, so they aren't offered.
+  autonomousGrowthMode: varchar("autonomous_growth_mode", { length: 20 }).notNull().default("recommendations"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => ({ ownerIdx: index("businesses_owner_idx").on(t.ownerId, t.createdAt.desc()) }));

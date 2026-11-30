@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 
-import { EvidenceAuditService } from "../src/competitive-intelligence/evidence-audit.service";
+import { EvidenceAuditService, STALE_AFTER_DAYS } from "../src/competitive-intelligence/evidence-audit.service";
 import {
   competitors, competitorCreativeAnalyses, competitorLandingPageAnalyses,
   marketGapAnalyses, competitiveStrategies, audienceStrategies, creativeIntelligenceAnalyses,
@@ -66,5 +66,22 @@ describe("EvidenceAuditService.forCompetitor", () => {
     expect(byKind.creative_analysis).toBe("publicly_observed");
     expect(byKind.landing_page).toBe("user_provided");
     expect(byKind.market_gap).toBe("ai_inference");
+  });
+
+  it("flags an observation older than the retention window as stale, without ever deleting it (Module 15)", async () => {
+    const oldDate = new Date(Date.now() - (STALE_AFTER_DAYS + 10) * 86_400_000);
+    const freshDate = new Date();
+    const svc = makeService(new Map<unknown, unknown[]>([
+      [competitors, [COMPETITOR]],
+      [competitorCreativeAnalyses, [
+        { id: "old", createdAt: oldDate, inputSource: "meta_api", adCount: 1, searchTerms: "x", classification: [], confidence: "low" },
+        { id: "fresh", createdAt: freshDate, inputSource: "meta_api", adCount: 1, searchTerms: "x", classification: [], confidence: "low" },
+      ]],
+    ]));
+    const result = await svc.forCompetitor("u1", "c1");
+    const byId = Object.fromEntries(result.entries.map((e) => [e.id, e]));
+    expect(byId.old.stale).toBe(true);
+    expect(byId.old.ageDays).toBeGreaterThan(STALE_AFTER_DAYS);
+    expect(byId.fresh.stale).toBe(false);
   });
 });

@@ -87,7 +87,7 @@ export function CompetitiveDashboardView() {
   );
 }
 
-function PerformanceLearningCard({ data }: { data: PerformanceLearningSummary }) {
+export function PerformanceLearningCard({ data }: { data: PerformanceLearningSummary }) {
   const order: (keyof PerformanceLearningSummary["evidenceBySource"])[] = [
     "first_party_observed", "publicly_observed", "user_provided", "licensed_third_party", "platform_reported", "ai_inference",
   ];

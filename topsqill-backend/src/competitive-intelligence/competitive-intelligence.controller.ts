@@ -10,7 +10,7 @@ import { CompetitiveStrategyService } from "./competitive-strategy.service";
 import { CreativeOpportunityService } from "./creative-opportunity.service";
 import { AudienceStrategyService } from "./audience-strategy.service";
 import { LandingPageIntelligenceService } from "./landing-page-intelligence.service";
-import { AutonomousGrowthService } from "./autonomous-growth.service";
+import { AutonomousGrowthService, AUTONOMOUS_GROWTH_MODES } from "./autonomous-growth.service";
 import { EvidenceAuditService } from "./evidence-audit.service";
 import { CreativeIntelligenceService } from "./creative-intelligence.service";
 import { PerformanceLearningService } from "./performance-learning.service";
@@ -112,6 +112,7 @@ class SetAutonomousGrowthDto {
   @IsString() businessId: string;
   @IsBoolean() enabled: boolean;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(30) intervalDays?: number;
+  @IsOptional() @IsIn(AUTONOMOUS_GROWTH_MODES) mode?: string;
 }
 
 /**
@@ -285,7 +286,7 @@ export class CompetitiveIntelligenceController {
 
   @Patch("autonomous-growth") @ApiOperation({ summary: "Turn the Autonomous Growth Strategist on or off for a business, and set how often it runs (1-30 days)" })
   setAutonomousGrowth(@CurrentUser() user: AuthUser, @Body() dto: SetAutonomousGrowthDto) {
-    return this.autonomousGrowth.setConfig(user.id, dto.businessId, { enabled: dto.enabled, intervalDays: dto.intervalDays });
+    return this.autonomousGrowth.setConfig(user.id, dto.businessId, { enabled: dto.enabled, intervalDays: dto.intervalDays, mode: dto.mode });
   }
 
   @Get("autonomous-growth/runs") @ApiOperation({ summary: "Past autonomous runs for this business - what each one found, or why it didn't run" })
