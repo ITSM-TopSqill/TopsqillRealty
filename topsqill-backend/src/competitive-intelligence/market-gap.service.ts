@@ -4,6 +4,7 @@ import { DB, DB_READ, type Database } from "../db/db.module";
 import { marketGapAnalyses, competitors, competitorCreativeAnalyses, competitorLandingPageAnalyses, businesses } from "../db/schema";
 import { newId } from "../common/ids";
 import { ClaudeService } from "../ai/claude.service";
+import { industryContextText } from "../business/industries";
 import { validateOpportunities, type MarketGapOpportunity } from "./market-gap";
 
 const MAX_COMPETITORS = 5;
@@ -38,7 +39,7 @@ export class MarketGapAnalysisService {
       const [biz] = await this.read.select().from(businesses).where(and(eq(businesses.id, input.businessId), eq(businesses.ownerId, userId))).limit(1);
       if (!biz) throw new BadRequestException("That business profile could not be found.");
       businessText = [
-        `Business: ${biz.name}`, `Industry: ${biz.industryId}`,
+        `Business: ${biz.name}`, industryContextText(biz.industryId),
         biz.businessModel && `Business model: ${biz.businessModel}`,
         biz.products && `Products/services: ${biz.products}`,
         biz.targetSegments && `Current target customers: ${biz.targetSegments}`,

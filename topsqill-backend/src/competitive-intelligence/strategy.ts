@@ -44,3 +44,29 @@ export function validateStrategies(items: CompetitiveStrategyItem[]) {
     if (!s.rationale?.trim()) throw new Error("A strategy with no rationale isn't usable.");
   }
 }
+
+/**
+ * Industry Tie-In (Module 14): which of the fixed templates tend to fit a
+ * given sector best, in priority order - a deterministic nudge offered to
+ * the model alongside the full list, never a restriction (the model may
+ * still pick any template if the real evidence points elsewhere; see
+ * validateStrategies, which accepts any of the 10 regardless).
+ */
+const SECTOR_TEMPLATE_PRIORITY: Record<string, StrategyTemplateId[]> = {
+  property: ["trust_proof", "quality", "experience"],
+  ecommerce: ["price_value", "convenience", "bundles"],
+  education: ["trust_proof", "education", "experience"],
+  healthcare: ["trust_proof", "quality", "education"],
+  finance: ["trust_proof", "education", "different_need"],
+  automotive: ["experience", "trust_proof", "price_value"],
+  hospitality: ["experience", "premium", "convenience"],
+  technology: ["education", "different_need", "convenience"],
+  b2b: ["b2b", "trust_proof", "education"],
+  entertainment: ["experience", "premium", "different_need"],
+  home_services: ["convenience", "trust_proof", "price_value"],
+  other: ["quality", "trust_proof", "convenience"],
+};
+
+export function recommendedTemplatesFor(sector: string): StrategyTemplateId[] {
+  return SECTOR_TEMPLATE_PRIORITY[sector] ?? SECTOR_TEMPLATE_PRIORITY.other;
+}

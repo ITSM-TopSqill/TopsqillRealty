@@ -89,6 +89,17 @@ describe("CompetitiveStrategyService.generate", () => {
     expect((row.strategies as unknown as { template: string }[])[0].template).toBe("quality");
   });
 
+  it("feeds the business's real industry context and a sector-appropriate template nudge into the prompt (Module 14)", async () => {
+    const json = vi.fn().mockResolvedValue({ data: { strategies: [SAMPLE_STRATEGY] }, source: "claude" });
+    const svc = makeService({ claudeEnabled: true });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (svc as any).claude.json = json;
+    await svc.generate("u1", { competitorIds: ["c1"], businessId: "b1" });
+    const prompt = json.mock.calls[0][0] as string;
+    expect(prompt).toMatch(/Construction/);
+    expect(prompt).toMatch(/trust_proof/);
+  });
+
   it("only builds on APPROVED opportunities from a referenced market-gap analysis, not rejected ones", async () => {
     const gapRow = {
       id: "mg1", ownerId: "u1",

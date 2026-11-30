@@ -4,6 +4,7 @@ import { DB, DB_READ, type Database } from "../db/db.module";
 import { audienceStrategies, businesses, competitors, customerSegments } from "../db/schema";
 import { newId } from "../common/ids";
 import { ClaudeService } from "../ai/claude.service";
+import { industryContextText } from "../business/industries";
 import { validateSegments, type AudienceSegmentHypothesis } from "./audience-strategy";
 
 const MAX_COMPETITORS = 5;
@@ -34,7 +35,7 @@ export class AudienceStrategyService {
     if (!business) throw new BadRequestException("That business profile could not be found.");
 
     const businessText = [
-      `Business: ${business.name}`, `Industry: ${business.industryId}`,
+      `Business: ${business.name}`, industryContextText(business.industryId),
       business.products && `Products/services: ${business.products}`,
       business.targetSegments && `Current target customers: ${business.targetSegments}`,
       business.geographicMarkets && `Markets: ${business.geographicMarkets}`,

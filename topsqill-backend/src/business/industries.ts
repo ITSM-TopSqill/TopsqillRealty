@@ -130,3 +130,24 @@ export function recommendationsFor(industryId: string) {
     complianceNote: ind.complianceNote ?? null,
   };
 }
+
+/**
+ * Industry Tie-In (Competitive Growth Intelligence spec, Module 14): the
+ * same deterministic taxonomy above, formatted as a block of real context
+ * for a prompt - used by competitor discovery, market-gap analysis and
+ * strategy generation so suggestions are framed around this industry's
+ * actual recognised objectives, conversion events and (where it applies) ad
+ * policy restrictions, instead of a bare industry id the model has to guess
+ * the meaning of. Still a lookup, not a model call - nothing here is ever
+ * invented per-business.
+ */
+export function industryContextText(industryId: string): string {
+  const ind = industryById(industryId) ?? industryById("other")!;
+  const lines = [
+    `Industry: ${ind.label} (${ind.sector} sector)`,
+    `Typical campaign objectives for this industry: ${ind.objectives.join(", ")}`,
+    `Typical conversion events to aim for: ${ind.conversionEvents.join(", ")}`,
+  ];
+  if (ind.sensitive) lines.push(`Note: this industry carries extra ad-policy restrictions on most platforms - don't suggest anything that would need special ad category approval or isn't normally allowed for this category.`);
+  return lines.join("\n");
+}

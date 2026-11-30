@@ -4,6 +4,7 @@ import { DB, DB_READ, type Database } from "../db/db.module";
 import { competitors, businesses } from "../db/schema";
 import { newId } from "../common/ids";
 import { ClaudeService } from "../ai/claude.service";
+import { industryContextText } from "../business/industries";
 
 export const CATEGORIES = [
   "direct", "indirect", "substitute", "emerging", "premium", "price_focused", "market_leader", "regional",
@@ -88,7 +89,7 @@ export class CompetitorDiscoveryService {
       if (biz) {
         profile = [
           biz.name && `Business: ${biz.name}`,
-          biz.industryId && `Industry: ${biz.industryId}`,
+          biz.industryId && industryContextText(biz.industryId),
           biz.products && `Products/services: ${biz.products}`,
           biz.targetSegments && `Target customers: ${biz.targetSegments}`,
           biz.geographicMarkets && `Markets: ${biz.geographicMarkets}`,

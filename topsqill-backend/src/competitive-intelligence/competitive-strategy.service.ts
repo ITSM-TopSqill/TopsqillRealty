@@ -4,7 +4,8 @@ import { DB, DB_READ, type Database } from "../db/db.module";
 import { competitiveStrategies, competitors, marketGapAnalyses, businesses } from "../db/schema";
 import { newId } from "../common/ids";
 import { ClaudeService } from "../ai/claude.service";
-import { STRATEGY_TEMPLATES, validateStrategies, type CompetitiveStrategyItem } from "./strategy";
+import { industryById, industryContextText } from "../business/industries";
+import { STRATEGY_TEMPLATES, recommendedTemplatesFor, validateStrategies, type CompetitiveStrategyItem } from "./strategy";
 import type { MarketGapOpportunity } from "./market-gap";
 
 const MAX_COMPETITORS = 5;
@@ -33,11 +34,13 @@ export class CompetitiveStrategyService {
     if (!trackedCompetitors.length) throw new BadRequestException("None of those competitors are accepted and tracked - accept them first.");
 
     let businessText = "";
+    let sector = "other";
     if (input.businessId) {
       const [biz] = await this.read.select().from(businesses).where(and(eq(businesses.id, input.businessId), eq(businesses.ownerId, userId))).limit(1);
       if (!biz) throw new BadRequestException("That business profile could not be found.");
+      sector = industryById(biz.industryId)?.sector ?? "other";
       businessText = [
-        `Business: ${biz.name}`, `Industry: ${biz.industryId}`,
+        `Business: ${biz.name}`, industryContextText(biz.industryId),
         biz.products && `Products/services: ${biz.products}`,
         biz.targetSegments && `Current target customers: ${biz.targetSegments}`,
         biz.pricingNotes && `Pricing: ${biz.pricingNotes}`,
@@ -63,10 +66,12 @@ export class CompetitiveStrategyService {
     }
 
     const templateList = STRATEGY_TEMPLATES.map((t) => `${t.id}: ${t.label}`).join("\n");
+    const suggestedForSector = recommendedTemplatesFor(sector);
     const fallback = () => ({ strategies: [] as CompetitiveStrategyItem[] });
     const { data, source } = await this.claude.json<{ strategies?: CompetitiveStrategyItem[] }>(
       `My business:\n${businessText}\n\nMy tracked competitors:\n${competitorText}${gapText}\n\n` +
       `Starting strategy templates (pick ONLY from these, by id - never invent a new one):\n${templateList}\n\n` +
+      `Templates that tend to fit this industry well: ${suggestedForSector.join(", ")} - a reasonable starting point, not a restriction; pick a different one if the real evidence above points there instead. ` +
       `Select 1-3 templates that genuinely fit the evidence above - never pick one just to fill a quota; a single well-grounded strategy beats three generic ones. ` +
       `For each: rationale (why this template fits, tied to the real evidence), positioning (one sentence), targetSegment, keyMessage (the core message, not full ad copy), differentiation (what makes this different from the competitors above), risk, and confidence ("low"|"medium"|"high"). ` +
       `Reply with JSON only: {"strategies": [{"id": "strat-1", "template": "<id from the list>", "label": "<matching label>", "rationale": "", "positioning": "", "targetSegment": "", "keyMessage": "", "differentiation": "", "risk": "", "confidence": "low"}]}.`,
