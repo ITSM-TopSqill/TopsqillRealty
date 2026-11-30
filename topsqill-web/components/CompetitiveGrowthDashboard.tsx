@@ -6,6 +6,7 @@ import { CompetitorDiscovery } from "@/components/CompetitorDiscovery";
 import { CompetitorSearch } from "@/components/CompetitorSearch";
 import { LandingPageAnalyser } from "@/components/LandingPageAnalyser";
 import { MarketStrategyWorkspace } from "@/components/MarketStrategyWorkspace";
+import { ListingsBrowserTab } from "@/components/ListingsBrowserTab";
 import { CampaignExperimentsTab } from "@/components/CampaignExperimentsTab";
 import { MonitoringAlertsTab } from "@/components/MonitoringAlertsTab";
 import { ResearchHistoryTab } from "@/components/ResearchHistoryTab";
@@ -17,6 +18,7 @@ const TABS = [
   { id: "ads", label: "Ad Library & Creative Analysis" },
   { id: "landing", label: "Landing Page Intelligence" },
   { id: "strategy", label: "Market Gap, Strategy & Creative" },
+  { id: "listings", label: "Listings" },
   { id: "campaigns", label: "Campaign Experiments" },
   { id: "alerts", label: "Monitoring & Alerts" },
   { id: "history", label: "Research History" },
@@ -65,6 +67,7 @@ export function CompetitiveGrowthDashboard() {
         <LandingPageAnalyser key={`lp-${selectedCompetitor?.id ?? "none"}`} competitorId={selectedCompetitor?.id} competitorName={selectedCompetitor?.name} />
       ) : null}
       {tab === "strategy" ? <MarketStrategyWorkspace /> : null}
+      {tab === "listings" ? <ListingsBrowserTab /> : null}
       {tab === "campaigns" ? <CampaignExperimentsTab /> : null}
       {tab === "alerts" ? <MonitoringAlertsTab /> : null}
       {tab === "history" ? <ResearchHistoryTab /> : null}
