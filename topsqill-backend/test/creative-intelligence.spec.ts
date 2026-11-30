@@ -105,6 +105,21 @@ describe("CreativeIntelligenceService.analyse", () => {
     expect(row.competitorIds).toEqual(["c1"]);
   });
 
+  it("strips a finding that smuggles a competitor performance claim past the model, rather than saving it (Module 11)", async () => {
+    const tainted = { ...SAMPLE_FINDING, evidence: "Rival Realty's ads have a 40% conversion rate, clearly outperforming yours." };
+    const svc = makeService({ claudeEnabled: true, jsonResult: { data: { findings: [tainted, SAMPLE_FINDING] }, source: "claude" } });
+    const row = await svc.analyse("u1", { competitorIds: ["c1"] });
+    const findings = row.findings as unknown as { id: string }[];
+    expect(findings).toHaveLength(1);
+    expect(findings[0].id).toBe("find-1");
+  });
+
+  it("refuses when every finding gets stripped as a competitor performance claim, rather than saving an empty batch", async () => {
+    const tainted = { ...SAMPLE_FINDING, evidence: "Rival Realty's campaign is highly converting and profitable." };
+    const svc = makeService({ claudeEnabled: true, jsonResult: { data: { findings: [tainted] }, source: "claude" } });
+    await expect(svc.analyse("u1", { competitorIds: ["c1"] })).rejects.toThrow(/couldn.t generate creative-intelligence findings/i);
+  });
+
   it("feeds real campaign metrics and competitor evidence into the prompt, never inventing a competitor metric", async () => {
     const json = vi.fn().mockResolvedValue({ data: { findings: [SAMPLE_FINDING] }, source: "claude" });
     const svc = makeService({

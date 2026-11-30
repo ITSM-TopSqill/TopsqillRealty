@@ -6,6 +6,7 @@ import { newId } from "../common/ids";
 import { ClaudeService } from "../ai/claude.service";
 import { industryContextText } from "../business/industries";
 import { validateOpportunities, type MarketGapOpportunity } from "./market-gap";
+import { stripCompetitorPerformanceClaims } from "./evidence-provenance";
 
 const MAX_COMPETITORS = 5;
 const MAX_OPPORTUNITIES = 6;
@@ -90,11 +91,13 @@ export class MarketGapAnalysisService {
       throw new BadRequestException("Couldn't generate opportunities right now - please try again shortly.");
     }
 
-    const opportunities = data.opportunities.slice(0, MAX_OPPORTUNITIES).map((o, i) => ({
+    let opportunities = data.opportunities.slice(0, MAX_OPPORTUNITIES).map((o, i) => ({
       ...o, id: o.id || `gap-${i + 1}`,
       confidence: (["low", "medium", "high"].includes(o.confidence) ? o.confidence : "low") as MarketGapOpportunity["confidence"],
     }));
     validateOpportunities(opportunities);
+    opportunities = stripCompetitorPerformanceClaims(opportunities, ["observation", "evidence", "opportunity", "businessRelevance"], trackedCompetitors.map((c) => c.name));
+    if (!opportunities.length) throw new BadRequestException("Couldn't generate opportunities right now - please try again shortly.");
 
     const [row] = await this.db.insert(marketGapAnalyses).values({
       id: newId(), ownerId: userId, businessId: input.businessId ?? null,

@@ -204,11 +204,19 @@ export type AutonomousGrowthRun = {
   opportunityCount: number; strategyCount: number; segmentCount: number; createdAt: string;
 };
 
+export type EvidenceSource = "publicly_observed" | "licensed_third_party" | "user_provided" | "first_party_observed" | "platform_reported" | "ai_inference";
+
 export type AuditEntry = {
-  id: string; kind: "creative_analysis" | "landing_page" | "market_gap" | "strategy" | "audience_strategy";
-  createdAt: string; source: string; summary: string;
+  id: string; kind: "creative_analysis" | "landing_page" | "market_gap" | "strategy" | "audience_strategy" | "creative_intelligence";
+  createdAt: string; source: string; evidenceSource: EvidenceSource; summary: string;
 };
 export type CompetitorAuditTrail = { competitor: { id: string; name: string }; entries: AuditEntry[] };
+
+export type PerformanceLearningSummary = {
+  ownPerformance: { campaignsWithRealData: number; totalLeads: number; totalQualified: number; totalSpendInr: number };
+  evidenceBySource: Record<EvidenceSource, { count: number; label: string }>;
+  principle: string;
+};
 
 export type CreativeIntelligenceCategory =
   | "creative_similarity" | "overused_message" | "missing_benefit" | "weak_hook"

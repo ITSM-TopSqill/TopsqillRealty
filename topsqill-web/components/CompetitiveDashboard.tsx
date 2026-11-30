@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { clientApi } from "@/lib/api";
-import type { CompetitiveDashboard } from "@/lib/types";
+import type { CompetitiveDashboard, PerformanceLearningSummary } from "@/lib/types";
 
 type Business = { id: string; name: string };
 
@@ -19,11 +19,13 @@ export function CompetitiveDashboardView() {
   const [businesses, setBusinesses] = useState<Business[]>([]);
   const [businessId, setBusinessId] = useState("");
   const [data, setData] = useState<CompetitiveDashboard | null>(null);
+  const [learning, setLearning] = useState<PerformanceLearningSummary | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     clientApi<{ items: Business[] }>("/v1/business").then((r) => { setBusinesses(r.items); if (r.items[0]) setBusinessId(r.items[0].id); }).catch(() => {});
+    clientApi<PerformanceLearningSummary>("/v1/competitive-intelligence/performance-learning").then(setLearning).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -79,6 +81,42 @@ export function CompetitiveDashboardView() {
             } />
         </div>
       ) : null}
+
+      {learning ? <PerformanceLearningCard data={learning} /> : null}
+    </div>
+  );
+}
+
+function PerformanceLearningCard({ data }: { data: PerformanceLearningSummary }) {
+  const order: (keyof PerformanceLearningSummary["evidenceBySource"])[] = [
+    "first_party_observed", "publicly_observed", "user_provided", "licensed_third_party", "platform_reported", "ai_inference",
+  ];
+  const color: Record<string, string> = { ai_inference: "#B9850A" };
+  return (
+    <div className="card pad">
+      <b>Evidence &amp; Performance Learning</b>
+      <p className="small muted" style={{ marginTop: 2 }}>{data.principle}</p>
+      <div className="row" style={{ gap: 16, marginTop: 10, flexWrap: "wrap" }}>
+        <div>
+          <span style={{ fontSize: 20, fontWeight: 700 }}>{data.ownPerformance.campaignsWithRealData}</span>
+          <p className="small muted">your campaigns with real recorded leads</p>
+        </div>
+        <div>
+          <span style={{ fontSize: 20, fontWeight: 700 }}>{data.ownPerformance.totalLeads}</span>
+          <p className="small muted">total real leads ({data.ownPerformance.totalQualified} qualified)</p>
+        </div>
+      </div>
+      <div className="row" style={{ gap: 6, marginTop: 10, flexWrap: "wrap" }}>
+        {order.map((k) => {
+          const s = data.evidenceBySource[k];
+          if (!s || !s.count) return null;
+          return (
+            <span key={k} className="pill small" style={{ background: `color-mix(in srgb,${color[k] ?? "#12B76A"} 16%,transparent)`, color: color[k] ?? "#12B76A" }}>
+              {s.count} {s.label}
+            </span>
+          );
+        })}
+      </div>
     </div>
   );
 }

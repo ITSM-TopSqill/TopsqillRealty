@@ -91,6 +91,14 @@ describe("MarketGapAnalysisService.analyse", () => {
     expect(row.competitorIds).toEqual(["c1"]);
   });
 
+  it("strips an opportunity that smuggles a competitor performance claim past the model (Module 11)", async () => {
+    const tainted = { ...SAMPLE_OPP, id: "gap-tainted", evidence: "Rival Realty's campaign has a 45% conversion rate." };
+    const svc = makeService({ claudeEnabled: true, jsonResult: { data: { opportunities: [tainted, SAMPLE_OPP] }, source: "claude" } });
+    const row = await svc.analyse("u1", { competitorIds: ["c1"], businessId: "b1" });
+    const opps = row.opportunities as unknown as { id: string }[];
+    expect(opps.map((o) => o.id)).toEqual(["gap-1"]);
+  });
+
   it("feeds any saved landing-page analyses to the model as evidence too", async () => {
     const LANDING_PAGE = { competitorId: "c1", confidence: "medium", url: "https://rival.example", headline: "Move in by Diwali", offers: ["10% early-bird discount"], ctas: ["Book a site visit"], trustSignals: ["RERA registered"], pricingMentioned: "Starts at 85L" };
     const json = vi.fn().mockResolvedValue({ data: { opportunities: [SAMPLE_OPP] }, source: "claude" });

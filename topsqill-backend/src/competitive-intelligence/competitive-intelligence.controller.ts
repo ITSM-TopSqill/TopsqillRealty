@@ -13,6 +13,7 @@ import { LandingPageIntelligenceService } from "./landing-page-intelligence.serv
 import { AutonomousGrowthService } from "./autonomous-growth.service";
 import { EvidenceAuditService } from "./evidence-audit.service";
 import { CreativeIntelligenceService } from "./creative-intelligence.service";
+import { PerformanceLearningService } from "./performance-learning.service";
 import { CurrentUser, AuthUser } from "../auth/public.decorator";
 
 class SearchQueryDto {
@@ -136,6 +137,7 @@ export class CompetitiveIntelligenceController {
     private readonly autonomousGrowth: AutonomousGrowthService,
     private readonly evidenceAudit: EvidenceAuditService,
     private readonly creativeIntelligence: CreativeIntelligenceService,
+    private readonly performance: PerformanceLearningService,
   ) {}
 
   /* ------------------------------ dashboard ------------------------------ */
@@ -311,4 +313,9 @@ export class CompetitiveIntelligenceController {
   resolveCreativeIntelligenceFinding(@CurrentUser() user: AuthUser, @Param("id") id: string, @Param("findingId") findingId: string, @Body() dto: ResolveItemDto) {
     return this.creativeIntelligence.resolveFinding(user.id, id, findingId, dto.status);
   }
+
+  /* ------------------------------ performance learning ------------------------------ */
+
+  @Get("performance-learning") @ApiOperation({ summary: "How much of what this feature shows you is a verified fact (your own campaigns, public observations) versus AI reasoning - never a competitor's actual performance" })
+  performanceLearning(@CurrentUser() user: AuthUser) { return this.performance.summary(user.id); }
 }

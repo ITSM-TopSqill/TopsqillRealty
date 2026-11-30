@@ -5,6 +5,7 @@ import { campaigns, competitors, competitorCreativeAnalyses, competitorLandingPa
 import { newId } from "../common/ids";
 import { ClaudeService } from "../ai/claude.service";
 import { CATEGORIES, validateFindings, type CreativeIntelligenceFinding } from "./creative-intelligence";
+import { stripCompetitorPerformanceClaims } from "./evidence-provenance";
 
 const MAX_CAMPAIGNS = 8;
 const MAX_COMPETITORS = 5;
@@ -99,11 +100,13 @@ export class CreativeIntelligenceService {
       throw new BadRequestException("Couldn't generate creative-intelligence findings right now - please try again shortly.");
     }
 
-    const findings = data.findings.slice(0, MAX_FINDINGS).map((f, i) => ({
+    let findings = data.findings.slice(0, MAX_FINDINGS).map((f, i) => ({
       ...f, id: f.id || `find-${i + 1}`,
       confidence: (["low", "medium", "high"].includes(f.confidence) ? f.confidence : "low") as CreativeIntelligenceFinding["confidence"],
     }));
     validateFindings(findings);
+    findings = stripCompetitorPerformanceClaims(findings, ["observation", "evidence", "recommendation"], trackedCompetitors.map((c) => c.name));
+    if (!findings.length) throw new BadRequestException("Couldn't generate creative-intelligence findings right now - please try again shortly.");
 
     const [row] = await this.db.insert(creativeIntelligenceAnalyses).values({
       id: newId(), ownerId: userId, campaignIds: ownCampaigns.map((c) => c.id), competitorIds: trackedCompetitors.map((c) => c.id),

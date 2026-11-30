@@ -7,6 +7,16 @@ import type { Competitor, CompetitorCategory, CompetitorAuditTrail } from "@/lib
 const KIND_LABEL: Record<string, string> = {
   creative_analysis: "Ad creative analysis", landing_page: "Landing page analysis",
   market_gap: "Market-gap analysis", strategy: "Strategy generation", audience_strategy: "Audience strategy",
+  creative_intelligence: "Creative intelligence",
+};
+
+const EVIDENCE_SOURCE_LABEL: Record<string, string> = {
+  publicly_observed: "Publicly observed", user_provided: "Entered by hand", ai_inference: "AI reasoning - not a verified fact",
+  licensed_third_party: "Licensed third-party", first_party_observed: "Your own real data", platform_reported: "Platform-reported",
+};
+const EVIDENCE_SOURCE_COLOR: Record<string, string> = {
+  publicly_observed: "#12B76A", user_provided: "#12B76A", ai_inference: "#B9850A",
+  licensed_third_party: "#12B76A", first_party_observed: "#12B76A", platform_reported: "#12B76A",
 };
 
 const CATEGORIES: { value: CompetitorCategory; label: string }[] = [
@@ -173,8 +183,11 @@ export function CompetitorDiscovery({ onSelect }: { onSelect: (c: Competitor) =>
                         <div key={e.id} className="col" style={{ gap: 1 }}>
                           <div className="spread" style={{ gap: 6, flexWrap: "wrap" }}>
                             <b className="small">{KIND_LABEL[e.kind] ?? e.kind}</b>
-                            <span className="small muted">{new Date(e.createdAt).toLocaleString("en-IN")} · {e.source}</span>
+                            <span className="pill small" style={{ background: `color-mix(in srgb,${EVIDENCE_SOURCE_COLOR[e.evidenceSource] ?? "#8D8AA3"} 16%,transparent)`, color: EVIDENCE_SOURCE_COLOR[e.evidenceSource] ?? "#8D8AA3" }}>
+                              {EVIDENCE_SOURCE_LABEL[e.evidenceSource] ?? e.evidenceSource}
+                            </span>
                           </div>
+                          <p className="small muted">{new Date(e.createdAt).toLocaleString("en-IN")} · {e.source}</p>
                           <p className="small muted">{e.summary}</p>
                         </div>
                       ))}
