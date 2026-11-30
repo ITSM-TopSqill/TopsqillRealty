@@ -15,6 +15,8 @@ import { createHash } from "node:crypto";
 import type { Pool } from "pg";
 import { queryOn } from "../ads/db";
 import { loadAds } from "../ads/settings";
+import { CreativeOpportunityService } from "../competitive-intelligence/creative-opportunity.service";
+import type { CreativeConcept } from "../competitive-intelligence/creative-opportunity";
 
 export type PodcastLine = { host: "Priya" | "Arjun"; line: string };
 export type Podcast = { script: PodcastLine[]; audioUrl: string | null; seconds: number; source: "claude" | "rules"; at: string };
@@ -41,6 +43,7 @@ export class CampaignsService {
     private readonly claude: ClaudeService,
     private readonly search: SearchService,
     private readonly geo: GeoService,
+    private readonly creativeOpportunities: CreativeOpportunityService,
   ) {
     this.q = queryOn(pools.writePool);
   }
@@ -96,6 +99,40 @@ export class CampaignsService {
       extraPlaces: sanitizePlaces(input.extraPlaces), excludePlaces: sanitizePlaces(input.excludePlaces),
     }).returning();
     return row;
+  }
+
+  /**
+   * Competitive Growth Intelligence, Module 10 (real-estate path): turns one
+   * APPROVED creative concept - grounded upstream in a tracked competitor and
+   * an approved market-gap opportunity or strategy - into a real, launchable
+   * draft campaign tied to an actual listing. Reuses the same listing-driven
+   * targeting/forecast pipeline as a normal campaign; only the ad copy is
+   * overridden with the concept's own approved headlines/text, so the real
+   * campaign reflects what was actually reviewed, not a fresh AI guess.
+   */
+  async createFromConcept(userId: string, input: { listingId: string; creativeConceptBatchId: string; conceptId: string; budgetInr: number; days?: number; goal?: string }) {
+    const batch = await this.creativeOpportunities.get(userId, input.creativeConceptBatchId);
+    const concept = (batch.concepts as unknown as CreativeConcept[]).find((c) => c.id === input.conceptId);
+    if (!concept) throw new BadRequestException("That concept could not be found.");
+    if ((batch.decisions as Record<string, string>)[input.conceptId] !== "approved") {
+      throw new BadRequestException("Approve this concept first - a campaign is only created from a concept you've actually accepted.");
+    }
+
+    const row = await this.create(userId, {
+      listingId: input.listingId, goal: input.goal, budgetInr: input.budgetInr, days: input.days,
+      notes: `From Competitive Growth Intelligence - approved concept "${concept.angle}".`.slice(0, 400),
+    });
+
+    const creatives = { ...(row.creatives as Record<string, unknown>) };
+    if (concept.headlines?.length) creatives.headlines = concept.headlines.slice(0, 3);
+    if (concept.primaryTexts?.length) creatives.primaryTexts = concept.primaryTexts.slice(0, 2);
+    if (concept.ctaVariations?.length) creatives.cta = concept.ctaVariations[0];
+
+    const [updated] = await this.db.update(campaigns).set({
+      sourceConceptBatchId: batch.id, sourceConceptId: concept.id,
+      creatives: creatives as never, updatedAt: new Date(),
+    }).where(eq(campaigns.id, row.id)).returning();
+    return updated;
   }
 
   /**

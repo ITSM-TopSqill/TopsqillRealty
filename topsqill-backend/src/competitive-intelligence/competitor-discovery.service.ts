@@ -1,11 +1,12 @@
 import { Injectable, Inject, BadRequestException, NotFoundException } from "@nestjs/common";
 import { and, desc, eq } from "drizzle-orm";
 import { DB, DB_READ, type Database } from "../db/db.module";
-import { competitors, businesses } from "../db/schema";
+import { competitors, businesses, listings } from "../db/schema";
 import { newId } from "../common/ids";
 import { ClaudeService } from "../ai/claude.service";
 import { NotificationsService } from "../notifications/notifications.service";
 import { industryContextText } from "../business/industries";
+import { listingContextText } from "./listing-context";
 
 export const CATEGORIES = [
   "direct", "indirect", "substitute", "emerging", "premium", "price_focused", "market_leader", "regional",
@@ -101,7 +102,7 @@ export class CompetitorDiscoveryService {
    * usable reason is dropped rather than saved with a placeholder. Nothing
    * is ever marked "accepted" here - the member reviews each one.
    */
-  async suggest(userId: string, businessId?: string) {
+  async suggest(userId: string, businessId?: string, listingId?: string) {
     if (!(await this.claude.enabledFor("competitor-discovery"))) {
       throw new BadRequestException("AI suggestions are off right now - add competitors directly instead.");
     }
@@ -117,8 +118,11 @@ export class CompetitorDiscoveryService {
           biz.geographicMarkets && `Markets: ${biz.geographicMarkets}`,
         ].filter(Boolean).join("\n");
       }
+    } else if (listingId) {
+      const [listing] = await this.read.select().from(listings).where(and(eq(listings.id, listingId), eq(listings.ownerId, userId))).limit(1);
+      if (listing) profile = listingContextText(listing);
     }
-    if (!profile.trim()) throw new BadRequestException("Add a business profile first (or pick one), so suggestions are grounded in something real.");
+    if (!profile.trim()) throw new BadRequestException("Add a business profile first (or pick one, or pick a listing), so suggestions are grounded in something real.");
 
     const existing = (await this.list(userId)).items.map((c) => c.name.toLowerCase());
     const fallback = () => ({ suggestions: [] as { name: string; website: string | null; category: Category; rationale: string }[] });

@@ -630,6 +630,10 @@ export const campaigns = pgTable("campaigns", {
   endReason: varchar("end_reason", { length: 40 }),
   clicksCount: integer("clicks_count").notNull().default(0),
   impressionsCount: bigint("impressions_count", { mode: "number" }).notNull().default(0),
+  // Competitive Growth Intelligence, Module 10 (real-estate path): set when this campaign
+  // was created from an approved creative concept, for traceability back to the insight.
+  sourceConceptBatchId: varchar("source_concept_batch_id", { length: 36 }),
+  sourceConceptId: varchar("source_concept_id", { length: 40 }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => ({ ownerIdx: index("campaigns_owner_idx").on(t.ownerId, t.createdAt.desc()) }));
@@ -1072,6 +1076,8 @@ export const marketGapAnalyses = pgTable("market_gap_analyses", {
   id: varchar("id", { length: 36 }).primaryKey(),
   ownerId: varchar("owner_id", { length: 36 }).notNull(),
   businessId: varchar("business_id", { length: 36 }),
+  // Alternative grounding to a real estate listing instead of a generic business profile.
+  listingId: varchar("listing_id", { length: 36 }),
   competitorIds: jsonb("competitor_ids").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
   opportunities: jsonb("opportunities").$type<Record<string, unknown>[]>().notNull(),
   decisions: jsonb("decisions").$type<Record<string, "approved" | "rejected">>().notNull().default(sql`'{}'::jsonb`),
@@ -1090,6 +1096,7 @@ export const competitiveStrategies = pgTable("competitive_strategies", {
   id: varchar("id", { length: 36 }).primaryKey(),
   ownerId: varchar("owner_id", { length: 36 }).notNull(),
   businessId: varchar("business_id", { length: 36 }),
+  listingId: varchar("listing_id", { length: 36 }),
   competitorIds: jsonb("competitor_ids").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
   marketGapAnalysisId: varchar("market_gap_analysis_id", { length: 36 }),
   strategies: jsonb("strategies").$type<Record<string, unknown>[]>().notNull(),

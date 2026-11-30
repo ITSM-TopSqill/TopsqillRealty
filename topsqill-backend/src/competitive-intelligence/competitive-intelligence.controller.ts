@@ -55,12 +55,16 @@ class AddCompetitorDto {
   @IsOptional() @IsString() @MaxLength(2000) notes?: string;
 }
 
-class SuggestCompetitorsDto { @IsOptional() @IsString() businessId?: string; }
+class SuggestCompetitorsDto {
+  @IsOptional() @IsString() businessId?: string;
+  @IsOptional() @IsString() listingId?: string;
+}
 
 class SetCompetitorStatusDto { @IsIn(["accepted", "rejected"]) status: "accepted" | "rejected"; }
 
 class AnalyseGapDto {
   @IsOptional() @IsString() businessId?: string;
+  @IsOptional() @IsString() listingId?: string;
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(5) @IsString({ each: true }) competitorIds: string[];
 }
 
@@ -71,6 +75,7 @@ class AnalyseCreativeIntelligenceDto {
 
 class GenerateStrategyDto {
   @IsOptional() @IsString() businessId?: string;
+  @IsOptional() @IsString() listingId?: string;
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(5) @IsString({ each: true }) competitorIds: string[];
   @IsOptional() @IsString() marketGapAnalysisId?: string;
 }
@@ -187,7 +192,7 @@ export class CompetitiveIntelligenceController {
   listCompetitors(@CurrentUser() user: AuthUser) { return this.discovery.list(user.id); }
 
   @Post("competitors/suggest") @ApiOperation({ summary: "Ask AI to suggest competitors from a business profile - saved as status 'suggested', never auto-accepted" })
-  suggestCompetitors(@CurrentUser() user: AuthUser, @Body() dto: SuggestCompetitorsDto) { return this.discovery.suggest(user.id, dto.businessId); }
+  suggestCompetitors(@CurrentUser() user: AuthUser, @Body() dto: SuggestCompetitorsDto) { return this.discovery.suggest(user.id, dto.businessId, dto.listingId); }
 
   @Patch("competitors/:id") @ApiOperation({ summary: "Accept or reject a competitor (manual or suggested)" })
   setCompetitorStatus(@CurrentUser() user: AuthUser, @Param("id") id: string, @Body() dto: SetCompetitorStatusDto) {

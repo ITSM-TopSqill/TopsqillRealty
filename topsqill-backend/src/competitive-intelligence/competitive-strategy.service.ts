@@ -1,11 +1,12 @@
 import { Injectable, Inject, BadRequestException, NotFoundException } from "@nestjs/common";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { DB, DB_READ, type Database } from "../db/db.module";
-import { competitiveStrategies, competitors, marketGapAnalyses, businesses } from "../db/schema";
+import { competitiveStrategies, competitors, marketGapAnalyses, businesses, listings } from "../db/schema";
 import { newId } from "../common/ids";
 import { ClaudeService } from "../ai/claude.service";
 import { NotificationsService } from "../notifications/notifications.service";
 import { industryById, industryContextText } from "../business/industries";
+import { listingContextText } from "./listing-context";
 import { STRATEGY_TEMPLATES, recommendedTemplatesFor, validateStrategies, type CompetitiveStrategyItem } from "./strategy";
 import type { MarketGapOpportunity } from "./market-gap";
 
@@ -27,7 +28,7 @@ export class CompetitiveStrategyService {
     private readonly notifications: NotificationsService,
   ) {}
 
-  async generate(userId: string, input: { businessId?: string; competitorIds: string[]; marketGapAnalysisId?: string }) {
+  async generate(userId: string, input: { businessId?: string; listingId?: string; competitorIds: string[]; marketGapAnalysisId?: string }) {
     const ids = [...new Set(input.competitorIds ?? [])].slice(0, MAX_COMPETITORS);
     if (!ids.length) throw new BadRequestException("Pick at least one tracked competitor to build a strategy against.");
 
@@ -47,8 +48,13 @@ export class CompetitiveStrategyService {
         biz.targetSegments && `Current target customers: ${biz.targetSegments}`,
         biz.pricingNotes && `Pricing: ${biz.pricingNotes}`,
       ].filter(Boolean).join("\n");
+    } else if (input.listingId) {
+      const [listing] = await this.read.select().from(listings).where(and(eq(listings.id, input.listingId), eq(listings.ownerId, userId))).limit(1);
+      if (!listing) throw new BadRequestException("That listing could not be found.");
+      sector = "property";
+      businessText = listingContextText(listing);
     }
-    if (!businessText.trim()) throw new BadRequestException("Add a business profile first, so strategies are grounded in your own positioning.");
+    if (!businessText.trim()) throw new BadRequestException("Add a business profile (or pick a listing) first, so strategies are grounded in your own positioning.");
 
     let gapText = "";
     if (input.marketGapAnalysisId) {
@@ -90,7 +96,7 @@ export class CompetitiveStrategyService {
     validateStrategies(strategies);
 
     const [row] = await this.db.insert(competitiveStrategies).values({
-      id: newId(), ownerId: userId, businessId: input.businessId ?? null,
+      id: newId(), ownerId: userId, businessId: input.businessId ?? null, listingId: input.listingId ?? null,
       competitorIds: trackedCompetitors.map((c) => c.id), marketGapAnalysisId: input.marketGapAnalysisId ?? null,
       strategies: strategies as never, source: "claude",
     }).returning();

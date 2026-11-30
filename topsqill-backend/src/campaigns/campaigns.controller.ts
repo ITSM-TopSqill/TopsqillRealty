@@ -29,6 +29,15 @@ class CreateCampaignDto {
   @IsOptional() @IsArray() @ArrayMaxSize(8) excludePlaces?: { label: string; lat: number; lng: number; radiusKm: number }[];
 }
 
+class CreateFromConceptDto {
+  @IsString() listingId: string;
+  @IsString() creativeConceptBatchId: string;
+  @IsString() conceptId: string;
+  @IsInt() @Min(1) budgetInr: number;
+  @IsOptional() @IsInt() @Min(3) days?: number;
+  @IsOptional() @IsString() goal?: string;
+}
+
 class SuggestAudienceDto {
   @IsString() @MaxLength(400) description: string;
   @IsOptional() @IsString() listingId?: string;
@@ -95,6 +104,9 @@ export class CampaignsController {
 
   @Post("suggest-audience") @ApiOperation({ summary: "Describe the buyer in plain words; get back a reviewable goal, budget and a few real localities" })
   suggestAudience(@CurrentUser() user: AuthUser, @Body() dto: SuggestAudienceDto) { return this.svc.suggestAudience(user.id, dto); }
+
+  @Post("from-concept") @ApiOperation({ summary: "Competitive Growth Intelligence, Module 10: turn an approved creative concept into a real, launchable draft campaign for one of your listings" })
+  createFromConcept(@CurrentUser() user: AuthUser, @Body() dto: CreateFromConceptDto) { return this.svc.createFromConcept(user.id, dto); }
 
   @Get(":id")
   get(@CurrentUser() user: AuthUser, @Param("id") id: string) { return this.svc.get(user.id, id); }
