@@ -4,6 +4,7 @@ import { api } from "@/lib/api";
 import { getUser, getToken } from "@/lib/session";
 import { Shell } from "@/components/Shell";
 import { Empty } from "@/components/ui";
+import { BusinessListingsPanel } from "@/components/BusinessListingsPanel";
 
 export const metadata = { title: "Business" };
 export const dynamic = "force-dynamic";
@@ -54,7 +55,9 @@ export default async function BusinessDetailPage({ params }: { params: Promise<{
         </div>
       </div>
 
-      <div className="spread" style={{ marginBottom: 10 }}>
+      <BusinessListingsPanel businessId={business.id} />
+
+      <div className="spread" style={{ marginBottom: 10, marginTop: 20 }}>
         <h2 style={{ fontSize: 20 }}>Marketing plans</h2>
         <Link href={`/business/${business.id}/campaigns/new`} className="btn btn-ai">+ New plan</Link>
       </div>

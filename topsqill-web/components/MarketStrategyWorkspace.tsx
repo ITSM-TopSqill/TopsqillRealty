@@ -8,6 +8,7 @@ import type { Competitor, MarketGapAnalysis, CompetitiveStrategyBatch, CreativeC
 
 type Business = { id: string; name: string };
 type MyListing = { id: string; title: string; status: string };
+type BusinessListing = { id: string; name: string; status: string };
 const CONFIDENCE_COLOR: Record<string, string> = { high: "#12B76A", medium: "#B9850A", low: "#8D8AA3" };
 
 /**
@@ -25,6 +26,8 @@ export function MarketStrategyWorkspace() {
   const [myListings, setMyListings] = useState<MyListing[]>([]);
   const [listingId, setListingId] = useState("");
   const [groundIn, setGroundIn] = useState<"business" | "listing">("business");
+  const [businessListings, setBusinessListings] = useState<BusinessListing[]>([]);
+  const [businessListingId, setBusinessListingId] = useState("");
   const [competitors, setCompetitors] = useState<Competitor[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
 
@@ -50,8 +53,16 @@ export function MarketStrategyWorkspace() {
     clientApi<{ items: Competitor[] }>("/v1/competitive-intelligence/competitors").then((r) => setCompetitors(r.items.filter((c) => c.status === "accepted"))).catch(() => {});
   }, []);
 
+  useEffect(() => {
+    setBusinessListingId("");
+    if (!businessId) { setBusinessListings([]); return; }
+    clientApi<{ items: BusinessListing[] }>(`/v1/business/${businessId}/listings`).then((r) => setBusinessListings(r.items)).catch(() => setBusinessListings([]));
+  }, [businessId]);
+
   const groundingId = groundIn === "listing" ? listingId : businessId;
-  const groundingBody = groundIn === "listing" ? { listingId: listingId || undefined } : { businessId: businessId || undefined };
+  const groundingBody = groundIn === "listing"
+    ? { listingId: listingId || undefined }
+    : { businessId: businessId || undefined, businessListingId: businessListingId || undefined };
 
   function toggle(id: string) {
     setSelected((s) => { const next = new Set(s); if (next.has(id)) next.delete(id); else if (next.size < 5) next.add(id); return next; });
@@ -177,7 +188,17 @@ export function MarketStrategyWorkspace() {
                 </select>
               </div>
             ) : <p className="small muted">Add a business profile first, so opportunities are grounded in your real positioning.</p>
-          ) : (
+          ) : null}
+          {groundIn === "business" && businessListings.length ? (
+            <div className="field" style={{ margin: 0 }}>
+              <label htmlFor="mg-biz-listing">Focus on a listing (optional)</label>
+              <select id="mg-biz-listing" value={businessListingId} onChange={(e) => setBusinessListingId(e.target.value)}>
+                <option value="">Whole business</option>
+                {businessListings.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+              </select>
+            </div>
+          ) : null}
+          {groundIn === "listing" ? (
             myListings.length ? (
               <div className="field" style={{ margin: 0 }}>
                 <label htmlFor="mg-listing">Listing</label>
@@ -186,7 +207,7 @@ export function MarketStrategyWorkspace() {
                 </select>
               </div>
             ) : <p className="small muted">You have no listings yet.</p>
-          )}
+          ) : null}
         </div>
 
         {competitors.length ? (
@@ -254,7 +275,7 @@ export function MarketStrategyWorkspace() {
                       </button>
                     ) : null}
                   </div>
-                  {conceptBatches[o.id] ? <ConceptList batch={conceptBatches[o.id]} businessId={groundIn === "business" ? businessId : ""} listingId={groundIn === "listing" ? listingId : ""} onResolve={(cid, status) => resolveConcept(o.id, conceptBatches[o.id].id, cid, status)} /> : null}
+                  {conceptBatches[o.id] ? <ConceptList batch={conceptBatches[o.id]} businessId={groundIn === "business" ? businessId : ""} listingId={groundIn === "listing" ? listingId : ""} businessListingId={groundIn === "business" ? businessListingId : ""} onResolve={(cid, status) => resolveConcept(o.id, conceptBatches[o.id].id, cid, status)} /> : null}
                 </div>
               );
             })}
@@ -291,7 +312,7 @@ export function MarketStrategyWorkspace() {
                       </button>
                     ) : null}
                   </div>
-                  {conceptBatches[s.id] ? <ConceptList batch={conceptBatches[s.id]} businessId={groundIn === "business" ? businessId : ""} listingId={groundIn === "listing" ? listingId : ""} onResolve={(cid, status) => resolveConcept(s.id, conceptBatches[s.id].id, cid, status)} /> : null}
+                  {conceptBatches[s.id] ? <ConceptList batch={conceptBatches[s.id]} businessId={groundIn === "business" ? businessId : ""} listingId={groundIn === "listing" ? listingId : ""} businessListingId={groundIn === "business" ? businessListingId : ""} onResolve={(cid, status) => resolveConcept(s.id, conceptBatches[s.id].id, cid, status)} /> : null}
                 </div>
               );
             })}
@@ -337,18 +358,18 @@ export function MarketStrategyWorkspace() {
   );
 }
 
-function ConceptList({ batch, businessId, listingId, onResolve }: { batch: CreativeConceptBatch; businessId: string; listingId?: string; onResolve: (conceptId: string, status: "approved" | "rejected") => void }) {
+function ConceptList({ batch, businessId, listingId, businessListingId, onResolve }: { batch: CreativeConceptBatch; businessId: string; listingId?: string; businessListingId?: string; onResolve: (conceptId: string, status: "approved" | "rejected") => void }) {
   return (
     <div className="col" style={{ gap: 8, marginTop: 10 }}>
       {batch.concepts.map((c) => (
-        <ConceptCard key={c.id} batchId={batch.id} concept={c} decision={batch.decisions[c.id]} businessId={businessId} listingId={listingId} onResolve={onResolve} />
+        <ConceptCard key={c.id} batchId={batch.id} concept={c} decision={batch.decisions[c.id]} businessId={businessId} listingId={listingId} businessListingId={businessListingId} onResolve={onResolve} />
       ))}
     </div>
   );
 }
 
-function ConceptCard({ batchId, concept: c, decision, businessId, listingId, onResolve }: {
-  batchId: string; concept: CreativeConceptBatch["concepts"][number]; decision?: "approved" | "rejected"; businessId: string; listingId?: string;
+function ConceptCard({ batchId, concept: c, decision, businessId, listingId, businessListingId, onResolve }: {
+  batchId: string; concept: CreativeConceptBatch["concepts"][number]; decision?: "approved" | "rejected"; businessId: string; listingId?: string; businessListingId?: string;
   onResolve: (conceptId: string, status: "approved" | "rejected") => void;
 }) {
   const [budgetInr, setBudgetInr] = useState("10000");
@@ -366,7 +387,7 @@ function ConceptCard({ batchId, concept: c, decision, businessId, listingId, onR
             method: "POST", body: { listingId, creativeConceptBatchId: batchId, conceptId: c.id, budgetInr: amount },
           })
         : await clientApi<{ id: string }>(`/v1/competitive-intelligence/concepts/${batchId}/items/${c.id}/create-campaign`, {
-            method: "POST", body: { businessId, budgetInr: amount },
+            method: "POST", body: { businessId, businessListingId: businessListingId || undefined, budgetInr: amount },
           });
       setCreated(row);
     } catch (e) { setError((e as Error).message || "Something went wrong."); }
