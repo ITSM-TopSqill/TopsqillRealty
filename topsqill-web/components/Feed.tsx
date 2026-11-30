@@ -265,7 +265,10 @@ export function PostCard({ post, meId, startOpen = false }: { post: Post; meId: 
 }
 
 /** The original post inside a repost, as a smaller card. */
-const KIND_TAG = { listing: ["New listing", "#12B76A"], requirement: ["Requirement", "#2F7FE6"], job: ["Hiring", "#7B3DFF"] } as const;
+const KIND_TAG = { listing: ["New listing", "#12B76A"], requirement: ["Requirement", "#2F7FE6"], job: ["Hiring", "#7B3DFF"], business_listing: ["New listing", "#B9850A"] } as const;
+const LISTING_GROUP_LABEL: Record<string, string> = {
+  product: "Product", project_service: "Service / project", course: "Course", appointment: "Appointment-based service", vehicle: "Vehicle", booking: "Booking",
+};
 
 /** The essentials of what the post is about: price, size and place for a listing; budget and areas for a requirement; role and pay for a job. */
 function RefCard({ r, mine }: { r: PostRef; mine: boolean }) {
@@ -306,6 +309,16 @@ function RefCard({ r, mine }: { r: PostRef; mine: boolean }) {
           <Link href={`/requirements/${r.id}`} className="btn btn-p sm">{mine ? `See matches${r.matchCount ? ` (${r.matchCount})` : ""}` : "🤝 I have a match"}</Link>
         </div>
       </div>
+    );
+  }
+  if (r.type === "business_listing") {
+    return (
+      <Link href={`/business/${r.businessId}`} style={{ display: "grid", gap: 4, marginTop: 12, border: "1.5px solid var(--line)", borderRadius: 14, padding: "10px 12px", color: "inherit" }}>
+        <div className="spread" style={{ gap: 8 }}><b style={{ fontSize: 16 }}>{r.name}</b>{tag}</div>
+        <div style={{ fontWeight: 700 }}>{r.businessName}</div>
+        <div className="small muted">{LISTING_GROUP_LABEL[r.fieldGroup] ?? r.fieldGroup}{r.summary ? ` · ${r.summary}` : ""}</div>
+        <span className="small" style={{ color: "var(--vio)", fontWeight: 800 }}>View business →</span>
+      </Link>
     );
   }
   const lpa = (v?: string | null) => (v ? String(Number(v)) : "");

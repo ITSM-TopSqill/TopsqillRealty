@@ -44,7 +44,8 @@ export type PostRef =
   | { type: "requirement"; id: string; purpose: "sale" | "rent"; kind: string; bhk?: number | null; city: string; localities: string[];
       minPrice?: number | null; maxPrice?: number | null; timeline?: string | null; status: string; matchCount: number }
   | { type: "job"; id: string; title: string; company: string; city: string; locality?: string | null; status: string; employment: string; workMode: string;
-      salaryMin?: string | null; salaryMax?: string | null; expMin: number; expMax: number };
+      salaryMin?: string | null; salaryMax?: string | null; expMin: number; expMax: number }
+  | { type: "business_listing"; id: string; name: string; fieldGroup: string; status: string; businessId: string; businessName: string; summary: string };
 
 export type Requirement = {
   id: string; purpose: "sale" | "rent"; kind: string; bhk?: number | null;
