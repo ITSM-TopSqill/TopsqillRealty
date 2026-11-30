@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { clientApi } from "@/lib/api";
 
 type Recs = { objectives: string[]; conversionEvents: string[] };
+type BusinessListing = { id: string; name: string; status: string };
 
 /**
  * Universal Campaign Objectives/Conversion Engine (Sections 5-6): a draft
@@ -20,15 +21,21 @@ export function NewGenericCampaign({ businessId, recs }: { businessId: string; r
   const [budgetInr, setBudgetInr] = useState(10000);
   const [days, setDays] = useState(15);
   const [notes, setNotes] = useState("");
+  const [listings, setListings] = useState<BusinessListing[]>([]);
+  const [businessListingId, setBusinessListingId] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    clientApi<{ items: BusinessListing[] }>(`/v1/business/${businessId}/listings`).then((r) => setListings(r.items)).catch(() => {});
+  }, [businessId]);
 
   async function save() {
     setError("");
     if (!name.trim()) { setError("Give the plan a name."); return; }
     setBusy(true);
     try {
-      await clientApi("/v1/business/campaigns", { method: "POST", body: { businessId, name, objective, conversionEvent, budgetInr, days, notes } });
+      await clientApi("/v1/business/campaigns", { method: "POST", body: { businessId, businessListingId: businessListingId || undefined, name, objective, conversionEvent, budgetInr, days, notes } });
       router.push(`/business/${businessId}`);
       router.refresh();
     } catch (e) { setError((e as Error).message || "Something went wrong."); }
@@ -43,6 +50,15 @@ export function NewGenericCampaign({ businessId, recs }: { businessId: string; r
           <label htmlFor="plan-name">Plan name</label>
           <input id="plan-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={160} placeholder="e.g. Festive season push" />
         </div>
+        {listings.length ? (
+          <div className="field">
+            <label htmlFor="plan-listing">Which listing is this for? (optional)</label>
+            <select id="plan-listing" value={businessListingId} onChange={(e) => setBusinessListingId(e.target.value)}>
+              <option value="">Whole business</option>
+              {listings.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+            </select>
+          </div>
+        ) : null}
         <div className="field">
           <label htmlFor="plan-objective">Objective</label>
           <select id="plan-objective" value={objective} onChange={(e) => setObjective(e.target.value)}>
