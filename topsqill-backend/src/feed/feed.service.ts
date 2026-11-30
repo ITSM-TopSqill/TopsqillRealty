@@ -1,12 +1,13 @@
 import { Injectable, Inject, NotFoundException, BadRequestException, ForbiddenException } from "@nestjs/common";
 import { and, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
 import { DB, DB_READ, type Database } from "../db/db.module";
-import { posts, postLikes, postComments, connections, follows, users, media, listings, jobs, projects, requirements } from "../db/schema";
+import { posts, postLikes, postComments, connections, follows, users, media, listings, jobs, projects, requirements, businessListings, businesses } from "../db/schema";
 import { CacheService } from "../redis/redis.module";
 import { MediaService } from "../media/media.service";
 import { NotificationsService } from "../notifications/notifications.service";
 import { newId, encodeCursor, decodeCursor } from "../common/ids";
 import { notBlockedWith, assertNotBlocked, blockBetween } from "../account/blocks";
+import { businessListingSummaryLine } from "../business/listing-fields";
 
 /**
  * The wall reads straight from Postgres (see home()), so a post, listing,
@@ -225,8 +226,8 @@ export class FeedService {
   /** The listing, requirement or job behind each post (one query per kind for the whole page). */
   private async refsFor(rows: (typeof posts.$inferSelect)[], src: Database) {
     const ids = (kind: string) => [...new Set(rows.filter((r) => r.kind === kind && r.refId && !r.repostOfId).map((r) => r.refId!))];
-    const [lIds, rIds, jIds] = [ids("listing"), ids("requirement"), ids("job")];
-    const [ls, rs, js] = await Promise.all([
+    const [lIds, rIds, jIds, blIds] = [ids("listing"), ids("requirement"), ids("job"), ids("business_listing")];
+    const [ls, rs, js, bls] = await Promise.all([
       lIds.length ? src.select({ id: listings.id, title: listings.title, purpose: listings.purpose, kind: listings.kind, bhk: listings.bhk, areaSqft: listings.areaSqft,
         priceInr: listings.priceInr, city: listings.city, locality: listings.locality, status: listings.status, hidden: listings.hidden, possession: listings.possession,
         coverMediaId: listings.coverMediaId, verified: listings.verified }).from(listings).where(inArray(listings.id, lIds)) : Promise.resolve([]),
@@ -236,6 +237,10 @@ export class FeedService {
       jIds.length ? src.select({ id: jobs.id, title: jobs.title, company: jobs.company, city: jobs.city, locality: jobs.locality, status: jobs.status,
         employment: jobs.employment, workMode: jobs.workMode, salaryMin: jobs.salaryMin, salaryMax: jobs.salaryMax, expMin: jobs.expMin, expMax: jobs.expMax })
         .from(jobs).where(inArray(jobs.id, jIds)) : Promise.resolve([]),
+      blIds.length ? src.select({
+        id: businessListings.id, name: businessListings.name, fieldGroup: businessListings.fieldGroup, fields: businessListings.fields,
+        status: businessListings.status, businessId: businessListings.businessId, businessName: businesses.name,
+      }).from(businessListings).innerJoin(businesses, eq(businesses.id, businessListings.businessId)).where(inArray(businessListings.id, blIds)) : Promise.resolve([]),
     ]);
     const coverIds = ls.map((l) => l.coverMediaId).filter(Boolean) as string[];
     const covers = coverIds.length ? await src.select().from(media).where(inArray(media.id, coverIds)) : [];
@@ -243,6 +248,8 @@ export class FeedService {
     const L = new Map(ls.map(({ hidden, coverMediaId, ...l }) => [l.id, { type: "listing" as const, ...l, hidden, cover: coverMediaId ? coverById.get(coverMediaId) ?? null : null }]));
     const R = new Map(rs.map((r) => [r.id, { type: "requirement" as const, ...r }]));
     const J = new Map(js.map((j) => [j.id, { type: "job" as const, ...j }]));
+    const BL = new Map(bls.map((b) => [b.id, { type: "business_listing" as const, id: b.id, name: b.name, fieldGroup: b.fieldGroup, status: b.status,
+      businessId: b.businessId, businessName: b.businessName, summary: businessListingSummaryLine(b) }]));
     const byPost = new Map<string, unknown>();
     const missing = new Set<string>();
     for (const r of rows) {
@@ -260,6 +267,10 @@ export class FeedService {
         const j = J.get(r.refId);
         if (j && j.status === "draft") missing.add(r.id);
         else if (j) byPost.set(r.id, j);
+      } else if (r.kind === "business_listing") {
+        const bl = BL.get(r.refId);
+        if (bl && bl.status !== "active") missing.add(r.id);
+        else if (bl) byPost.set(r.id, bl);
       }
     }
     return { byPost, missing };

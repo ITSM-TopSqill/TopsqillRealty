@@ -4,6 +4,7 @@ import { DB, DB_READ, type Database } from "../db/db.module";
 import { businesses, businessListings } from "../db/schema";
 import { newId } from "../common/ids";
 import { fieldGroupForIndustry, validateListingFields, FIELD_GROUP_SCHEMAS } from "./listing-fields";
+import { postActivity, businessListingActivityText } from "../feed/activity";
 
 type CreateInput = { businessId: string; name: string; description?: string; fields: Record<string, unknown> };
 type UpdateInput = { name?: string; description?: string; fields?: Record<string, unknown>; status?: "active" | "paused" | "draft" };
@@ -38,6 +39,7 @@ export class BusinessListingsService {
       id: newId(), businessId: biz.id, ownerId: userId, name: input.name.trim().slice(0, 160),
       fieldGroup: group, fields: clean as never, description: input.description?.trim().slice(0, 2000) || null,
     }).returning();
+    await postActivity(this.db, { authorId: userId, kind: "business_listing", refId: row.id, body: businessListingActivityText(row, biz.name) });
     return row;
   }
 

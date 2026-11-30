@@ -5,7 +5,8 @@ vi.hoisted(() => {
   process.env.JWT_SECRET ??= "x".repeat(40);
 });
 
-import { fieldGroupForIndustry, validateListingFields, businessListingContextText, FIELD_GROUPS } from "../src/business/listing-fields";
+import { fieldGroupForIndustry, validateListingFields, businessListingContextText, businessListingSummaryLine, FIELD_GROUPS } from "../src/business/listing-fields";
+import { businessListingActivityText } from "../src/feed/activity";
 import { BusinessListingsService } from "../src/business/business-listings.service";
 
 describe("fieldGroupForIndustry", () => {
@@ -75,8 +76,26 @@ describe("businessListingContextText", () => {
   });
 });
 
+describe("businessListingSummaryLine / businessListingActivityText", () => {
+  it("joins up to the first two filled-in fields", () => {
+    const line = businessListingSummaryLine({ fieldGroup: "product", fields: { priceInr: 4999, stockStatus: "in_stock", category: "Shoes" } });
+    expect(line).toBe("₹4,999 · in_stock");
+  });
+  it("skips fields left blank", () => {
+    const line = businessListingSummaryLine({ fieldGroup: "course", fields: { feeInr: 4999 } });
+    expect(line).toBe("₹4,999");
+  });
+  it("builds a wall post naming the business and the listing", () => {
+    const text = businessListingActivityText({ name: "Air Max Trainer", fieldGroup: "product", fields: { priceInr: 4999, stockStatus: "in_stock" } }, "StrideWell Footwear Co");
+    expect(text).toContain("StrideWell Footwear Co");
+    expect(text).toContain("Air Max Trainer");
+    expect(text).toContain("₹4,999 · in_stock");
+  });
+});
+
 function makeService(opts: { business?: Record<string, unknown> | null; existing?: Record<string, unknown> | null }) {
   const calls: unknown[] = [];
+  const inserted: Record<string, unknown>[] = [];
   const read = {
     select: () => ({
       from: () => ({
@@ -91,31 +110,52 @@ function makeService(opts: { business?: Record<string, unknown> | null; existing
       }),
     }),
   };
-  const db = { insert: () => ({ values: (v: Record<string, unknown>) => ({ returning: () => Promise.resolve([{ id: "bl1", ...v }]) }) }) };
+  const db = {
+    // postActivity() does its own dedup select against `posts` before inserting - no prior post exists in these tests.
+    select: () => ({ from: () => ({ where: () => ({ limit: () => Promise.resolve([]) }) }) }),
+    insert: () => ({
+      values: (v: Record<string, unknown>) => {
+        inserted.push(v);
+        return { returning: () => Promise.resolve([{ id: inserted.length === 1 ? "bl1" : "post1", ...v }]) };
+      },
+    }),
+  };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return new BusinessListingsService(db as any, read as any);
+  return { svc: new BusinessListingsService(db as any, read as any), inserted };
 }
 
 describe("BusinessListingsService.create", () => {
   it("rejects when the business can't be found for this owner", async () => {
-    const svc = makeService({ business: null });
+    const { svc } = makeService({ business: null });
     await expect(svc.create("u1", { businessId: "b1", name: "Air Max Trainer", fields: {} })).rejects.toThrow();
   });
 
   it("rejects an empty name", async () => {
-    const svc = makeService({ business: { id: "b1", ownerId: "u1", industryId: "ecommerce_general" } });
+    const { svc } = makeService({ business: { id: "b1", ownerId: "u1", industryId: "ecommerce_general" } });
     await expect(svc.create("u1", { businessId: "b1", name: "   ", fields: { priceInr: 10, stockStatus: "in_stock" } })).rejects.toThrow(/name/i);
   });
 
   it("derives the field group from the business's industry and validates against it", async () => {
-    const svc = makeService({ business: { id: "b1", ownerId: "u1", industryId: "coaching_edtech" } });
+    const { svc } = makeService({ business: { id: "b1", ownerId: "u1", industryId: "coaching_edtech" } });
     await expect(svc.create("u1", { businessId: "b1", name: "Spoken English Bootcamp", fields: { mode: "online" } })).rejects.toThrow(/Fee.*required/i);
   });
 
   it("saves a well-formed listing with the derived field group", async () => {
-    const svc = makeService({ business: { id: "b1", ownerId: "u1", industryId: "coaching_edtech" } });
+    const { svc } = makeService({ business: { id: "b1", ownerId: "u1", industryId: "coaching_edtech" } });
     const row = await svc.create("u1", { businessId: "b1", name: "Spoken English Bootcamp", fields: { feeInr: 4999, mode: "online" } });
     expect(row.fieldGroup).toBe("course");
     expect((row.fields as Record<string, unknown>).feeInr).toBe(4999);
+  });
+
+  it("puts a well-formed listing on the wall as a post, once", async () => {
+    const { svc, inserted } = makeService({ business: { id: "b1", ownerId: "u1", name: "StrideWell Footwear Co", industryId: "ecommerce_general" } });
+    await svc.create("u1", { businessId: "b1", name: "Air Max Trainer", fields: { priceInr: 4999, stockStatus: "in_stock" } });
+    expect(inserted).toHaveLength(2);
+    const post = inserted[1];
+    expect(post.kind).toBe("business_listing");
+    expect(post.authorId).toBe("u1");
+    expect(post.body).toContain("StrideWell Footwear Co");
+    expect(post.body).toContain("Air Max Trainer");
+    expect(post.body).toContain("₹4,999");
   });
 });

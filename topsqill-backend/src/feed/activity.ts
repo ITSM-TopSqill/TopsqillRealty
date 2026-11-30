@@ -2,8 +2,9 @@ import { and, eq, isNull } from "drizzle-orm";
 import type { Database } from "../db/db.module";
 import { posts } from "../db/schema";
 import { newId } from "../common/ids";
+import { businessListingSummaryLine } from "../business/listing-fields";
 
-type Activity = { authorId: string; kind: "listing" | "requirement" | "job"; refId: string; body: string; mediaIds?: string[] };
+type Activity = { authorId: string; kind: "listing" | "requirement" | "job" | "business_listing"; refId: string; body: string; mediaIds?: string[] };
 
 /**
  * Puts a new listing, requirement or job on the wall as a post by its owner,
@@ -34,4 +35,8 @@ export function requirementActivityText(r: { bhk?: number | null; kind: string; 
 }
 export function jobActivityText(j: { title: string; company: string; city: string; locality?: string | null; openings?: number | null }) {
   return `💼 Hiring: ${j.title} at ${j.company}, ${place(j.locality, j.city)}${j.openings && j.openings > 1 ? ` · ${j.openings} openings` : ""}`;
+}
+export function businessListingActivityText(l: { name: string; fieldGroup: string; fields: Record<string, unknown> }, businessName: string) {
+  const summary = businessListingSummaryLine(l);
+  return `📦 New from ${businessName}: ${l.name}${summary ? `\n${summary}` : ""}`;
 }

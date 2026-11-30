@@ -134,3 +134,16 @@ export function businessListingContextText(listing: { name: string; fieldGroup: 
   if (listing.description) lines.push(`Description: ${listing.description.slice(0, 400)}`);
   return lines.join("\n");
 }
+
+/** A short, single-line summary (the first couple of filled-in fields) - for the wall post and feed cards. */
+export function businessListingSummaryLine(listing: { fieldGroup: string; fields: Record<string, unknown> }): string {
+  const schema = FIELD_GROUP_SCHEMAS[listing.fieldGroup as FieldGroup] ?? [];
+  const parts: string[] = [];
+  for (const f of schema) {
+    const v = listing.fields?.[f.key];
+    if (v === undefined || v === null || v === "") continue;
+    parts.push(f.type === "number" && f.key.toLowerCase().includes("inr") ? `₹${Number(v).toLocaleString("en-IN")}` : String(v));
+    if (parts.length === 2) break;
+  }
+  return parts.join(" · ");
+}

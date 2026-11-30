@@ -17,7 +17,7 @@ export const purposeEnum = pgEnum("purpose", ["sale", "rent"]);
 export const mediaKind = pgEnum("media_kind", ["image", "video", "model3d", "document"]);
 export const mediaStatus = pgEnum("media_status", ["uploading", "processing", "ready", "failed", "blocked"]);
 export const connStatus = pgEnum("connection_status", ["pending", "accepted", "ignored"]);
-export const postKind = pgEnum("post_kind", ["update", "listing", "requirement", "project", "job", "insight"]);
+export const postKind = pgEnum("post_kind", ["update", "listing", "requirement", "project", "job", "insight", "business_listing"]);
 
 /* ------------------------------ users & profiles ------------------------------ */
 
