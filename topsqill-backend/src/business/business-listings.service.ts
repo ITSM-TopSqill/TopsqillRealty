@@ -1,13 +1,15 @@
 import { Injectable, Inject, NotFoundException, BadRequestException } from "@nestjs/common";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
 import { DB, DB_READ, type Database } from "../db/db.module";
 import { businesses, businessListings } from "../db/schema";
-import { newId } from "../common/ids";
-import { fieldGroupForIndustry, validateListingFields, FIELD_GROUP_SCHEMAS } from "./listing-fields";
+import { newId, encodeCursor, decodeCursor } from "../common/ids";
+import { fieldGroupForIndustry, validateListingFields, FIELD_GROUP_SCHEMAS, businessListingSummaryLine } from "./listing-fields";
 import { postActivity, businessListingActivityText } from "../feed/activity";
+import { INDUSTRIES, type Sector } from "./industries";
 
 type CreateInput = { businessId: string; name: string; description?: string; fields: Record<string, unknown> };
 type UpdateInput = { name?: string; description?: string; fields?: Record<string, unknown>; status?: "active" | "paused" | "draft" };
+type PublicListInput = { sector?: Sector; q?: string; cursor?: string; limit?: number };
 
 /**
  * A structured listing for a non-real-estate business - the generic-
@@ -73,5 +75,35 @@ export class BusinessListingsService {
     await this.get(userId, id);
     await this.db.delete(businessListings).where(eq(businessListings.id, id));
     return { ok: true };
+  }
+
+  /**
+   * Public, cross-account browsing: every active listing from every business,
+   * with its own business name - not scoped to one owner. A visitor filters
+   * by sector, the same way real estate search filters by city, rather than
+   * having to already know which business to look at. Never shows a listing
+   * that isn't 'active' (a draft or paused one stays private to its owner).
+   */
+  async publicList(input: PublicListInput) {
+    const limit = Math.min(Math.max(input.limit ?? 24, 1), 50);
+    const cursor = decodeCursor(input.cursor);
+    const conditions = [eq(businessListings.status, "active")];
+    if (input.sector) {
+      const ids = INDUSTRIES.filter((i) => i.sector === input.sector).map((i) => i.id);
+      conditions.push(inArray(businesses.industryId, ids));
+    }
+    if (input.q?.trim()) conditions.push(sql`${businessListings.name} ilike ${`%${input.q.trim().slice(0, 100)}%`}`);
+    if (cursor) conditions.push(or(lt(businessListings.createdAt, new Date(cursor.t)), and(eq(businessListings.createdAt, new Date(cursor.t)), lt(businessListings.id, cursor.id)))!);
+
+    const rows = await this.read.select({
+      id: businessListings.id, name: businessListings.name, fieldGroup: businessListings.fieldGroup, fields: businessListings.fields,
+      description: businessListings.description, createdAt: businessListings.createdAt,
+      businessId: businesses.id, businessName: businesses.name, industryId: businesses.industryId,
+    }).from(businessListings).innerJoin(businesses, eq(businesses.id, businessListings.businessId))
+      .where(and(...conditions)).orderBy(desc(businessListings.createdAt), desc(businessListings.id)).limit(limit + 1);
+
+    const items = rows.slice(0, limit).map((r) => ({ ...r, summary: businessListingSummaryLine(r) }));
+    const last = rows[limit - 1];
+    return { items, nextCursor: rows.length > limit && last ? encodeCursor(last.createdAt, last.id) : null };
   }
 }

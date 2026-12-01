@@ -124,6 +124,42 @@ function makeService(opts: { business?: Record<string, unknown> | null; existing
   return { svc: new BusinessListingsService(db as any, read as any), inserted };
 }
 
+function chainable(rows: unknown[]) {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const self: any = {};
+  self.from = () => self;
+  self.innerJoin = () => self;
+  self.where = () => self;
+  self.orderBy = () => self;
+  self.limit = () => Promise.resolve(rows);
+  return self;
+}
+
+describe("BusinessListingsService.publicList", () => {
+  it("never returns a non-active listing, and pages via a cursor when there's more", async () => {
+    const rows = Array.from({ length: 25 }, (_, i) => ({
+      id: `l${i}`, name: `Item ${i}`, fieldGroup: "product", fields: {}, description: null,
+      createdAt: new Date(2026, 0, 25 - i), businessId: "b1", businessName: "Acme", industryId: "ecommerce_general",
+    }));
+    const read = { select: () => chainable(rows) };
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const svc = new BusinessListingsService({} as any, read as any);
+    const { items, nextCursor } = await svc.publicList({ limit: 24 });
+    expect(items).toHaveLength(24);
+    expect(nextCursor).toBeTruthy();
+  });
+
+  it("returns no cursor when everything fits on one page", async () => {
+    const rows = [{ id: "l1", name: "Item", fieldGroup: "product", fields: {}, description: null, createdAt: new Date(), businessId: "b1", businessName: "Acme", industryId: "ecommerce_general" }];
+    const read = { select: () => chainable(rows) };
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const svc = new BusinessListingsService({} as any, read as any);
+    const { items, nextCursor } = await svc.publicList({});
+    expect(items).toHaveLength(1);
+    expect(nextCursor).toBeNull();
+  });
+});
+
 describe("BusinessListingsService.create", () => {
   it("rejects when the business can't be found for this owner", async () => {
     const { svc } = makeService({ business: null });

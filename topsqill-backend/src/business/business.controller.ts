@@ -1,13 +1,22 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from "@nestjs/common";
 import { ApiTags, ApiOperation } from "@nestjs/swagger";
-import { IsArray, IsIn, IsInt, IsObject, IsOptional, IsString, Min, MaxLength, ArrayMaxSize } from "class-validator";
+import { IsArray, IsIn, IsInt, IsObject, IsOptional, IsString, Min, Max, MaxLength, ArrayMaxSize } from "class-validator";
+import { Type } from "class-transformer";
 import { BusinessService } from "./business.service";
 import { GenericCampaignsService } from "./generic-campaigns.service";
 import { BusinessListingsService } from "./business-listings.service";
-import { INDUSTRIES } from "./industries";
-import { CurrentUser, AuthUser } from "../auth/public.decorator";
+import { INDUSTRIES, type Sector } from "./industries";
+import { CurrentUser, AuthUser, Public } from "../auth/public.decorator";
 
 const INDUSTRY_IDS = INDUSTRIES.map((i) => i.id);
+const SECTORS = [...new Set(INDUSTRIES.map((i) => i.sector))];
+
+class PublicListingsQueryDto {
+  @IsOptional() @IsIn(SECTORS) sector?: Sector;
+  @IsOptional() @IsString() @MaxLength(100) q?: string;
+  @IsOptional() @IsString() cursor?: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(50) limit?: number;
+}
 
 class DescribeDto { @IsString() @MaxLength(1500) description: string; }
 
@@ -64,6 +73,9 @@ export class BusinessController {
 
   @Get("industries") @ApiOperation({ summary: "The universal industry taxonomy, grouped by sector" })
   industries() { return this.svc.industries(); }
+
+  @Public() @Get("public-listings") @ApiOperation({ summary: "Every active listing, from every business, across every account - filterable by sector, like real estate search" })
+  publicListings(@Query() dto: PublicListingsQueryDto) { return this.listings.publicList(dto); }
 
   @Post("describe") @ApiOperation({ summary: "Turn a free-text business description into a reviewable draft profile (saves nothing)" })
   describe(@CurrentUser() user: AuthUser, @Body() dto: DescribeDto) { return this.svc.draftFromDescription(user.id, dto.description); }
