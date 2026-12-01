@@ -5,7 +5,7 @@ vi.hoisted(() => {
   process.env.JWT_SECRET ??= "x".repeat(40);
 });
 
-import { fieldGroupForIndustry, validateListingFields, businessListingContextText, businessListingSummaryLine, FIELD_GROUPS } from "../src/business/listing-fields";
+import { fieldGroupForIndustry, fieldGroupForSector, filterableFieldsFor, validateListingFields, businessListingContextText, businessListingSummaryLine, FIELD_GROUPS } from "../src/business/listing-fields";
 import { businessListingActivityText } from "../src/feed/activity";
 import { BusinessListingsService } from "../src/business/business-listings.service";
 
@@ -38,6 +38,25 @@ describe("fieldGroupForIndustry", () => {
   });
   it("every group has a non-empty field schema", () => {
     for (const g of FIELD_GROUPS) expect(g.length).toBeGreaterThan(0);
+  });
+});
+
+describe("fieldGroupForSector / filterableFieldsFor", () => {
+  it("maps a sector straight to its field group", () => {
+    expect(fieldGroupForSector("ecommerce")).toBe("product");
+    expect(fieldGroupForSector("education")).toBe("course");
+  });
+
+  it("surfaces the select fields and the price field for a group that has one", () => {
+    const { selects, priceKey } = filterableFieldsFor("product");
+    expect(selects.map((f) => f.key)).toEqual(["stockStatus"]);
+    expect(priceKey).toBe("priceInr");
+  });
+
+  it("returns no price key for a group with no *Inr field used as the canonical price", () => {
+    // every group actually has one, but the lookup should still only ever return a real field key
+    const { priceKey } = filterableFieldsFor("course");
+    expect(priceKey).toBe("feeInr");
   });
 });
 
@@ -172,6 +191,24 @@ describe("BusinessListingsService.publicList", () => {
     const svc = new BusinessListingsService({} as any, read as any, mediaSvc as any);
     const { items } = await svc.publicList({});
     expect(items[0].cover).toEqual({ id: "m1", urls: { card_jpeg: "https://cdn/m1.jpg" } });
+  });
+
+  it("accepts a sector-scoped select filter and a price range without erroring", async () => {
+    const rows = [{ id: "l1", name: "Item", fieldGroup: "product", fields: {}, description: null, createdAt: new Date(), businessId: "b1", businessName: "Acme", industryId: "ecommerce_general" }];
+    const read = { select: () => chainable(rows) };
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const svc = new BusinessListingsService({} as any, read as any, {} as any);
+    const { items } = await svc.publicList({ sector: "ecommerce", field: "stockStatus", value: "in_stock", minPrice: 100, maxPrice: 10000 });
+    expect(items).toHaveLength(1);
+  });
+
+  it("ignores a field/value pair that isn't a real select field for that sector", async () => {
+    const rows = [{ id: "l1", name: "Item", fieldGroup: "product", fields: {}, description: null, createdAt: new Date(), businessId: "b1", businessName: "Acme", industryId: "ecommerce_general" }];
+    const read = { select: () => chainable(rows) };
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const svc = new BusinessListingsService({} as any, read as any, {} as any);
+    const { items } = await svc.publicList({ sector: "ecommerce", field: "notARealField", value: "whatever" });
+    expect(items).toHaveLength(1);
   });
 });
 

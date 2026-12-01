@@ -3,14 +3,14 @@ import { and, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
 import { DB, DB_READ, type Database } from "../db/db.module";
 import { businesses, businessListings, media } from "../db/schema";
 import { newId, encodeCursor, decodeCursor } from "../common/ids";
-import { fieldGroupForIndustry, validateListingFields, FIELD_GROUP_SCHEMAS, businessListingSummaryLine } from "./listing-fields";
+import { fieldGroupForIndustry, fieldGroupForSector, filterableFieldsFor, validateListingFields, FIELD_GROUP_SCHEMAS, businessListingSummaryLine } from "./listing-fields";
 import { postActivity, businessListingActivityText } from "../feed/activity";
 import { INDUSTRIES, type Sector } from "./industries";
 import { MediaService } from "../media/media.service";
 
 type CreateInput = { businessId: string; name: string; description?: string; fields: Record<string, unknown>; mediaIds?: string[] };
 type UpdateInput = { name?: string; description?: string; fields?: Record<string, unknown>; status?: "active" | "paused" | "draft"; mediaIds?: string[] };
-type PublicListInput = { sector?: Sector; q?: string; cursor?: string; limit?: number };
+type PublicListInput = { sector?: Sector; q?: string; cursor?: string; limit?: number; field?: string; value?: string; minPrice?: number; maxPrice?: number };
 
 /**
  * A structured listing for a non-real-estate business - the generic-
@@ -37,6 +37,12 @@ export class BusinessListingsService {
     const rows = await this.read.select().from(media).where(inArray(media.id, ids));
     for (const m of rows) map.set(m.id, this.mediaSvc.publicView(m));
     return map;
+  }
+
+  /** The filter chips worth showing for one sector's listings (select fields + whether there's a price to range-filter). Public, no ownership involved - this is just the schema. */
+  filtersFor(sector: Sector) {
+    const group = fieldGroupForSector(sector);
+    return { fieldGroup: group, ...filterableFieldsFor(group) };
   }
 
   async fieldsFor(userId: string, businessId: string) {
@@ -112,6 +118,18 @@ export class BusinessListingsService {
     if (input.sector) {
       const ids = INDUSTRIES.filter((i) => i.sector === input.sector).map((i) => i.id);
       conditions.push(inArray(businesses.industryId, ids));
+
+      // Field/price filters only make sense once a sector pins down a single field group -
+      // and only ever against a field that group's own schema actually defines.
+      const { selects, priceKey } = filterableFieldsFor(fieldGroupForSector(input.sector));
+      if (input.field && input.value) {
+        const def = selects.find((f) => f.key === input.field);
+        if (def?.options?.includes(input.value)) conditions.push(sql`${businessListings.fields}->>${input.field} = ${input.value}`);
+      }
+      if (priceKey && (input.minPrice !== undefined || input.maxPrice !== undefined)) {
+        if (input.minPrice !== undefined) conditions.push(sql`(${businessListings.fields}->>${priceKey})::numeric >= ${input.minPrice}`);
+        if (input.maxPrice !== undefined) conditions.push(sql`(${businessListings.fields}->>${priceKey})::numeric <= ${input.maxPrice}`);
+      }
     }
     if (input.q?.trim()) conditions.push(sql`${businessListings.name} ilike ${`%${input.q.trim().slice(0, 100)}%`}`);
     if (cursor) conditions.push(or(lt(businessListings.createdAt, new Date(cursor.t)), and(eq(businessListings.createdAt, new Date(cursor.t)), lt(businessListings.id, cursor.id)))!);

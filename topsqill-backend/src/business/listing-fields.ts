@@ -37,6 +37,10 @@ export function fieldGroupForIndustry(industryId: string): FieldGroup {
   return SECTOR_FIELD_GROUP[ind.sector] ?? "product";
 }
 
+export function fieldGroupForSector(sector: Sector): FieldGroup {
+  return SECTOR_FIELD_GROUP[sector] ?? "product";
+}
+
 export type FieldType = "text" | "textarea" | "number" | "select" | "date";
 export type FieldDef = {
   key: string;
@@ -97,6 +101,14 @@ export const FIELD_GROUP_SCHEMAS: Record<FieldGroup, FieldDef[]> = {
     { key: "highlights", label: "Highlights", type: "textarea" },
   ],
 };
+
+/** Which select-type fields a sector's listings can be filtered by, and the one number field (if any) treated as its price for a range filter - same "lookup, not AI" rule as everything else here. */
+export function filterableFieldsFor(group: FieldGroup): { selects: FieldDef[]; priceKey: string | null } {
+  const schema = FIELD_GROUP_SCHEMAS[group];
+  const selects = schema.filter((f) => f.type === "select");
+  const priceField = schema.find((f) => f.type === "number" && f.key.toLowerCase().includes("inr"));
+  return { selects, priceKey: priceField?.key ?? null };
+}
 
 /** Structural validation only (required fields present, select values real) - never an AI call. */
 export function validateListingFields(group: FieldGroup, fields: Record<string, unknown>) {

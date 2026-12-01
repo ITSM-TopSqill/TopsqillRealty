@@ -16,6 +16,14 @@ class PublicListingsQueryDto {
   @IsOptional() @IsString() @MaxLength(100) q?: string;
   @IsOptional() @IsString() cursor?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(50) limit?: number;
+  @IsOptional() @IsString() @MaxLength(40) field?: string;
+  @IsOptional() @IsString() @MaxLength(40) value?: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) minPrice?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) maxPrice?: number;
+}
+
+class SectorFieldsQueryDto {
+  @IsIn(SECTORS) sector: Sector;
 }
 
 class DescribeDto { @IsString() @MaxLength(1500) description: string; }
@@ -78,6 +86,9 @@ export class BusinessController {
 
   @Public() @Get("public-listings") @ApiOperation({ summary: "Every active listing, from every business, across every account - filterable by sector, like real estate search" })
   publicListings(@Query() dto: PublicListingsQueryDto) { return this.listings.publicList(dto); }
+
+  @Public() @Get("sector-fields") @ApiOperation({ summary: "Which filter chips make sense for one sector's listings (select fields + whether there's a price to range-filter)" })
+  sectorFields(@Query() dto: SectorFieldsQueryDto) { return this.listings.filtersFor(dto.sector); }
 
   @Post("describe") @ApiOperation({ summary: "Turn a free-text business description into a reviewable draft profile (saves nothing)" })
   describe(@CurrentUser() user: AuthUser, @Body() dto: DescribeDto) { return this.svc.draftFromDescription(user.id, dto.description); }
