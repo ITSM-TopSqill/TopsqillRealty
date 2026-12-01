@@ -1,14 +1,15 @@
 import { Injectable, Inject, NotFoundException, BadRequestException } from "@nestjs/common";
 import { and, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
 import { DB, DB_READ, type Database } from "../db/db.module";
-import { businesses, businessListings } from "../db/schema";
+import { businesses, businessListings, media } from "../db/schema";
 import { newId, encodeCursor, decodeCursor } from "../common/ids";
 import { fieldGroupForIndustry, validateListingFields, FIELD_GROUP_SCHEMAS, businessListingSummaryLine } from "./listing-fields";
 import { postActivity, businessListingActivityText } from "../feed/activity";
 import { INDUSTRIES, type Sector } from "./industries";
+import { MediaService } from "../media/media.service";
 
-type CreateInput = { businessId: string; name: string; description?: string; fields: Record<string, unknown> };
-type UpdateInput = { name?: string; description?: string; fields?: Record<string, unknown>; status?: "active" | "paused" | "draft" };
+type CreateInput = { businessId: string; name: string; description?: string; fields: Record<string, unknown>; mediaIds?: string[] };
+type UpdateInput = { name?: string; description?: string; fields?: Record<string, unknown>; status?: "active" | "paused" | "draft"; mediaIds?: string[] };
 type PublicListInput = { sector?: Sector; q?: string; cursor?: string; limit?: number };
 
 /**
@@ -20,7 +21,23 @@ type PublicListInput = { sector?: Sector; q?: string; cursor?: string; limit?: n
  */
 @Injectable()
 export class BusinessListingsService {
-  constructor(@Inject(DB) private readonly db: Database, @Inject(DB_READ) private readonly read: Database) {}
+  constructor(@Inject(DB) private readonly db: Database, @Inject(DB_READ) private readonly read: Database, private readonly mediaSvc: MediaService) {}
+
+  /** Only photos/videos this user actually owns, and never a private file - same rule real estate listings use. */
+  private async ownMedia(userId: string, requested: string[]) {
+    if (!requested.length) return [];
+    const owned = await this.read.select({ id: media.id, ownerId: media.ownerId, groupName: media.groupName }).from(media).where(inArray(media.id, requested));
+    const allowed = new Set(owned.filter((m) => m.ownerId === userId && m.groupName !== "private").map((m) => m.id));
+    return [...new Set(requested.filter((m) => allowed.has(m)))].slice(0, 10);
+  }
+
+  private async coversFor(ids: string[]) {
+    const map = new Map<string, unknown>();
+    if (!ids.length) return map;
+    const rows = await this.read.select().from(media).where(inArray(media.id, ids));
+    for (const m of rows) map.set(m.id, this.mediaSvc.publicView(m));
+    return map;
+  }
 
   async fieldsFor(userId: string, businessId: string) {
     const [biz] = await this.read.select().from(businesses).where(and(eq(businesses.id, businessId), eq(businesses.ownerId, userId))).limit(1);
@@ -36,19 +53,22 @@ export class BusinessListingsService {
 
     const group = fieldGroupForIndustry(biz.industryId);
     const clean = validateListingFields(group, input.fields ?? {});
+    const mediaIds = await this.ownMedia(userId, input.mediaIds ?? []);
 
     const [row] = await this.db.insert(businessListings).values({
       id: newId(), businessId: biz.id, ownerId: userId, name: input.name.trim().slice(0, 160),
       fieldGroup: group, fields: clean as never, description: input.description?.trim().slice(0, 2000) || null,
+      mediaIds,
     }).returning();
-    await postActivity(this.db, { authorId: userId, kind: "business_listing", refId: row.id, body: businessListingActivityText(row, biz.name) });
+    await postActivity(this.db, { authorId: userId, kind: "business_listing", refId: row.id, body: businessListingActivityText(row, biz.name), mediaIds: mediaIds.slice(0, 1) });
     return row;
   }
 
   async list(userId: string, businessId?: string) {
     const where = businessId ? and(eq(businessListings.ownerId, userId), eq(businessListings.businessId, businessId)) : eq(businessListings.ownerId, userId);
     const rows = await this.read.select().from(businessListings).where(where).orderBy(desc(businessListings.createdAt));
-    return { items: rows };
+    const covers = await this.coversFor(rows.map((r) => r.mediaIds?.[0]).filter(Boolean) as string[]);
+    return { items: rows.map((r) => ({ ...r, cover: r.mediaIds?.[0] ? covers.get(r.mediaIds[0]) ?? null : null })) };
   }
 
   async get(userId: string, id: string) {
@@ -67,6 +87,7 @@ export class BusinessListingsService {
     if (input.description !== undefined) patch.description = input.description?.trim().slice(0, 2000) || null;
     if (input.status !== undefined) patch.status = input.status;
     if (input.fields !== undefined) patch.fields = validateListingFields(row.fieldGroup as never, input.fields);
+    if (input.mediaIds !== undefined) patch.mediaIds = await this.ownMedia(userId, input.mediaIds);
     const [updated] = await this.db.update(businessListings).set(patch).where(eq(businessListings.id, id)).returning();
     return updated;
   }
@@ -97,12 +118,14 @@ export class BusinessListingsService {
 
     const rows = await this.read.select({
       id: businessListings.id, name: businessListings.name, fieldGroup: businessListings.fieldGroup, fields: businessListings.fields,
-      description: businessListings.description, createdAt: businessListings.createdAt,
+      description: businessListings.description, createdAt: businessListings.createdAt, mediaIds: businessListings.mediaIds,
       businessId: businesses.id, businessName: businesses.name, industryId: businesses.industryId,
     }).from(businessListings).innerJoin(businesses, eq(businesses.id, businessListings.businessId))
       .where(and(...conditions)).orderBy(desc(businessListings.createdAt), desc(businessListings.id)).limit(limit + 1);
 
-    const items = rows.slice(0, limit).map((r) => ({ ...r, summary: businessListingSummaryLine(r) }));
+    const page = rows.slice(0, limit);
+    const covers = await this.coversFor(page.map((r) => r.mediaIds?.[0]).filter(Boolean) as string[]);
+    const items = page.map((r) => ({ ...r, summary: businessListingSummaryLine(r), cover: r.mediaIds?.[0] ? covers.get(r.mediaIds[0]) ?? null : null }));
     const last = rows[limit - 1];
     return { items, nextCursor: rows.length > limit && last ? encodeCursor(last.createdAt, last.id) : null };
   }

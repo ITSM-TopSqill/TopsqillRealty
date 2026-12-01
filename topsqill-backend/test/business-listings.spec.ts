@@ -93,26 +93,20 @@ describe("businessListingSummaryLine / businessListingActivityText", () => {
   });
 });
 
-function makeService(opts: { business?: Record<string, unknown> | null; existing?: Record<string, unknown> | null }) {
+function makeService(opts: { business?: Record<string, unknown> | null; media?: Record<string, unknown>[] }) {
   const calls: unknown[] = [];
   const inserted: Record<string, unknown>[] = [];
   const read = {
-    select: () => ({
-      from: () => ({
-        where: () => ({
-          limit: () => {
-            calls.push(1);
-            // First lookup is always the owned-business check in these tests.
-            if (calls.length === 1) return Promise.resolve(opts.business ? [opts.business] : []);
-            return Promise.resolve(opts.existing ? [opts.existing] : []);
-          },
-        }),
-      }),
+    select: () => chainableFn(() => {
+      calls.push(1);
+      // First lookup is always the owned-business check; a later one (ownMedia/coversFor) returns the media fixture.
+      if (calls.length === 1) return opts.business ? [opts.business] : [];
+      return opts.media ?? [];
     }),
   };
   const db = {
     // postActivity() does its own dedup select against `posts` before inserting - no prior post exists in these tests.
-    select: () => ({ from: () => ({ where: () => ({ limit: () => Promise.resolve([]) }) }) }),
+    select: () => chainableFn(() => []),
     insert: () => ({
       values: (v: Record<string, unknown>) => {
         inserted.push(v);
@@ -120,8 +114,16 @@ function makeService(opts: { business?: Record<string, unknown> | null; existing
       },
     }),
   };
+  const mediaSvc = { publicView: (m: { id: string }) => ({ id: m.id, urls: { card_jpeg: `https://cdn/${m.id}.jpg` } }) };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return { svc: new BusinessListingsService(db as any, read as any), inserted };
+  return { svc: new BusinessListingsService(db as any, read as any, mediaSvc as any), inserted };
+}
+
+/** A query-builder stand-in that resolves to `rows()` from any chained call (where/from/limit/orderBy...). */
+function chainableFn(rows: () => unknown[]) {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const self: any = new Proxy({}, { get: (_t, prop) => (prop === "then" ? (resolve: (v: unknown) => void) => resolve(rows()) : () => self) });
+  return self;
 }
 
 function chainable(rows: unknown[]) {
@@ -132,6 +134,7 @@ function chainable(rows: unknown[]) {
   self.where = () => self;
   self.orderBy = () => self;
   self.limit = () => Promise.resolve(rows);
+  self.then = (resolve: (v: unknown) => void) => resolve(rows);
   return self;
 }
 
@@ -143,7 +146,7 @@ describe("BusinessListingsService.publicList", () => {
     }));
     const read = { select: () => chainable(rows) };
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const svc = new BusinessListingsService({} as any, read as any);
+    const svc = new BusinessListingsService({} as any, read as any, {} as any);
     const { items, nextCursor } = await svc.publicList({ limit: 24 });
     expect(items).toHaveLength(24);
     expect(nextCursor).toBeTruthy();
@@ -153,10 +156,22 @@ describe("BusinessListingsService.publicList", () => {
     const rows = [{ id: "l1", name: "Item", fieldGroup: "product", fields: {}, description: null, createdAt: new Date(), businessId: "b1", businessName: "Acme", industryId: "ecommerce_general" }];
     const read = { select: () => chainable(rows) };
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const svc = new BusinessListingsService({} as any, read as any);
+    const svc = new BusinessListingsService({} as any, read as any, {} as any);
     const { items, nextCursor } = await svc.publicList({});
     expect(items).toHaveLength(1);
     expect(nextCursor).toBeNull();
+  });
+
+  it("resolves the first media id into a cover photo", async () => {
+    const listingRows = [{ id: "l1", name: "Air Max Trainer", fieldGroup: "product", fields: { priceInr: 4999 }, description: null, mediaIds: ["m1", "m2"], createdAt: new Date(), businessId: "b1", businessName: "StrideWell", industryId: "ecommerce_general" }];
+    const mediaRows = [{ id: "m1", urls: { card_jpeg: "https://cdn/m1.jpg" } }];
+    let selectCalls = 0;
+    const read = { select: () => { selectCalls += 1; return chainable(selectCalls === 1 ? listingRows : mediaRows); } };
+    const mediaSvc = { publicView: (m: { id: string; urls: Record<string, string> }) => m };
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const svc = new BusinessListingsService({} as any, read as any, mediaSvc as any);
+    const { items } = await svc.publicList({});
+    expect(items[0].cover).toEqual({ id: "m1", urls: { card_jpeg: "https://cdn/m1.jpg" } });
   });
 });
 
@@ -193,5 +208,16 @@ describe("BusinessListingsService.create", () => {
     expect(post.body).toContain("StrideWell Footwear Co");
     expect(post.body).toContain("Air Max Trainer");
     expect(post.body).toContain("₹4,999");
+  });
+
+  it("only keeps media this owner actually has, dropping anything not theirs or marked private", async () => {
+    const media = [
+      { id: "m1", ownerId: "u1", groupName: "product" },
+      { id: "m2", ownerId: "someone-else", groupName: "product" },
+      { id: "m3", ownerId: "u1", groupName: "private" },
+    ];
+    const { svc } = makeService({ business: { id: "b1", ownerId: "u1", industryId: "ecommerce_general" }, media });
+    const row = await svc.create("u1", { businessId: "b1", name: "Air Max Trainer", fields: { priceInr: 4999, stockStatus: "in_stock" }, mediaIds: ["m1", "m2", "m3"] });
+    expect(row.mediaIds).toEqual(["m1"]);
   });
 });

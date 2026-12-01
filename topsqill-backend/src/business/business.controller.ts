@@ -52,6 +52,7 @@ class CreateBusinessListingDto {
   @IsString() @MaxLength(160) name: string;
   @IsOptional() @IsString() @MaxLength(2000) description?: string;
   @IsObject() fields: Record<string, unknown>;
+  @IsOptional() @IsArray() @ArrayMaxSize(10) @IsString({ each: true }) mediaIds?: string[];
 }
 
 class UpdateBusinessListingDto {
@@ -59,6 +60,7 @@ class UpdateBusinessListingDto {
   @IsOptional() @IsString() @MaxLength(2000) description?: string;
   @IsOptional() @IsIn(["active", "paused", "draft"]) status?: "active" | "paused" | "draft";
   @IsOptional() @IsObject() fields?: Record<string, unknown>;
+  @IsOptional() @IsArray() @ArrayMaxSize(10) @IsString({ each: true }) mediaIds?: string[];
 }
 
 /**

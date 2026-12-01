@@ -890,6 +890,8 @@ export const businessListings = pgTable("business_listings", {
   fields: jsonb("fields").$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
   description: text("description"),
   status: varchar("status", { length: 12 }).notNull().default("active"),  // 'active' | 'paused' | 'draft'
+  // Uploaded photos/videos; the first is the cover - same media pipeline real estate listings use.
+  mediaIds: jsonb("media_ids").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => ({ businessIdx: index("business_listings_business_idx").on(t.businessId, t.createdAt.desc()) }));
