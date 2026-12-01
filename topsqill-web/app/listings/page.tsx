@@ -6,6 +6,7 @@ import { ListingCard, Empty } from "@/components/ui";
 import { MoreListings } from "@/components/MoreListings";
 import { BusinessListingCard } from "@/components/BusinessListingCard";
 import { MoreBusinessListings } from "@/components/MoreBusinessListings";
+import { CategorySelect } from "@/components/CategorySelect";
 import type { Listing, Paged, PublicBusinessListing } from "@/lib/types";
 
 export const metadata = {
@@ -28,6 +29,14 @@ const SECTORS: { id: string; label: string }[] = [
   { id: "property", label: "Property & Infrastructure" },
   { id: "other", label: "Other" },
 ];
+const CATEGORY_OPTIONS = [
+  { value: "all", label: "All" },
+  { value: "realty", label: "Real estate" },
+  { value: "business", label: "All business listings" },
+  ...SECTORS.map((s) => ({ value: s.id, label: s.label })),
+];
+type FieldDef = { key: string; label: string; type: string; options?: string[] };
+type SectorFields = { fieldGroup: string; selects: FieldDef[]; priceKey: string | null };
 type UnifiedItem = { key: string; at: number; node: "realty" | "business"; listing?: Listing; bl?: PublicBusinessListing };
 
 /**
@@ -35,14 +44,18 @@ type UnifiedItem = { key: string; at: number; node: "realty" | "business"; listi
  * and every business's products/courses/services, together, newest first,
  * each shown with a photo and its own most important field up front. No
  * separate "real estate" mode: "Category" is just another filter, the way
- * real estate search already filters by city. Real estate and business
- * listings stay two separate backends (documented throughout src/campaigns
- * and src/business) - this is only a shared, unified way to browse them.
+ * real estate search already filters by city. Picking a sector also surfaces
+ * that sector's own filter chips (e.g. Availability for products, Mode for
+ * courses) - the same field schema the listing form itself uses, never a
+ * hardcoded filter list. Real estate and business listings stay two separate
+ * backends (documented throughout src/campaigns and src/business) - this is
+ * only a shared, unified way to browse them.
  */
 export default async function ListingsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const sp = await searchParams;
   const [user, token] = await Promise.all([getUser(), getToken()]);
-  const category = sp.category ?? "all"; // "all" | "realty" | a sector id
+  const category = sp.category ?? "all"; // "all" | "realty" | "business" | a sector id
+  const sectorCategory = SECTORS.some((s) => s.id === category) ? category : null;
 
   const link = (patch: Record<string, string | undefined>) => {
     const next = new URLSearchParams(sp as Record<string, string>);
@@ -54,13 +67,23 @@ export default async function ListingsPage({ searchParams }: { searchParams: Pro
   const wantsRealty = category === "all" || category === "realty";
   const wantsBusiness = category !== "realty";
 
+  const sectorFields = sectorCategory
+    ? await api<SectorFields>(`/v1/business/sector-fields?sector=${sectorCategory}`).catch(() => null)
+    : null;
+
   const realtyQuery = new URLSearchParams({ limit: category === "all" ? "12" : "24" });
   for (const key of ["city", "bhk", "maxPrice"]) if (sp[key]) realtyQuery.set(key, sp[key]!);
   if (sp.cursor && category === "realty") realtyQuery.set("cursor", sp.cursor);
   realtyQuery.set("purpose", sp.purpose ?? "sale");
 
   const businessQuery = new URLSearchParams({ limit: category === "all" ? "12" : "24" });
-  if (category !== "all" && category !== "business" && category !== "realty") businessQuery.set("sector", category);
+  if (sectorCategory) {
+    businessQuery.set("sector", sectorCategory);
+    if (sp.field) businessQuery.set("field", sp.field);
+    if (sp.value) businessQuery.set("value", sp.value);
+    if (sp.minPrice) businessQuery.set("minPrice", sp.minPrice);
+    if (sp.maxPrice && category !== "realty") businessQuery.set("maxPrice", sp.maxPrice);
+  }
   if (sp.cursor && category !== "realty") businessQuery.set("cursor", sp.cursor);
 
   const [realty, business] = await Promise.all([
@@ -80,14 +103,9 @@ export default async function ListingsPage({ searchParams }: { searchParams: Pro
     <Shell user={user} current="/listings">
       <div className="g2">
         <aside className="left sticky card pad col">
-          <div>
-            <h4 className="small" style={{ margin: "4px 0 8px" }}>Category</h4>
-            <div className="row" style={{ flexWrap: "wrap", gap: 6 }}>
-              <Link href={link({ category: undefined })} className={`chip ${category === "all" ? "on" : ""}`}>All</Link>
-              <Link href={link({ category: "realty" })} className={`chip ${category === "realty" ? "on" : ""}`}>Real estate</Link>
-              <Link href={link({ category: "business" })} className={`chip ${category === "business" ? "on" : ""}`}>All business listings</Link>
-              {SECTORS.map((s) => <Link key={s.id} href={link({ category: s.id })} className={`chip ${category === s.id ? "on" : ""}`}>{s.label}</Link>)}
-            </div>
+          <div className="field" style={{ margin: 0 }}>
+            <label htmlFor="listings-category">Category</label>
+            <CategorySelect value={category} options={CATEGORY_OPTIONS} />
           </div>
 
           {category === "realty" ? (
@@ -127,6 +145,33 @@ export default async function ListingsPage({ searchParams }: { searchParams: Pro
                   ))}
                 </div>
               </div>
+            </>
+          ) : null}
+
+          {sectorCategory && sectorFields ? (
+            <>
+              {sectorFields.selects.map((f) => (
+                <div key={f.key}>
+                  <h4 className="small" style={{ margin: "4px 0 8px" }}>{f.label}</h4>
+                  <div className="row" style={{ flexWrap: "wrap", gap: 6 }}>
+                    <Link href={link({ field: undefined, value: undefined })} className={`chip ${!sp.value || sp.field !== f.key ? "on" : ""}`}>Any</Link>
+                    {f.options?.map((o) => (
+                      <Link key={o} href={link({ field: f.key, value: o })} className={`chip ${sp.field === f.key && sp.value === o ? "on" : ""}`}>{o.replace(/_/g, " ")}</Link>
+                    ))}
+                  </div>
+                </div>
+              ))}
+              {sectorFields.priceKey ? (
+                <div>
+                  <h4 className="small" style={{ margin: "4px 0 8px" }}>Price</h4>
+                  <div className="row" style={{ flexWrap: "wrap", gap: 6 }}>
+                    <Link href={link({ maxPrice: undefined })} className={`chip ${!sp.maxPrice ? "on" : ""}`}>Any</Link>
+                    {[["1000", "Up to ₹1k"], ["5000", "Up to ₹5k"], ["25000", "Up to ₹25k"], ["100000", "Up to ₹1 L"]].map(([v, label]) => (
+                      <Link key={v} href={link({ maxPrice: v })} className={`chip ${sp.maxPrice === v ? "on" : ""}`}>{label}</Link>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
             </>
           ) : null}
         </aside>
