@@ -40,7 +40,7 @@ export type Post = {
 
 export type PublicBusinessListing = {
   id: string; name: string; fieldGroup: string; fields: Record<string, unknown>; description: string | null;
-  createdAt: string; businessId: string; businessName: string; industryId: string; summary: string;
+  createdAt: string; businessId: string; businessName: string; industryId: string; summary: string; cover?: Media | null;
 };
 
 export type PostRef =

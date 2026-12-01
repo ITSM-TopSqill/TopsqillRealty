@@ -2,10 +2,13 @@
 
 import { useEffect, useState } from "react";
 import { clientApi } from "@/lib/api";
+import { MediaUploader, type UploadedItem } from "./MediaUploader";
+import { imageUrl } from "@/lib/format";
+import type { Media } from "@/lib/types";
 
 type FieldDef = { key: string; label: string; type: "text" | "textarea" | "number" | "select" | "date"; required?: boolean; options?: string[]; placeholder?: string };
 type ListingFields = { fieldGroup: string; fields: FieldDef[] };
-type BusinessListing = { id: string; name: string; fieldGroup: string; fields: Record<string, unknown>; description: string | null; status: string; createdAt: string };
+type BusinessListing = { id: string; name: string; fieldGroup: string; fields: Record<string, unknown>; description: string | null; status: string; createdAt: string; cover?: Media | null };
 
 const GROUP_LABEL: Record<string, string> = {
   product: "Product", project_service: "Service / project", course: "Course", appointment: "Appointment-based service", vehicle: "Vehicle", booking: "Booking",
@@ -26,6 +29,7 @@ export function BusinessListingsPanel({ businessId }: { businessId: string }) {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [values, setValues] = useState<Record<string, string>>({});
+  const [media, setMedia] = useState<UploadedItem[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -44,8 +48,9 @@ export function BusinessListingsPanel({ businessId }: { businessId: string }) {
     if (!name.trim()) { setError("Give it a name."); return; }
     setBusy(true); setError("");
     try {
-      await clientApi("/v1/business/listings", { method: "POST", body: { businessId, name, description: description || undefined, fields: values } });
-      setName(""); setDescription(""); setValues({}); setAdding(false);
+      const mediaIds = media.filter((m) => m.status === "ready").map((m) => m.mediaId);
+      await clientApi("/v1/business/listings", { method: "POST", body: { businessId, name, description: description || undefined, fields: values, mediaIds } });
+      setName(""); setDescription(""); setValues({}); setMedia([]); setAdding(false);
       refresh();
     } catch (e) { setError((e as Error).message || "Something went wrong."); }
     finally { setBusy(false); }
@@ -99,6 +104,10 @@ export function BusinessListingsPanel({ businessId }: { businessId: string }) {
             <label htmlFor="bl-desc">Description (optional)</label>
             <textarea id="bl-desc" value={description} onChange={(e) => setDescription(e.target.value)} rows={2} />
           </div>
+          <div>
+            <label className="small muted" style={{ display: "block", marginBottom: 4 }}>Photos / video</label>
+            <MediaUploader items={media} onChange={setMedia} max={10} coverFirst title="Add photos or a video" hint="The first photo becomes the cover, shown in search and on the wall." compact />
+          </div>
           <button type="button" className="btn btn-ai sm" disabled={busy} onClick={create} style={{ alignSelf: "flex-start" }}>{busy ? "Saving…" : "Save listing"}</button>
           {error ? <p className="error small">{error}</p> : null}
         </div>
@@ -107,10 +116,15 @@ export function BusinessListingsPanel({ businessId }: { businessId: string }) {
       {items.length ? (
         <div className="col" style={{ gap: 6, marginTop: 10 }}>
           {items.map((l) => (
-            <div key={l.id} className="spread" style={{ gap: 8, borderTop: "1px solid var(--line)", paddingTop: 8 }}>
-              <div>
-                <b className="small">{l.name}</b>
-                <span className="small muted" style={{ marginLeft: 8 }}>{l.status}</span>
+            <div key={l.id} className="spread" style={{ gap: 8, borderTop: "1px solid var(--line)", paddingTop: 8, alignItems: "center" }}>
+              <div className="row" style={{ gap: 8, alignItems: "center" }}>
+                {imageUrl(l.cover, "thumb") ? (
+                  <img src={imageUrl(l.cover, "thumb")!} alt="" style={{ width: 36, height: 36, borderRadius: 8, objectFit: "cover" }} />
+                ) : null}
+                <div>
+                  <b className="small">{l.name}</b>
+                  <span className="small muted" style={{ marginLeft: 8 }}>{l.status}</span>
+                </div>
               </div>
               <button type="button" className="btn btn-g sm" onClick={() => remove(l.id)}>Remove</button>
             </div>
