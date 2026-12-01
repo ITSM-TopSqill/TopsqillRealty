@@ -38,6 +38,11 @@ export type Post = {
   ref?: PostRef;
 };
 
+export type PublicBusinessListing = {
+  id: string; name: string; fieldGroup: string; fields: Record<string, unknown>; description: string | null;
+  createdAt: string; businessId: string; businessName: string; industryId: string; summary: string;
+};
+
 export type PostRef =
   | { type: "listing"; id: string; title: string; purpose: "sale" | "rent"; kind: string; bhk?: number | null; areaSqft?: number | null; priceInr?: number | null;
       city: string; locality: string; status: string; possession?: string | null; verified?: boolean; cover?: Media | null }

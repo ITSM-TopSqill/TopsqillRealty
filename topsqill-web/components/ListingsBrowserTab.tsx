@@ -51,7 +51,8 @@ export function ListingsBrowserTab() {
       <div className="card pad">
         <b>Listings</b>
         <p className="small muted" style={{ marginTop: 2, maxWidth: "60ch" }}>
-          Every listing is filtered to one business - pick one below. To add or remove a listing, do it from that business&apos;s own page, where it can&apos;t be saved against the wrong one.
+          Every listing here is filtered to one of your own businesses - pick one below. To add or remove a listing, do it from that business&apos;s own page, where it can&apos;t be saved against the wrong one.
+          Looking to browse every business&apos;s listings, not just your own? <Link href="/business-listings">See all business listings →</Link>
         </p>
         <div className="field" style={{ margin: "10px 0 0", maxWidth: 320 }}>
           <label htmlFor="listings-biz">Business</label>
