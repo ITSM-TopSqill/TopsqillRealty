@@ -6,8 +6,10 @@ import { ListingCard, Empty } from "@/components/ui";
 import { MoreListings } from "@/components/MoreListings";
 import { BusinessListingCard } from "@/components/BusinessListingCard";
 import { MoreBusinessListings } from "@/components/MoreBusinessListings";
+import { BusinessCard } from "@/components/BusinessCard";
+import { MoreBusinesses } from "@/components/MoreBusinesses";
 import { CategorySelect } from "@/components/CategorySelect";
-import type { Listing, Paged, PublicBusinessListing } from "@/lib/types";
+import type { Listing, Paged, PublicBusinessListing, PublicBusiness } from "@/lib/types";
 
 export const metadata = {
   title: "Listings",
@@ -32,30 +34,25 @@ const SECTORS: { id: string; label: string }[] = [
 const CATEGORY_OPTIONS = [
   { value: "all", label: "All" },
   { value: "realty", label: "Real estate" },
-  { value: "business", label: "All business listings" },
-  ...SECTORS.map((s) => ({ value: s.id, label: s.label })),
+  { value: "business", label: "Business" },
 ];
-type FieldDef = { key: string; label: string; type: string; options?: string[] };
-type SectorFields = { fieldGroup: string; selects: FieldDef[]; priceKey: string | null };
 type UnifiedItem = { key: string; at: number; node: "realty" | "business"; listing?: Listing; bl?: PublicBusinessListing };
 
 /**
- * One "Listings" feed for everything Topsqill.ai has - real estate properties
- * and every business's products/courses/services, together, newest first,
- * each shown with a photo and its own most important field up front. No
- * separate "real estate" mode: "Category" is just another filter, the way
- * real estate search already filters by city. Picking a sector also surfaces
- * that sector's own filter chips (e.g. Availability for products, Mode for
- * courses) - the same field schema the listing form itself uses, never a
- * hardcoded filter list. Real estate and business listings stay two separate
- * backends (documented throughout src/campaigns and src/business) - this is
- * only a shared, unified way to browse them.
+ * One "Listings" feed for everything Topsqill.ai has. "All" and "Real estate"
+ * stay a flat, newest-first feed of individual listings. "Business" is a
+ * drill-down by business identity instead - pick an industry sector, pick a
+ * business in it, then see that business's own page and everything it's
+ * listed, the same way one browses businesses rather than a loose pile of
+ * products. Real estate and business listings stay two separate backends
+ * (documented throughout src/campaigns and src/business) - this is only a
+ * shared, unified way to browse them.
  */
 export default async function ListingsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const sp = await searchParams;
   const [user, token] = await Promise.all([getUser(), getToken()]);
-  const category = sp.category ?? "all"; // "all" | "realty" | "business" | a sector id
-  const sectorCategory = SECTORS.some((s) => s.id === category) ? category : null;
+  const category = sp.category ?? "all"; // "all" | "realty" | "business"
+  const sectorCategory = category === "business" ? SECTORS.find((s) => s.id === sp.sector)?.id ?? null : null;
 
   const link = (patch: Record<string, string | undefined>) => {
     const next = new URLSearchParams(sp as Record<string, string>);
@@ -65,39 +62,32 @@ export default async function ListingsPage({ searchParams }: { searchParams: Pro
   };
 
   const wantsRealty = category === "all" || category === "realty";
-  const wantsBusiness = category !== "realty";
-
-  const sectorFields = sectorCategory
-    ? await api<SectorFields>(`/v1/business/sector-fields?sector=${sectorCategory}`).catch(() => null)
-    : null;
+  const wantsBusinessFeed = category === "all";
 
   const realtyQuery = new URLSearchParams({ limit: category === "all" ? "12" : "24" });
   for (const key of ["city", "bhk", "maxPrice"]) if (sp[key]) realtyQuery.set(key, sp[key]!);
   if (sp.cursor && category === "realty") realtyQuery.set("cursor", sp.cursor);
   realtyQuery.set("purpose", sp.purpose ?? "sale");
 
-  const businessQuery = new URLSearchParams({ limit: category === "all" ? "12" : "24" });
-  if (sectorCategory) {
-    businessQuery.set("sector", sectorCategory);
-    if (sp.field) businessQuery.set("field", sp.field);
-    if (sp.value) businessQuery.set("value", sp.value);
-    if (sp.minPrice) businessQuery.set("minPrice", sp.minPrice);
-    if (sp.maxPrice && category !== "realty") businessQuery.set("maxPrice", sp.maxPrice);
-  }
-  if (sp.cursor && category !== "realty") businessQuery.set("cursor", sp.cursor);
+  const businessFeedQuery = new URLSearchParams({ limit: "12" });
 
-  const [realty, business] = await Promise.all([
+  const businessesQuery = new URLSearchParams({ limit: "24" });
+  if (sectorCategory) businessesQuery.set("sector", sectorCategory);
+
+  const [realty, businessFeed, businesses] = await Promise.all([
     wantsRealty ? api<Paged<Listing>>(`/v1/listings?${realtyQuery}`, { revalidate: 30 }).catch(() => ({ items: [], nextCursor: null })) : Promise.resolve({ items: [] as Listing[], nextCursor: null }),
-    wantsBusiness ? api<Paged<PublicBusinessListing>>(`/v1/business/public-listings?${businessQuery}`, { revalidate: 30 }).catch(() => ({ items: [], nextCursor: null })) : Promise.resolve({ items: [] as PublicBusinessListing[], nextCursor: null }),
+    wantsBusinessFeed ? api<Paged<PublicBusinessListing>>(`/v1/business/public-listings?${businessFeedQuery}`, { revalidate: 30 }).catch(() => ({ items: [], nextCursor: null })) : Promise.resolve({ items: [] as PublicBusinessListing[], nextCursor: null }),
+    sectorCategory ? api<Paged<PublicBusiness>>(`/v1/business/public?${businessesQuery}`, { revalidate: 30 }).catch(() => ({ items: [], nextCursor: null })) : Promise.resolve({ items: [] as PublicBusiness[], nextCursor: null }),
   ]);
 
   const unified: UnifiedItem[] = [
     ...realty.items.map((l): UnifiedItem => ({ key: `r-${l.id}`, at: l.publishedAt ? new Date(l.publishedAt).getTime() : 0, node: "realty", listing: l })),
-    ...business.items.map((b): UnifiedItem => ({ key: `b-${b.id}`, at: new Date(b.createdAt).getTime(), node: "business", bl: b })),
+    ...businessFeed.items.map((b): UnifiedItem => ({ key: `b-${b.id}`, at: new Date(b.createdAt).getTime(), node: "business", bl: b })),
   ].sort((a, b) => b.at - a.at);
 
-  const totalCount = unified.length;
-  const hasMore = !!realty.nextCursor || !!business.nextCursor;
+  const totalCount = sectorCategory ? businesses.items.length : category === "business" ? SECTORS.length : unified.length;
+  const hasMore = sectorCategory ? !!businesses.nextCursor : !!realty.nextCursor || !!businessFeed.nextCursor;
+  const resultsLabel = category === "business" && !sectorCategory ? "industries" : "results";
 
   return (
     <Shell user={user} current="/listings">
@@ -148,31 +138,16 @@ export default async function ListingsPage({ searchParams }: { searchParams: Pro
             </>
           ) : null}
 
-          {sectorCategory && sectorFields ? (
-            <>
-              {sectorFields.selects.map((f) => (
-                <div key={f.key}>
-                  <h4 className="small" style={{ margin: "4px 0 8px" }}>{f.label}</h4>
-                  <div className="row" style={{ flexWrap: "wrap", gap: 6 }}>
-                    <Link href={link({ field: undefined, value: undefined })} className={`chip ${!sp.value || sp.field !== f.key ? "on" : ""}`}>Any</Link>
-                    {f.options?.map((o) => (
-                      <Link key={o} href={link({ field: f.key, value: o })} className={`chip ${sp.field === f.key && sp.value === o ? "on" : ""}`}>{o.replace(/_/g, " ")}</Link>
-                    ))}
-                  </div>
-                </div>
-              ))}
-              {sectorFields.priceKey ? (
-                <div>
-                  <h4 className="small" style={{ margin: "4px 0 8px" }}>Price</h4>
-                  <div className="row" style={{ flexWrap: "wrap", gap: 6 }}>
-                    <Link href={link({ maxPrice: undefined })} className={`chip ${!sp.maxPrice ? "on" : ""}`}>Any</Link>
-                    {[["1000", "Up to ₹1k"], ["5000", "Up to ₹5k"], ["25000", "Up to ₹25k"], ["100000", "Up to ₹1 L"]].map(([v, label]) => (
-                      <Link key={v} href={link({ maxPrice: v })} className={`chip ${sp.maxPrice === v ? "on" : ""}`}>{label}</Link>
-                    ))}
-                  </div>
-                </div>
-              ) : null}
-            </>
+          {category === "business" ? (
+            <div>
+              <h4 className="small" style={{ margin: "4px 0 8px" }}>Industry</h4>
+              <div className="col" style={{ gap: 4 }}>
+                <Link href={link({ sector: undefined })} className={`chip ${!sectorCategory ? "on" : ""}`} style={{ justifyContent: "flex-start" }}>All sectors</Link>
+                {SECTORS.map((s) => (
+                  <Link key={s.id} href={link({ sector: s.id })} className={`chip ${sectorCategory === s.id ? "on" : ""}`} style={{ justifyContent: "flex-start" }}>{s.label}</Link>
+                ))}
+              </div>
+            </div>
           ) : null}
         </aside>
 
@@ -180,28 +155,47 @@ export default async function ListingsPage({ searchParams }: { searchParams: Pro
           <div className="spread" style={{ marginBottom: 14 }}>
             <div>
               <h1 style={{ fontSize: 24 }}>
-                {category === "realty" ? "Properties for sale" : category === "all" ? "Listings" : category === "business" ? "Business listings" : SECTORS.find((s) => s.id === category)?.label ?? "Listings"}
+                {category === "realty" ? "Properties for sale"
+                  : category === "all" ? "Listings"
+                  : sectorCategory ? SECTORS.find((s) => s.id === sectorCategory)?.label
+                  : "Business - browse by industry"}
               </h1>
-              <p className="muted small">{totalCount}{hasMore ? "+" : ""} results</p>
+              <p className="muted small">{totalCount}{hasMore ? "+" : ""} {resultsLabel}</p>
             </div>
             {user && category === "realty" ? (
               <><Link href="/projects/new" className="btn btn-o">Import a project</Link> <Link href="/listings/new" className="btn btn-ai">+ Add listing</Link></>
             ) : null}
           </div>
 
-          {unified.length ? (
+          {category === "business" && !sectorCategory ? (
+            <div className="lgrid">
+              {SECTORS.map((s) => (
+                <Link key={s.id} href={link({ sector: s.id })} className="card pad" style={{ textDecoration: "none", display: "flex", alignItems: "center", justifyContent: "center", textAlign: "center", minHeight: 96, fontWeight: 700 }}>
+                  {s.label}
+                </Link>
+              ))}
+            </div>
+          ) : category === "business" && sectorCategory ? (
+            businesses.items.length ? (
+              <div className="lgrid">
+                {businesses.items.map((b) => <BusinessCard key={b.id} business={b} />)}
+                <MoreBusinesses key={businessesQuery.toString()} cursor={businesses.nextCursor} query={new URLSearchParams(businessesQuery).toString()} />
+              </div>
+            ) : (
+              <Empty title="No businesses here yet" text="Check back once one's been added to this industry, or browse another sector."
+                action={<Link href={link({ sector: undefined })} className="btn btn-o">All sectors</Link>} />
+            )
+          ) : unified.length ? (
             <div className="lgrid">
               {unified.map((it) => it.node === "realty"
                 ? <ListingCard key={it.key} listing={it.listing!} />
                 : <BusinessListingCard key={it.key} listing={it.bl!} />)}
               {category === "realty" ? (
                 <MoreListings key={realtyQuery.toString()} cursor={realty.nextCursor} query={new URLSearchParams(realtyQuery).toString()} />
-              ) : category !== "all" ? (
-                <MoreBusinessListings key={businessQuery.toString()} cursor={business.nextCursor} query={new URLSearchParams(businessQuery).toString()} />
-              ) : (realty.nextCursor || business.nextCursor) ? (
+              ) : (realty.nextCursor || businessFeed.nextCursor) ? (
                 <div style={{ gridColumn: "1 / -1", textAlign: "center", marginTop: 4 }} className="row">
                   {realty.nextCursor ? <Link href={link({ category: "realty" })} className="btn btn-o">See more real estate →</Link> : null}
-                  {business.nextCursor ? <Link href={link({ category: "business" })} className="btn btn-o">See more business listings →</Link> : null}
+                  {businessFeed.nextCursor ? <MoreBusinessListings key={businessFeedQuery.toString()} cursor={businessFeed.nextCursor} query={new URLSearchParams(businessFeedQuery).toString()} /> : null}
                 </div>
               ) : null}
             </div>
