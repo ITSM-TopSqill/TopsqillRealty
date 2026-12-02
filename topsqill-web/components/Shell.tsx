@@ -10,7 +10,7 @@ import { MeMenu } from "./MeMenu";
 const TABS = [
   { href: "/", label: "Home", icon: "🏠" },
   { href: "/network", label: "My Network", icon: "👥" },
-  { href: "/listings", label: "Listings", icon: "🏢" },
+  { href: "/listings", label: "Business", icon: "🏢" },
   { href: "/requirements", label: "Requirements", icon: "📋" },
   { href: "/jobs", label: "Jobs", icon: "💼" },
   { href: "/leads", label: "Leads", icon: "🎯" },

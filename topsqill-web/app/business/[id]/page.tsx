@@ -51,7 +51,7 @@ export default async function BusinessDetailPage({ params }: { params: Promise<{
 
   return (
     <Shell user={user} current="/listings">
-      <Link href="/listings" className="small muted">← Listings</Link>
+      <Link href="/listings" className="small muted">← Business</Link>
 
       <div className="card pad" style={{ marginTop: 10, marginBottom: 20, overflow: "hidden" }}>
         {cover ? (
