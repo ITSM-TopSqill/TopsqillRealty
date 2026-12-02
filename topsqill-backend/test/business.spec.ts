@@ -52,7 +52,7 @@ describe("universal industry taxonomy", () => {
   });
 });
 
-function makeBusinessService(claudeAvailable: boolean, opts: { business?: Record<string, unknown> | null; media?: Record<string, unknown>[] } = {}) {
+function makeBusinessService(claudeAvailable: boolean, opts: { business?: Record<string, unknown> | null; media?: Record<string, unknown>[]; businesses?: Record<string, unknown>[] } = {}) {
   const calls: unknown[] = [];
   const inserted: Record<string, unknown>[] = [];
   const read = {
@@ -64,6 +64,7 @@ function makeBusinessService(claudeAvailable: boolean, opts: { business?: Record
             if (calls.length === 1 && opts.business !== undefined) return Promise.resolve(opts.business ? [opts.business] : []);
             return Promise.resolve(opts.media ?? []);
           },
+          orderBy: () => ({ limit: () => Promise.resolve(opts.businesses ?? []) }),
         }),
       }),
     }),
@@ -128,6 +129,20 @@ describe("BusinessService.get - public page", () => {
   it("rejects an id that doesn't exist", async () => {
     const { svc } = makeBusinessService(false, { business: null });
     await expect(svc.get("nope", "u1")).rejects.toThrow();
+  });
+});
+
+describe("BusinessService.publicBySector", () => {
+  it("lists businesses with a resolved cover and industry label, newest first", async () => {
+    const rows = [{ id: "b1", name: "StrideWell", industryId: "ecommerce_general", coverMediaId: null, createdAt: new Date() }];
+    const { svc } = makeBusinessService(false, { businesses: rows });
+    const { items } = await svc.publicBySector({ sector: "ecommerce" });
+    expect(items).toEqual([{ id: "b1", name: "StrideWell", industryId: "ecommerce_general", industryLabel: expect.any(String), cover: null }]);
+  });
+
+  it("returns an empty page rather than throwing when nothing matches", async () => {
+    const { svc } = makeBusinessService(false, { businesses: [] });
+    expect(await svc.publicBySector({ sector: "finance" })).toEqual({ items: [], nextCursor: null });
   });
 });
 

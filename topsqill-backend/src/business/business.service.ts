@@ -1,11 +1,13 @@
 import { Injectable, Inject, NotFoundException, BadRequestException } from "@nestjs/common";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray, lt, or } from "drizzle-orm";
 import { DB, DB_READ, type Database } from "../db/db.module";
 import { businesses, media } from "../db/schema";
 import { ClaudeService } from "../ai/claude.service";
 import { MediaService } from "../media/media.service";
-import { newId } from "../common/ids";
-import { industryById, industriesBySector, recommendationsFor, INDUSTRIES } from "./industries";
+import { newId, encodeCursor, decodeCursor } from "../common/ids";
+import { industryById, industriesBySector, recommendationsFor, INDUSTRIES, type Sector } from "./industries";
+
+type PublicBySectorInput = { sector?: Sector; cursor?: string; limit?: number };
 
 type ProfileInput = {
   name: string; industryId: string; businessModel?: string; description?: string; products?: string;
@@ -97,6 +99,31 @@ export class BusinessService {
     const rows = await this.read.select().from(businesses).where(eq(businesses.ownerId, userId)).orderBy(desc(businesses.createdAt));
     const covers = await Promise.all(rows.map((r) => this.coverFor(r.coverMediaId)));
     return { items: rows.map((r, i) => ({ ...r, cover: covers[i], recommendations: recommendationsFor(r.industryId) })) };
+  }
+
+  /**
+   * Browse by business rather than by individual listing: every business in
+   * a sector (or, with no sector, this would be every business - callers
+   * always pass one), newest first. The business-identity analogue of
+   * BusinessListingsService.publicList().
+   */
+  async publicBySector(input: PublicBySectorInput) {
+    const limit = Math.min(Math.max(input.limit ?? 24, 1), 50);
+    const cursor = decodeCursor(input.cursor);
+    const conditions = [];
+    if (input.sector) {
+      const ids = INDUSTRIES.filter((i) => i.sector === input.sector).map((i) => i.id);
+      conditions.push(inArray(businesses.industryId, ids));
+    }
+    if (cursor) conditions.push(or(lt(businesses.createdAt, new Date(cursor.t)), and(eq(businesses.createdAt, new Date(cursor.t)), lt(businesses.id, cursor.id)))!);
+
+    const rows = await this.read.select().from(businesses).where(conditions.length ? and(...conditions) : undefined)
+      .orderBy(desc(businesses.createdAt), desc(businesses.id)).limit(limit + 1);
+    const page = rows.slice(0, limit);
+    const covers = await Promise.all(page.map((r) => this.coverFor(r.coverMediaId)));
+    const items = page.map((r, i) => ({ id: r.id, name: r.name, industryId: r.industryId, industryLabel: recommendationsFor(r.industryId).industry.label, cover: covers[i] }));
+    const last = rows[limit - 1];
+    return { items, nextCursor: rows.length > limit && last ? encodeCursor(last.createdAt, last.id) : null };
   }
 
   /**

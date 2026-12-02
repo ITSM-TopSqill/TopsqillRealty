@@ -11,6 +11,12 @@ import { CurrentUser, AuthUser, Public } from "../auth/public.decorator";
 const INDUSTRY_IDS = INDUSTRIES.map((i) => i.id);
 const SECTORS = [...new Set(INDUSTRIES.map((i) => i.sector))];
 
+class PublicBusinessesQueryDto {
+  @IsOptional() @IsIn(SECTORS) sector?: Sector;
+  @IsOptional() @IsString() cursor?: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(50) limit?: number;
+}
+
 class PublicListingsQueryDto {
   @IsOptional() @IsIn(SECTORS) sector?: Sector;
   @IsOptional() @IsString() businessId?: string;
@@ -88,6 +94,9 @@ export class BusinessController {
 
   @Public() @Get("public-listings") @ApiOperation({ summary: "Every active listing, from every business, across every account - filterable by sector, like real estate search" })
   publicListings(@Query() dto: PublicListingsQueryDto) { return this.listings.publicList(dto); }
+
+  @Public() @Get("public") @ApiOperation({ summary: "Browse by business rather than by listing: every business in a sector, newest first" })
+  publicBusinesses(@Query() dto: PublicBusinessesQueryDto) { return this.svc.publicBySector(dto); }
 
   @Public() @Get("sector-fields") @ApiOperation({ summary: "Which filter chips make sense for one sector's listings (select fields + whether there's a price to range-filter)" })
   sectorFields(@Query() dto: SectorFieldsQueryDto) { return this.listings.filtersFor(dto.sector); }
