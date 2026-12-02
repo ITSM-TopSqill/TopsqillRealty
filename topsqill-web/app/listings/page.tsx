@@ -91,6 +91,10 @@ export default async function ListingsPage({ searchParams }: { searchParams: Pro
 
   return (
     <Shell user={user} current="/listings">
+      <div className="field mobile-only card pad" style={{ marginBottom: 12 }}>
+        <label htmlFor="listings-category-m">Category</label>
+        <CategorySelect value={category} options={CATEGORY_OPTIONS} />
+      </div>
       <div className="g2">
         <aside className="left sticky card pad col">
           <div className="field" style={{ margin: 0 }}>
