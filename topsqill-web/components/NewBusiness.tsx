@@ -3,11 +3,12 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { clientApi } from "@/lib/api";
+import { MediaUploader, type UploadedItem } from "./MediaUploader";
 
 type Industry = { id: string; label: string; sector: string };
 type Draft = {
   name: string; industryId: string; businessModel?: string; description?: string; products?: string;
-  targetSegments?: string; geographicMarkets?: string; acquisitionGoals?: string;
+  targetSegments?: string; geographicMarkets?: string; acquisitionGoals?: string; coverMediaId?: string;
   industryGuess: { id: string; label: string; confidence: "low" | "medium" | "high" };
 };
 
@@ -32,6 +33,7 @@ export function NewBusiness() {
   const [error, setError] = useState("");
   const [form, setForm] = useState<Draft>({ name: "", industryId: "", industryGuess: { id: "", label: "", confidence: "low" } });
   const [reviewing, setReviewing] = useState(false);
+  const [cover, setCover] = useState<UploadedItem[]>([]);
 
   useEffect(() => {
     clientApi<{ sector: string; industries: Industry[] }[]>("/v1/business/industries").then(setGroups).catch(() => setGroups([]));
@@ -54,7 +56,8 @@ export function NewBusiness() {
     if (!form.industryId) { setError("Pick an industry."); return; }
     setSaving(true);
     try {
-      const b = await clientApi<{ id: string }>("/v1/business", { method: "POST", body: form });
+      const coverMediaId = cover.find((m) => m.status === "ready")?.mediaId;
+      const b = await clientApi<{ id: string }>("/v1/business", { method: "POST", body: { ...form, coverMediaId } });
       router.push(`/business/${b.id}`);
     } catch (e) { setError((e as Error).message || "Something went wrong."); }
     finally { setSaving(false); }
@@ -89,6 +92,10 @@ export function NewBusiness() {
       {error ? <p className="error small" style={{ marginBottom: 8 }}>{error}</p> : null}
 
       <div className="col" style={{ gap: 14 }}>
+        <div className="field">
+          <label>Cover photo</label>
+          <MediaUploader items={cover} onChange={setCover} max={1} accept="image/*" title="Add a cover photo" hint="Shown at the top of your business's public page." />
+        </div>
         <div className="field">
           <label htmlFor="biz-name">Business name</label>
           <input id="biz-name" value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} maxLength={160} />
