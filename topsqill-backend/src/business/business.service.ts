@@ -1,8 +1,9 @@
 import { Injectable, Inject, NotFoundException, BadRequestException } from "@nestjs/common";
-import { and, desc, eq } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import { DB, DB_READ, type Database } from "../db/db.module";
-import { businesses } from "../db/schema";
+import { businesses, media } from "../db/schema";
 import { ClaudeService } from "../ai/claude.service";
+import { MediaService } from "../media/media.service";
 import { newId } from "../common/ids";
 import { industryById, industriesBySector, recommendationsFor, INDUSTRIES } from "./industries";
 
@@ -10,6 +11,7 @@ type ProfileInput = {
   name: string; industryId: string; businessModel?: string; description?: string; products?: string;
   targetSegments?: string; geographicMarkets?: string; pricingNotes?: string; revenueModel?: string;
   acquisitionGoals?: string; salesCycle?: string; marketingBudgetInr?: number; existingChannels?: string[];
+  coverMediaId?: string;
 };
 
 type DraftProfile = ProfileInput & { industryGuess: { id: string; label: string; confidence: "low" | "medium" | "high" } };
@@ -27,9 +29,23 @@ export class BusinessService {
     @Inject(DB) private readonly db: Database,
     @Inject(DB_READ) private readonly read: Database,
     private readonly claude: ClaudeService,
+    private readonly mediaSvc: MediaService,
   ) {}
 
   industries() { return industriesBySector(); }
+
+  /** Only a photo this user actually owns, and never a private file - same rule every listing uses. */
+  private async ownCoverMedia(userId: string, requested?: string) {
+    if (!requested) return null;
+    const [m] = await this.read.select({ id: media.id, ownerId: media.ownerId, groupName: media.groupName }).from(media).where(eq(media.id, requested)).limit(1);
+    return m && m.ownerId === userId && m.groupName !== "private" ? m.id : null;
+  }
+
+  private async coverFor(coverMediaId: string | null) {
+    if (!coverMediaId) return null;
+    const [m] = await this.read.select().from(media).where(eq(media.id, coverMediaId)).limit(1);
+    return m ? this.mediaSvc.publicView(m) : null;
+  }
 
   /** Turns a free-text business description into a reviewable draft profile. Never saved on its own. */
   async draftFromDescription(userId: string, description: string): Promise<DraftProfile> {
@@ -63,9 +79,10 @@ export class BusinessService {
   async create(userId: string, input: ProfileInput) {
     if (!input.name?.trim()) throw new BadRequestException("A business name is needed.");
     if (!industryById(input.industryId)) throw new BadRequestException("Pick an industry from the list.");
+    const coverMediaId = await this.ownCoverMedia(userId, input.coverMediaId);
     const [row] = await this.db.insert(businesses).values({
       id: newId(), ownerId: userId, name: input.name.trim().slice(0, 160), industryId: input.industryId,
-      businessModel: input.businessModel?.slice(0, 120) || null, description: input.description?.slice(0, 2000) || null,
+      businessModel: input.businessModel?.slice(0, 120) || null, coverMediaId, description: input.description?.slice(0, 2000) || null,
       products: input.products?.slice(0, 2000) || null, targetSegments: input.targetSegments?.slice(0, 1000) || null,
       geographicMarkets: input.geographicMarkets?.slice(0, 500) || null, pricingNotes: input.pricingNotes?.slice(0, 1000) || null,
       revenueModel: input.revenueModel?.slice(0, 120) || null, acquisitionGoals: input.acquisitionGoals?.slice(0, 1000) || null,
@@ -73,17 +90,24 @@ export class BusinessService {
       marketingBudgetInr: input.marketingBudgetInr && input.marketingBudgetInr > 0 ? Math.round(input.marketingBudgetInr) : null,
       existingChannels: (input.existingChannels ?? []).slice(0, 10),
     }).returning();
-    return { ...row, recommendations: recommendationsFor(row.industryId) };
+    return { ...row, cover: await this.coverFor(row.coverMediaId), recommendations: recommendationsFor(row.industryId) };
   }
 
   async list(userId: string) {
     const rows = await this.read.select().from(businesses).where(eq(businesses.ownerId, userId)).orderBy(desc(businesses.createdAt));
-    return { items: rows.map((r) => ({ ...r, recommendations: recommendationsFor(r.industryId) })) };
+    const covers = await Promise.all(rows.map((r) => this.coverFor(r.coverMediaId)));
+    return { items: rows.map((r, i) => ({ ...r, cover: covers[i], recommendations: recommendationsFor(r.industryId) })) };
   }
 
-  async get(userId: string, id: string) {
-    const [row] = await this.read.select().from(businesses).where(and(eq(businesses.id, id), eq(businesses.ownerId, userId))).limit(1);
+  /**
+   * Public, like a real-estate listing page: anyone can view a business's own
+   * page (name, cover photo, description, products, markets) - `userId` is
+   * only used to decide `isOwner`, which the frontend uses to show the
+   * owner-only management tools (listings, marketing plans) or not.
+   */
+  async get(id: string, userId?: string) {
+    const [row] = await this.read.select().from(businesses).where(eq(businesses.id, id)).limit(1);
     if (!row) throw new NotFoundException("That business profile could not be found.");
-    return { ...row, recommendations: recommendationsFor(row.industryId) };
+    return { ...row, cover: await this.coverFor(row.coverMediaId), isOwner: !!userId && row.ownerId === userId, recommendations: recommendationsFor(row.industryId) };
   }
 }

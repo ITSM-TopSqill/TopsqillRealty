@@ -10,7 +10,7 @@ import { MediaService } from "../media/media.service";
 
 type CreateInput = { businessId: string; name: string; description?: string; fields: Record<string, unknown>; mediaIds?: string[] };
 type UpdateInput = { name?: string; description?: string; fields?: Record<string, unknown>; status?: "active" | "paused" | "draft"; mediaIds?: string[] };
-type PublicListInput = { sector?: Sector; q?: string; cursor?: string; limit?: number; field?: string; value?: string; minPrice?: number; maxPrice?: number };
+type PublicListInput = { sector?: Sector; businessId?: string; q?: string; cursor?: string; limit?: number; field?: string; value?: string; minPrice?: number; maxPrice?: number };
 
 /**
  * A structured listing for a non-real-estate business - the generic-
@@ -115,6 +115,7 @@ export class BusinessListingsService {
     const limit = Math.min(Math.max(input.limit ?? 24, 1), 50);
     const cursor = decodeCursor(input.cursor);
     const conditions = [eq(businessListings.status, "active")];
+    if (input.businessId) conditions.push(eq(businessListings.businessId, input.businessId));
     if (input.sector) {
       const ids = INDUSTRIES.filter((i) => i.sector === input.sector).map((i) => i.id);
       conditions.push(inArray(businesses.industryId, ids));

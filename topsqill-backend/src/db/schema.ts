@@ -848,6 +848,8 @@ export const businesses = pgTable("businesses", {
   name: varchar("name", { length: 160 }).notNull(),
   industryId: varchar("industry_id", { length: 60 }).notNull(),
   businessModel: varchar("business_model", { length: 120 }),
+  // Shown on this business's own public page - a logo/cover photo, same media pipeline every listing uses.
+  coverMediaId: varchar("cover_media_id", { length: 36 }),
   description: text("description"),
   products: text("products"),
   targetSegments: text("target_segments"),

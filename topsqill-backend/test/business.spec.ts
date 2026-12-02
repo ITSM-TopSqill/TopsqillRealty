@@ -52,12 +52,29 @@ describe("universal industry taxonomy", () => {
   });
 });
 
-function makeBusinessService(claudeAvailable: boolean) {
-  const db = { insert: vi.fn() };
-  const read = { select: vi.fn() };
+function makeBusinessService(claudeAvailable: boolean, opts: { business?: Record<string, unknown> | null; media?: Record<string, unknown>[] } = {}) {
+  const calls: unknown[] = [];
+  const inserted: Record<string, unknown>[] = [];
+  const read = {
+    select: () => ({
+      from: () => ({
+        where: () => ({
+          limit: () => {
+            calls.push(1);
+            if (calls.length === 1 && opts.business !== undefined) return Promise.resolve(opts.business ? [opts.business] : []);
+            return Promise.resolve(opts.media ?? []);
+          },
+        }),
+      }),
+    }),
+  };
+  const db = {
+    insert: () => ({ values: (v: Record<string, unknown>) => { inserted.push(v); return { returning: () => Promise.resolve([{ id: "biz1", ...v }]) }; } }),
+  };
   const claude = { available: claudeAvailable, enabledFor: vi.fn().mockResolvedValue(claudeAvailable), json: vi.fn() };
+  const mediaSvc = { publicView: (m: { id: string }) => ({ id: m.id, urls: { card_jpeg: `https://cdn/${m.id}.jpg` } }) };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return { svc: new BusinessService(db as any, read as any, claude as any), claude };
+  return { svc: new BusinessService(db as any, read as any, claude as any, mediaSvc as any), claude, inserted };
 }
 
 describe("BusinessService.draftFromDescription", () => {
@@ -72,6 +89,45 @@ describe("BusinessService.draftFromDescription", () => {
   it("rejects an empty description instead of guessing", async () => {
     const { svc } = makeBusinessService(false);
     await expect(svc.draftFromDescription("u1", "   ")).rejects.toThrow();
+  });
+});
+
+describe("BusinessService.create - cover photo", () => {
+  it("only keeps a cover photo this owner actually has, never someone else's or a private file", async () => {
+    const { svc, inserted } = makeBusinessService(false, { media: [{ id: "m1", ownerId: "u1", groupName: "logo" }] });
+    const row = await svc.create("u1", { name: "StrideWell", industryId: "ecommerce_general", coverMediaId: "m1" });
+    expect(inserted[0].coverMediaId).toBe("m1");
+    expect(row.cover).toEqual({ id: "m1", urls: { card_jpeg: "https://cdn/m1.jpg" } });
+  });
+
+  it("drops a cover photo that belongs to someone else", async () => {
+    const { svc, inserted } = makeBusinessService(false, { media: [{ id: "m1", ownerId: "someone-else", groupName: "logo" }] });
+    await svc.create("u1", { name: "StrideWell", industryId: "ecommerce_general", coverMediaId: "m1" });
+    expect(inserted[0].coverMediaId).toBeNull();
+  });
+});
+
+describe("BusinessService.get - public page", () => {
+  const biz = { id: "b1", ownerId: "u1", industryId: "ecommerce_general", coverMediaId: null };
+
+  it("reports isOwner: true for the owner", async () => {
+    const { svc } = makeBusinessService(false, { business: biz });
+    expect((await svc.get("b1", "u1")).isOwner).toBe(true);
+  });
+
+  it("is readable by a different signed-in user, with isOwner: false", async () => {
+    const { svc } = makeBusinessService(false, { business: biz });
+    expect((await svc.get("b1", "someone-else")).isOwner).toBe(false);
+  });
+
+  it("is readable with no signed-in user at all (public, anonymous), with isOwner: false", async () => {
+    const { svc } = makeBusinessService(false, { business: biz });
+    expect((await svc.get("b1", undefined)).isOwner).toBe(false);
+  });
+
+  it("rejects an id that doesn't exist", async () => {
+    const { svc } = makeBusinessService(false, { business: null });
+    await expect(svc.get("nope", "u1")).rejects.toThrow();
   });
 });
 

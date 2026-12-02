@@ -13,6 +13,7 @@ const SECTORS = [...new Set(INDUSTRIES.map((i) => i.sector))];
 
 class PublicListingsQueryDto {
   @IsOptional() @IsIn(SECTORS) sector?: Sector;
+  @IsOptional() @IsString() businessId?: string;
   @IsOptional() @IsString() @MaxLength(100) q?: string;
   @IsOptional() @IsString() cursor?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(50) limit?: number;
@@ -42,6 +43,7 @@ class CreateBusinessDto {
   @IsOptional() @IsString() @MaxLength(60) salesCycle?: string;
   @IsOptional() @IsInt() @Min(1) marketingBudgetInr?: number;
   @IsOptional() @IsArray() @ArrayMaxSize(10) @IsString({ each: true }) existingChannels?: string[];
+  @IsOptional() @IsString() coverMediaId?: string;
 }
 
 class CreateGenericCampaignDto {
@@ -99,8 +101,8 @@ export class BusinessController {
   @Get()
   list(@CurrentUser() user: AuthUser) { return this.svc.list(user.id); }
 
-  @Get(":id")
-  get(@CurrentUser() user: AuthUser, @Param("id") id: string) { return this.svc.get(user.id, id); }
+  @Public() @Get(":id") @ApiOperation({ summary: "A business's own public page - name, cover photo, description, products, markets. isOwner tells the frontend whether to show management tools." })
+  get(@CurrentUser() user: AuthUser | undefined, @Param("id") id: string) { return this.svc.get(id, user?.id); }
 
   @Get(":id/campaigns") @ApiOperation({ summary: "This business's draft marketing plans" })
   campaignsForBusiness(@CurrentUser() user: AuthUser, @Param("id") id: string) { return this.campaigns.list(user.id, id); }
