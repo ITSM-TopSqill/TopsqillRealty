@@ -26,7 +26,7 @@ export const revalidate = 60;
 /** Listing pages are public and indexed, so each one carries its own metadata. */
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const { id } = await params;
-  const listing = await api<Listing>(`/v1/listings/${id}`, { revalidate: 60 }).catch(() => null);
+  const listing = await api<Listing>(`/v1/listings/${id}`).catch(() => null);
   if (!listing) {
     // Not live yet: its owner and admins still get a proper title, and search engines are kept out.
     const token = await getToken();
@@ -78,7 +78,7 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
   const { id } = await params;
   // eslint-disable-next-line prefer-const
   let [listing, user, token] = await Promise.all([
-    api<Listing>(`/v1/listings/${id}`, { revalidate: 60 }).catch(() => null),
+    api<Listing>(`/v1/listings/${id}`).catch(() => null),
     getUser(),
     getToken(),
   ]);

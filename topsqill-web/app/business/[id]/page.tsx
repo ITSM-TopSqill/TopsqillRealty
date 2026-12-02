@@ -21,7 +21,7 @@ type GenericCampaign = { id: string; name: string; objective: string; conversion
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const business = await api<Business>(`/v1/business/${id}`, { revalidate: 60 }).catch(() => null);
+  const business = await api<Business>(`/v1/business/${id}`).catch(() => null);
   if (!business) return { title: "Business" };
   const title = `${business.name} - ${business.recommendations.industry.label}`;
   const description = business.description?.slice(0, 160) || `${business.name} on Topsqill.`;
@@ -36,7 +36,7 @@ export default async function BusinessDetailPage({ params }: { params: Promise<{
   const { id } = await params;
   const [user, token] = await Promise.all([getUser(), getToken()]);
 
-  let business = await api<Business>(`/v1/business/${id}`, { revalidate: 60 }).catch(() => null);
+  let business = await api<Business>(`/v1/business/${id}`).catch(() => null);
   if (!business && token) business = await api<Business>(`/v1/business/${id}`, { token }).catch(() => null);
   if (!business) notFound();
 
