@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { isSeller } from "@/lib/roles";
 import { api } from "@/lib/api";
 import { getUser } from "@/lib/session";
 import { Shell } from "@/components/Shell";
@@ -33,7 +34,7 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
           <h1 style={{ fontSize: 26 }}>Real estate jobs</h1>
           <p className="muted small">Openings from builders and agencies. Apply with your Topsqill.ai profile.</p>
         </div>
-        {user ? <Link href="/jobs/new" className="btn btn-ai">+ Post a job</Link> : null}
+        {isSeller(user) ? <Link href="/jobs/new" className="btn btn-ai">+ Post a job</Link> : null}
       </div>
 
       <div className="row" style={{ flexWrap: "wrap", gap: 6, marginBottom: 14 }}>

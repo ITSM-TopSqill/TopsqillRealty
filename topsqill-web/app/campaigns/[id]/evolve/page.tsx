@@ -16,7 +16,7 @@ export default async function CampaignEvolvePage({ params }: { params: Promise<{
   if (!c) notFound();
 
   return (
-    <Shell user={user} current="/leads">
+    <Shell user={user} current="/my-business">
       <Link href={`/campaigns/${id}`} className="small muted">← {c.name}</Link>
       <h1 style={{ fontSize: 26, margin: "6px 0" }}>AI Campaign Evolution</h1>
       <p className="muted small" style={{ marginBottom: 16, maxWidth: "70ch" }}>

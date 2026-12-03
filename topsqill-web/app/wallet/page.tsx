@@ -28,7 +28,7 @@ export default async function WalletPage({ searchParams }: { searchParams: Promi
   const w = await api<Wallet>("/v1/wallet", { token }).catch(() => null);
   const back = sp.back?.startsWith("/campaigns/") ? sp.back : null;
   return (
-    <Shell user={user} current="/leads">
+    <Shell user={user} current="/my-business">
       <h1 style={{ fontSize: 26, marginBottom: 4 }}>Ad wallet</h1>
       <p className="muted small" style={{ marginBottom: 16 }}>Add money once, then run ads on Facebook, Instagram and Google from any campaign. You pay only for what the ads spend; anything unspent stays here.</p>
       {!w ? <p className="error">Couldn't load your wallet. Please try again.</p> : (

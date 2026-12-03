@@ -2,10 +2,9 @@
 
 import { useEffect, useState } from "react";
 import { clientApi } from "@/lib/api";
-import { inr, timeAgo, STAGE_LABEL } from "@/lib/format";
+import { inr, timeAgo, stageLabel, LEAD_STAGES, type LeadKind } from "@/lib/format";
 import type { Lead } from "@/lib/types";
 
-const STAGES = ["new", "contacted", "site_visit", "negotiation", "booked", "lost"] as const;
 const STAGE_COLOR: Record<string, string> = {
   new: "#4A86D4", contacted: "#8B4FEA", site_visit: "#E08A00",
   negotiation: "#DE8461", booked: "#12B76A", lost: "#8D8AA3",
@@ -17,8 +16,12 @@ function isStale(lead: Lead) {
     && (!lead.lastActivityAt || new Date(lead.followupRemindedAt) >= new Date(lead.lastActivityAt));
 }
 
-/** The CRM board. Moving a lead updates the API and the screen together. */
-export function LeadBoard({ columns, openLeadId }: { columns: Record<string, Lead[]>; openLeadId?: string }) {
+/**
+ * The CRM board. Moving a lead updates the API and the screen together. `kind` picks the stage set:
+ * real estate keeps its six stages, a business's board shows five (New, Contacted, In progress, Converted, Lost).
+ */
+export function LeadBoard({ columns, openLeadId, kind = "realestate" }: { columns: Record<string, Lead[]>; openLeadId?: string; kind?: LeadKind }) {
+  const STAGES = LEAD_STAGES[kind];
   const [board, setBoard] = useState(columns);
   const [open, setOpen] = useState<Lead | null>(() =>
     (openLeadId && Object.values(columns).flat().find((l) => l.id === openLeadId)) || null);
@@ -48,7 +51,7 @@ export function LeadBoard({ columns, openLeadId }: { columns: Record<string, Lea
             <div key={stage} className="kcol">
               <h4 className="row small" style={{ margin: "4px 6px 10px", fontWeight: 800 }}>
                 <i style={{ width: 10, height: 10, borderRadius: "50%", background: STAGE_COLOR[stage] }} />
-                {STAGE_LABEL[stage]}
+                {stageLabel(stage, kind)}
                 <span className="muted" style={{ marginLeft: "auto" }}>{items.length}</span>
               </h4>
               {items.map((lead) => (
@@ -73,12 +76,13 @@ export function LeadBoard({ columns, openLeadId }: { columns: Record<string, Lea
         })}
       </div>
 
-      {open ? <LeadDrawer lead={open} onClose={() => setOpen(null)} onMove={move} /> : null}
+      {open ? <LeadDrawer lead={open} kind={kind} onClose={() => setOpen(null)} onMove={move} /> : null}
     </>
   );
 }
 
-function LeadDrawer({ lead: initialLead, onClose, onMove }: { lead: Lead; onClose: () => void; onMove: (l: Lead, s: string) => void }) {
+function LeadDrawer({ lead: initialLead, kind, onClose, onMove }: { lead: Lead; kind: LeadKind; onClose: () => void; onMove: (l: Lead, s: string) => void }) {
+  const STAGES = LEAD_STAGES[kind];
   const [lead, setLead] = useState(initialLead);
   const stale = isStale(lead);
   const [draft, setDraft] = useState(() => (stale ? lead.followupDraft ?? "" : ""));
@@ -208,7 +212,7 @@ function LeadDrawer({ lead: initialLead, onClose, onMove }: { lead: Lead; onClos
             <div className="row" style={{ flexWrap: "wrap", gap: 6 }}>
               {STAGES.map((s) => (
                 <button key={s} className={`chip ${lead.stage === s ? "on" : ""}`} onClick={() => onMove(lead, s)}>
-                  {STAGE_LABEL[s]}
+                  {stageLabel(s, kind)}
                 </button>
               ))}
             </div>

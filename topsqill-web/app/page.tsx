@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { isSeller } from "@/lib/roles";
 import { DemoButton } from "@/components/DemoButton";
 import { api } from "@/lib/api";
 import { getUser, getToken } from "@/lib/session";
@@ -99,9 +100,9 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
             ) : null}
           </div>
           <div className="card pad col" style={{ gap: 8 }}>
-            <Link href="/listings/new" className="btn btn-ai sm">+ Add listing</Link>
+            {isSeller(user) ? <Link href="/my-business" className="btn btn-ai sm">🏪 My Business</Link> : <Link href="/listings" className="btn btn-ai sm">Browse businesses</Link>}
             <Link href="/requirements/new" className="btn btn-o sm">Post a requirement</Link>
-            <Link href="/leads" className="btn btn-g sm">My leads</Link>
+            {isSeller(user) ? <Link href="/listings/new" className="btn btn-g sm">+ Add property listing</Link> : null}
           </div>
         </aside>
 

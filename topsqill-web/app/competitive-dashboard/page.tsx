@@ -11,7 +11,7 @@ export default async function CompetitiveDashboardPage() {
   if (!user) redirect("/signin?next=/competitive-dashboard");
 
   return (
-    <Shell user={user} current="/leads">
+    <Shell user={user} current="/my-business">
       <h1 style={{ fontSize: 26, margin: "6px 0" }}>Competitive Growth Intelligence</h1>
       <p className="muted small" style={{ marginBottom: 16, maxWidth: "70ch" }}>
         One screen across everything built here - competitors, ad &amp; creative research, landing-page intelligence, market-gap

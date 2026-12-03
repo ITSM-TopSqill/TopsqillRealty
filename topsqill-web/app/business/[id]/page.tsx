@@ -9,6 +9,7 @@ import { BusinessListingsPanel } from "@/components/BusinessListingsPanel";
 import { BusinessListingCard } from "@/components/BusinessListingCard";
 import { Gallery } from "@/components/Gallery";
 import { PlansAndDocs } from "@/components/PlansAndDocs";
+import { SendEnquiry } from "@/components/SendEnquiry";
 import type { Media, PublicBusinessListing } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -18,7 +19,7 @@ type Business = {
   targetSegments: string | null; geographicMarkets: string | null; acquisitionGoals: string | null;
   city: string | null; address: string | null;
   website: string | null; registrationNo: string | null; foundedYear: number | null; socialLinks: string[];
-  media: Media[]; cover: Media | null; isOwner: boolean;
+  media: Media[]; cover: Media | null; isOwner: boolean; status: string;
   recommendations: { industry: { label: string }; objectives: string[]; conversionEvents: string[]; dashboardKpis: string[]; sensitive: boolean; complianceNote: string | null };
 };
 type GenericCampaign = { id: string; name: string; objective: string; conversionEvent: string; budgetInr: number; days: number; status: string };
@@ -95,6 +96,18 @@ export default async function BusinessDetailPage({ params }: { params: Promise<{
       </div>
 
       <PlansAndDocs media={business.media} title={business.name} />
+
+      {mine ? (
+        <div className="card pad spread" style={{ marginBottom: 16, gap: 10, flexWrap: "wrap", borderLeft: "4px solid var(--vio)" }}>
+          <span className="small">This is how buyers see your business{business.status === "paused" ? " - it's paused, so they can't right now" : ""}.</span>
+          <Link href={`/my-business/${business.id}`} className="btn btn-ai sm">Manage in My Business →</Link>
+        </div>
+      ) : (
+        <div style={{ marginBottom: 20 }}>
+          <SendEnquiry businessId={business.id} businessName={business.name} signedIn={!!user}
+            listings={listings.items.map((l) => ({ id: l.id, name: l.name }))} />
+        </div>
+      )}
 
       <h2 style={{ fontSize: 20, marginBottom: 14 }}>Listings</h2>
 

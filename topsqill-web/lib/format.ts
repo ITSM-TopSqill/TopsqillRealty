@@ -58,6 +58,17 @@ export const STAGE_LABEL: Record<string, string> = {
   new: "New", contacted: "Contacted", site_visit: "Site visit",
   negotiation: "Negotiation", booked: "Booked", lost: "Lost",
 };
+
+/** Real estate keeps its six stages; a business's leads use five, stored on the same values (no site visit). */
+export type LeadKind = "realestate" | "business";
+export const LEAD_STAGES: Record<LeadKind, readonly string[]> = {
+  realestate: ["new", "contacted", "site_visit", "negotiation", "booked", "lost"],
+  business: ["new", "contacted", "negotiation", "booked", "lost"],
+};
+const BUSINESS_STAGE_LABEL: Record<string, string> = { ...STAGE_LABEL, negotiation: "In progress", booked: "Converted" };
+export function stageLabel(stage: string, kind: LeadKind = "realestate"): string {
+  return (kind === "business" ? BUSINESS_STAGE_LABEL : STAGE_LABEL)[stage] ?? stage;
+}
 export const CAMPAIGN_COLOR: Record<string, string> = {
   draft: "#8D8AA3", scheduled: "#2F7FE6", active: "#12B76A", paused: "#E08A00", completed: "#6A3FE0", review: "#2F7FE6", rejected: "#E5484D",
 };

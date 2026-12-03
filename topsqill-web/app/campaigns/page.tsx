@@ -16,10 +16,10 @@ export default async function CampaignsPage() {
   const { items } = await api<{ items: Campaign[] }>("/v1/campaigns", { token }).catch(() => ({ items: [] as Campaign[] }));
 
   return (
-    <Shell user={user} current="/leads">
+    <Shell user={user} current="/my-business">
       <div className="spread" style={{ marginBottom: 16 }}>
         <div>
-          <Link href="/leads" className="small muted">← Leads</Link>
+          <Link href="/my-business" className="small muted">← My Business</Link>
           <h1 style={{ fontSize: 26, marginTop: 6 }}>Campaigns</h1>
           <p className="muted small">Ads for your listings, with targeting, creatives and a lead forecast built for you.</p>
         </div>
@@ -27,7 +27,7 @@ export default async function CampaignsPage() {
           <Link href="/command-centre" className="btn btn-o" title="One view across campaigns, AI activity, approvals and integrations">📊 Command Centre</Link>
           <Link href="/campaigns/insights" className="btn btn-o">✨ Insights</Link>
           <Link href="/competitive-intelligence" className="btn btn-o" title="Search Meta's public Ad Library">🔍 Competitors</Link>
-          <Link href="/business" className="btn btn-o" title="Marketing for something other than real estate">🏢 Business</Link>
+          <Link href="/my-business" className="btn btn-o" title="Marketing for something other than real estate">🏢 Business</Link>
           <Link href="/campaigns/new" className="btn btn-ai">+ New campaign</Link>
         </div>
       </div>

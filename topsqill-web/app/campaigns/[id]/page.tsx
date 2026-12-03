@@ -35,7 +35,7 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
   const p = c.plan, cr = c.creatives ?? {}, f = c.forecast;
 
   return (
-    <Shell user={user} current="/leads">
+    <Shell user={user} current="/my-business">
       <Link href="/campaigns" className="small muted">← Campaigns</Link>
       <div style={{ margin: "6px 0 16px" }}>
         <div className="spread" style={{ flexWrap: "wrap", gap: 8 }}>

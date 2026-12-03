@@ -31,13 +31,13 @@ export default async function CommandCentrePage() {
   const [user, token] = await Promise.all([getUser(), getToken()]);
   if (!user) redirect("/signin?next=/command-centre");
   const o = await api<Overview>("/v1/command-centre", { token }).catch(() => null);
-  if (!o) return <Shell user={user} current="/leads"><p className="error">Couldn&apos;t load the Command Centre right now.</p></Shell>;
+  if (!o) return <Shell user={user} current="/my-business"><p className="error">Couldn&apos;t load the Command Centre right now.</p></Shell>;
 
   const b = o.businessOverview;
   const costPerQualified = b.totalQualified ? Math.round(b.totalSpendInr / b.totalQualified) : null;
 
   return (
-    <Shell user={user} current="/leads">
+    <Shell user={user} current="/my-business">
       <Link href="/campaigns" className="small muted">← Campaigns</Link>
       <h1 style={{ fontSize: 26, margin: "6px 0" }}>AI Marketing Command Centre</h1>
       <p className="muted small" style={{ marginBottom: 16, maxWidth: "70ch" }}>
@@ -97,7 +97,7 @@ export default async function CommandCentrePage() {
         <div className="card pad">
           <div className="small muted" style={{ fontWeight: 700 }}>Non-real-estate businesses</div>
           <div className="small" style={{ marginTop: 4 }}>{o.nonRealEstateBusinesses.count}</div>
-          <Link href="/business" className="small muted" style={{ display: "block", marginTop: 2 }}>Manage →</Link>
+          <Link href="/my-business" className="small muted" style={{ display: "block", marginTop: 2 }}>Manage →</Link>
         </div>
         <div className="card pad">
           <div className="small muted" style={{ fontWeight: 700 }}>CRM segments</div>

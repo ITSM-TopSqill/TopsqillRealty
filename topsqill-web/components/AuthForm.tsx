@@ -7,11 +7,12 @@ import type { AuthMethods } from "@/lib/auth-methods";
 type Mode = "signin" | "signup";
 type Channel = "email" | "phone";
 
+/** Buyer or seller is picked once, here, and can't be changed later. Sellers then say which kind. */
 const TYPES = [
-  { value: "dealer", label: "Dealer", blurb: "I help people buy, sell and rent" },
-  { value: "builder", label: "Builder", blurb: "I develop projects" },
-  { value: "buyer", label: "Buyer", blurb: "I’m looking for a property" },
-  { value: "seller", label: "Owner", blurb: "I want to sell or rent mine out" },
+  { value: "buyer", label: "Buyer", blurb: "I’m looking for products, services, businesses or property" },
+  { value: "seller", label: "Business seller", blurb: "I run a business and sell products or services" },
+  { value: "dealer", label: "Real estate dealer", blurb: "I help people buy, sell and rent property" },
+  { value: "builder", label: "Builder", blurb: "I develop real estate projects" },
 ] as const;
 
 /** Carries what was typed across Sign in ⇄ Sign up without putting it in the URL. */
@@ -147,9 +148,13 @@ export function AuthForm({ mode, methods, next }: { mode: Mode; methods: AuthMet
               placeholder="Riya Kapoor" value={name} onChange={(e) => setName(e.target.value)} />
           </div>
           <div className="field">
-            <label id="type-label">I am a</label>
+            <label id="type-label">I want to join as</label>
+            <div role="radiogroup" aria-label="Buyer or seller" className="row" style={{ gap: 6, marginBottom: 8 }}>
+              <button type="button" role="radio" aria-checked={type === "buyer"} className={`chip ${type === "buyer" ? "on" : ""}`} onClick={() => setType("buyer")}>Buyer</button>
+              <button type="button" role="radio" aria-checked={type !== "buyer"} className={`chip ${type !== "buyer" ? "on" : ""}`} onClick={() => type === "buyer" && setType("seller")}>Seller</button>
+            </div>
             <div role="radiogroup" aria-labelledby="type-label" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-              {TYPES.map((t) => (
+              {TYPES.filter((t) => (type === "buyer" ? t.value === "buyer" : t.value !== "buyer")).map((t) => (
                 <button key={t.value} type="button" role="radio" aria-checked={type === t.value} onClick={() => setType(t.value)}
                   className="card" style={{ padding: "10px 12px", textAlign: "left", borderWidth: 2, borderColor: type === t.value ? "var(--vio)" : "var(--line)" }}>
                   <b style={{ fontSize: 14 }}>{t.label}</b>
@@ -157,6 +162,9 @@ export function AuthForm({ mode, methods, next }: { mode: Mode; methods: AuthMet
                 </button>
               ))}
             </div>
+            <p className="small muted" style={{ marginTop: 6 }}>
+              {type === "buyer" ? "Buyers post requirements and discover businesses." : "Sellers create businesses, listings and jobs, and receive enquiries."} You can’t switch later.
+            </p>
           </div>
         </>
       ) : null}

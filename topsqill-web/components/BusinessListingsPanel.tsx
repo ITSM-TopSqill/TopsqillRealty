@@ -56,6 +56,10 @@ export function BusinessListingsPanel({ businessId }: { businessId: string }) {
     finally { setBusy(false); }
   }
 
+  async function setStatus(id: string, status: "active" | "paused") {
+    try { await clientApi(`/v1/business/listings/${id}`, { method: "PATCH", body: { status } }); refresh(); } catch { /* ignore */ }
+  }
+
   async function remove(id: string) {
     try { await clientApi(`/v1/business/listings/${id}`, { method: "DELETE" }); refresh(); } catch { /* ignore */ }
   }
@@ -126,7 +130,12 @@ export function BusinessListingsPanel({ businessId }: { businessId: string }) {
                   <span className="small muted" style={{ marginLeft: 8 }}>{l.status}</span>
                 </div>
               </div>
-              <button type="button" className="btn btn-g sm" onClick={() => remove(l.id)}>Remove</button>
+              <span className="row" style={{ gap: 6 }}>
+                {l.status === "active"
+                  ? <button type="button" className="btn btn-o sm" onClick={() => setStatus(l.id, "paused")}>Unpublish</button>
+                  : <button type="button" className="btn btn-o sm" onClick={() => setStatus(l.id, "active")}>Publish</button>}
+                <button type="button" className="btn btn-g sm" onClick={() => { if (window.confirm(`Delete "${l.name}"? This can't be undone.`)) remove(l.id); }}>Delete</button>
+              </span>
             </div>
           ))}
         </div>

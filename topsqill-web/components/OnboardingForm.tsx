@@ -5,10 +5,10 @@ import { useRouter } from "next/navigation";
 import { clientApi } from "@/lib/api";
 
 const TYPES = [
-  { value: "dealer", label: "Dealer", blurb: "I help people buy, sell and rent property." },
+  { value: "buyer", label: "Buyer", blurb: "I’m looking for products, services, businesses or property." },
+  { value: "seller", label: "Business seller", blurb: "I run a business and sell products or services." },
+  { value: "dealer", label: "Real estate dealer", blurb: "I help people buy, sell and rent property." },
   { value: "builder", label: "Builder", blurb: "I develop projects and work with channel partners." },
-  { value: "buyer", label: "Buyer", blurb: "I’m looking for a home or an investment." },
-  { value: "seller", label: "Owner", blurb: "I own property I want to sell or rent out." },
 ];
 const CITIES = ["Gurgaon", "Noida", "Greater Noida", "Delhi", "Faridabad", "Mumbai", "Pune", "Bengaluru", "Hyderabad"];
 
@@ -21,7 +21,9 @@ export function OnboardingForm({ name: initialName, type: initialType }: { name:
   const router = useRouter();
   const known = initialName !== "New member" && TYPES.some((t) => t.value === initialType);
   const [step, setStep] = useState(known ? 1 : 0);
-  const [type, setType] = useState(known ? initialType! : "dealer");
+  const [type, setType] = useState(known ? initialType! : "buyer");
+  // Buyer vs seller is locked at sign-up; a signed-up seller can still say which kind of seller.
+  const choices = known ? TYPES.filter((t) => (t.value === "buyer") === (initialType === "buyer")) : TYPES;
   const [name, setName] = useState(initialName === "New member" ? "" : initialName);
   const [city, setCity] = useState("Gurgaon");
   const [localities, setLocalities] = useState("");
@@ -74,7 +76,7 @@ export function OnboardingForm({ name: initialName, type: initialType }: { name:
         <>
           <h2 style={{ fontSize: 18 }}>Who are you here as?</h2>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-            {TYPES.map((t) => (
+            {choices.map((t) => (
               <button key={t.value} onClick={() => setType(t.value)}
                 className="card pad" style={{ textAlign: "left", borderColor: type === t.value ? "var(--vio)" : "var(--line)", borderWidth: 2 }}>
                 <b style={{ fontSize: 17 }}>{t.label}</b>

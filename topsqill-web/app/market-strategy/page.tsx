@@ -12,7 +12,7 @@ export default async function MarketStrategyPage() {
   if (!user) redirect("/signin?next=/market-strategy");
 
   return (
-    <Shell user={user} current="/leads">
+    <Shell user={user} current="/my-business">
       <Link href="/competitive-intelligence" className="small muted">← Competitive Intelligence</Link>
       <h1 style={{ fontSize: 26, margin: "6px 0" }}>Market Gap &amp; Strategy</h1>
       <p className="muted small" style={{ marginBottom: 16, maxWidth: "70ch" }}>

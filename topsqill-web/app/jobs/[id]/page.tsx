@@ -50,7 +50,7 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
       <div className="card pad" style={{ marginBottom: 16 }}>
         {!open ? <span className="tag" style={{ marginBottom: 8, display: "inline-block" }}>Closed</span> : null}
         <h1 style={{ fontSize: 26 }}>{job.title}</h1>
-        <p style={{ margin: "6px 0" }}><b>{job.company}</b> · {job.locality ? `${job.locality}, ` : ""}{job.city}</p>
+        <p style={{ margin: "6px 0" }}>{job.business ? <Link href={`/business/${job.business.id}`} style={{ fontWeight: 800 }}>🏢 {job.business.name}</Link> : <b>{job.company}</b>} · {job.locality ? `${job.locality}, ` : ""}{job.city}</p>
         <p className="small muted">Posted {timeAgo(job.createdAt)} · {job.applicantCount} applicants</p>
         <div className="row" style={{ gap: 8, flexWrap: "wrap", margin: "12px 0" }}>
           <span className="tag">{job.employment}</span>

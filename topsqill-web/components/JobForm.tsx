@@ -16,13 +16,20 @@ type Draft = {
 const lines = (s: string) => s.split("\n").map((x) => x.trim()).filter(Boolean);
 
 /** One line in, a complete job post out, editable before it goes live. */
-export function JobForm({ defaultCity, defaultCompany, job }: {
+export function JobForm({ defaultCity, defaultCompany, job, businesses = [], defaultBusinessId, businessRequired = false }: {
   defaultCity: string; defaultCompany: string;
   /** Given, the form edits this job post instead of writing a new one. */
   job?: Job;
+  /** The seller's own businesses; the job is posted under one of them. */
+  businesses?: { id: string; name: string }[];
+  defaultBusinessId?: string;
+  /** Business sellers must pick a business; real estate dealers/builders may post under their own name. */
+  businessRequired?: boolean;
 }) {
   const router = useRouter();
   const [request, setRequest] = useState("");
+  const [businessId, setBusinessId] = useState(job?.businessId ?? (businesses.some((b) => b.id === defaultBusinessId) ? defaultBusinessId! : businessRequired ? businesses[0]?.id ?? "" : ""));
+  const business = businesses.find((b) => b.id === businessId);
   const [company, setCompany] = useState(job?.company ?? defaultCompany);
   const [city, setCity] = useState(job?.city ?? defaultCity);
   const [locality, setLocality] = useState(job?.locality ?? "");
@@ -43,7 +50,7 @@ export function JobForm({ defaultCity, defaultCompany, job }: {
     setBusy("ai"); setError("");
     try {
       // "source" says whether AI or the built-in rules wrote it; it is not part of the job.
-      const { source: _source, ...res } = await clientApi<Draft & { source?: string }>("/v1/jobs/draft", { method: "POST", body: { request, company, city } });
+      const { source: _source, ...res } = await clientApi<Draft & { source?: string }>("/v1/jobs/draft", { method: "POST", body: { request, company: business?.name ?? company, city } });
       setD(res);
       setText({ skills: res.skills.join(", "), responsibilities: res.responsibilities.join("\n"), requirements: res.requirements.join("\n") });
     } catch (e) { setError((e as Error).message); }
@@ -55,11 +62,13 @@ export function JobForm({ defaultCity, defaultCompany, job }: {
   async function publish() {
     if (!d) return;
     if (!d.title.trim()) { setError("Add a job title."); return; }
+    if (businessRequired && !businessId) { setError("Pick which of your businesses is hiring."); return; }
     setBusy("save"); setError("");
     try {
       const none = job ? null : undefined;
       const body = {
-        ...d, company, city, locality: locality || none,
+        ...d, company: business?.name ?? company, city, locality: locality || none,
+        businessId: businessId || (job ? null : undefined),
         openings: Number(d.openings) || 1, expMin: Number(d.expMin) || 0, expMax: Number(d.expMax) || 0,
         salaryMin: Number(d.salaryMin) || none, salaryMax: Number(d.salaryMax) || none,
         skills: text.skills.split(",").map((s) => s.trim()).filter(Boolean),
@@ -91,9 +100,19 @@ export function JobForm({ defaultCity, defaultCompany, job }: {
           </>
         )}
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(170px,1fr))", gap: 12, marginTop: 10 }}>
-          <div className="field"><label htmlFor="company">Company</label>
-            <input id="company" value={company} onChange={(e) => setCompany(e.target.value)} />
-          </div>
+          {businesses.length ? (
+            <div className="field"><label htmlFor="business">Hiring business</label>
+              <select id="business" value={businessId} onChange={(e) => setBusinessId(e.target.value)}>
+                {businessRequired ? null : <option value="">My own name / agency</option>}
+                {businesses.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+              </select>
+            </div>
+          ) : null}
+          {business ? null : (
+            <div className="field"><label htmlFor="company">Company</label>
+              <input id="company" value={company} onChange={(e) => setCompany(e.target.value)} />
+            </div>
+          )}
           <div className="field"><label htmlFor="city">City</label>
             <select id="city" value={city} onChange={(e) => setCity(e.target.value)}>{cities.map((c) => <option key={c}>{c}</option>)}</select>
           </div>

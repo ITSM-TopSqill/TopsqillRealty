@@ -4,6 +4,15 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { clientApi } from "@/lib/api";
 import { MediaUploader, type UploadedItem } from "./MediaUploader";
+import type { Media } from "@/lib/types";
+
+/** A saved business, to edit instead of creating a new one. */
+export type ExistingBusiness = {
+  id: string; name: string; industryId: string; description: string | null; products: string | null; targetSegments: string | null;
+  geographicMarkets: string | null; acquisitionGoals: string | null; city: string | null; address: string | null; website: string | null;
+  registrationNo: string | null; foundedYear: number | null; socialLinks: string[]; media: Media[];
+};
+const asItem = (m: Media): UploadedItem => ({ mediaId: m.id, name: m.label ?? "file", progress: 100, status: "ready", media: m, category: m.kind === "document" ? "brochure" : undefined });
 
 type Industry = { id: string; label: string; sector: string };
 type Draft = {
@@ -25,18 +34,24 @@ const SECTOR_LABEL: Record<string, string> = {
  * words, review the AI's industry guess and extracted fields, edit anything,
  * then save. Nothing is written until the member submits the reviewed form.
  */
-export function NewBusiness() {
+export function NewBusiness({ business }: { business?: ExistingBusiness } = {}) {
   const router = useRouter();
+  const b = business;
   const [groups, setGroups] = useState<{ sector: string; industries: Industry[] }[]>([]);
   const [description, setDescription] = useState("");
   const [drafting, setDrafting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const [form, setForm] = useState<Draft>({ name: "", industryId: "", industryGuess: { id: "", label: "", confidence: "low" } });
-  const [reviewing, setReviewing] = useState(false);
-  const [gallery, setGallery] = useState<UploadedItem[]>([]);
-  const [brochure, setBrochure] = useState<UploadedItem[]>([]);
-  const [socialLinksText, setSocialLinksText] = useState("");
+  const [form, setForm] = useState<Draft>(b ? {
+    name: b.name, industryId: b.industryId, description: b.description ?? undefined, products: b.products ?? undefined,
+    targetSegments: b.targetSegments ?? undefined, geographicMarkets: b.geographicMarkets ?? undefined, acquisitionGoals: b.acquisitionGoals ?? undefined,
+    city: b.city ?? undefined, address: b.address ?? undefined, website: b.website ?? undefined, registrationNo: b.registrationNo ?? undefined,
+    foundedYear: b.foundedYear ?? undefined, industryGuess: { id: "", label: "", confidence: "low" },
+  } : { name: "", industryId: "", industryGuess: { id: "", label: "", confidence: "low" } });
+  const [reviewing, setReviewing] = useState(!!b);
+  const [gallery, setGallery] = useState<UploadedItem[]>(() => (b?.media ?? []).filter((m) => m.kind !== "document").map(asItem));
+  const [brochure, setBrochure] = useState<UploadedItem[]>(() => (b?.media ?? []).filter((m) => m.kind === "document").map(asItem));
+  const [socialLinksText, setSocialLinksText] = useState((b?.socialLinks ?? []).join("\n"));
 
   useEffect(() => {
     clientApi<{ sector: string; industries: Industry[] }[]>("/v1/business/industries").then(setGroups).catch(() => setGroups([]));
@@ -61,8 +76,15 @@ export function NewBusiness() {
     try {
       const mediaIds = [...gallery, ...brochure].filter((m) => m.status === "ready").map((m) => m.mediaId);
       const socialLinks = socialLinksText.split("\n").map((s) => s.trim()).filter(Boolean);
-      const b = await clientApi<{ id: string }>("/v1/business", { method: "POST", body: { ...form, mediaIds, socialLinks } });
-      router.push(`/business/${b.id}`);
+      const { industryGuess: _guess, ...fields } = form;
+      if (b) {
+        await clientApi(`/v1/business/${b.id}`, { method: "PATCH", body: { ...fields, mediaIds, socialLinks } });
+        router.push(`/my-business/${b.id}`);
+        router.refresh();
+        return;
+      }
+      const created = await clientApi<{ id: string }>("/v1/business", { method: "POST", body: { ...fields, mediaIds, socialLinks } });
+      router.push(`/my-business/${created.id}`);
     } catch (e) { setError((e as Error).message || "Something went wrong."); }
     finally { setSaving(false); }
   }
@@ -177,8 +199,8 @@ export function NewBusiness() {
       </div>
 
       <div className="row" style={{ gap: 8, marginTop: 14 }}>
-        <button type="button" className="btn btn-ai" disabled={saving} onClick={save}>{saving ? "Saving…" : "Save business"}</button>
-        <button type="button" className="btn btn-o" onClick={() => setReviewing(false)}>Back</button>
+        <button type="button" className="btn btn-ai" disabled={saving} onClick={save}>{saving ? "Saving…" : b ? "Save changes" : "Save business"}</button>
+        <button type="button" className="btn btn-o" onClick={() => (b ? router.push(`/my-business/${b.id}`) : setReviewing(false))}>{b ? "Cancel" : "Back"}</button>
       </div>
     </div>
   );

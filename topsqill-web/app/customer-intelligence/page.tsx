@@ -28,8 +28,8 @@ export default async function CustomerIntelligencePage() {
   );
 
   return (
-    <Shell user={user} current="/leads">
-      <Link href="/leads" className="small muted">← Leads</Link>
+    <Shell user={user} current="/my-business">
+      <Link href="/my-business" className="small muted">← My Business</Link>
       <h1 style={{ fontSize: 26, margin: "6px 0" }}>Customer Intelligence</h1>
       <p className="muted small" style={{ marginBottom: 16, maxWidth: "70ch" }}>
         Build CRM segments from your real leads - stage, score, source, locality, budget, recency. Every segment is matched live against your actual data, nothing invented.

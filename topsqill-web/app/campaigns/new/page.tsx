@@ -16,7 +16,7 @@ export default async function NewCampaignPage({ searchParams }: { searchParams: 
   const live = items.filter((l) => l.status === "active");
 
   return (
-    <Shell user={user} current="/leads">
+    <Shell user={user} current="/my-business">
       <Link href="/campaigns" className="small muted">← Campaigns</Link>
       <h1 style={{ fontSize: 26, margin: "6px 0" }}>Campaign studio</h1>
       <p className="muted small" style={{ marginBottom: 16, maxWidth: "70ch" }}>

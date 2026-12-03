@@ -6,14 +6,15 @@ import { Suspense } from "react";
 import { SearchBox } from "./SearchBox";
 import { MessageDock } from "./MessageDock";
 import { MeMenu } from "./MeMenu";
+import { isSeller } from "@/lib/roles";
 
-const TABS = [
+const TABS: { href: string; label: string; icon: string; seller?: boolean }[] = [
   { href: "/", label: "Home", icon: "🏠" },
   { href: "/network", label: "My Network", icon: "👥" },
   { href: "/listings", label: "Business", icon: "🏢" },
   { href: "/requirements", label: "Requirements", icon: "📋" },
   { href: "/jobs", label: "Jobs", icon: "💼" },
-  { href: "/leads", label: "Leads", icon: "🎯" },
+  { href: "/my-business", label: "My Business", icon: "🏪", seller: true },
   { href: "/messages", label: "Messages", icon: "💬" },
   { href: "/notifications", label: "Alerts", icon: "🔔" },
 ];
@@ -27,6 +28,11 @@ export function Shell({ user, current, unread, children }: {
   user: SessionUser | null | undefined; current: string; unread?: { messages?: number; notifications?: number };
   children: React.ReactNode;
 }) {
+  // My Business is the seller's hub; buyers never see it.
+  const tabs = TABS.filter((t) => !t.seller || isSeller(user));
+  // Phones show five, picked by href so the role filter can't shift them: sellers get My Business, buyers Requirements.
+  const phoneTabs = ["/", "/network", "/listings", isSeller(user) ? "/my-business" : "/requirements", "/messages"]
+    .map((href) => tabs.find((t) => t.href === href)).filter((t): t is (typeof TABS)[number] => !!t);
   return (
     <>
       {user?.demo ? <DemoBanner /> : null}
@@ -45,7 +51,7 @@ export function Shell({ user, current, unread, children }: {
           ) : null}
 
           <nav className="tabs">
-            {TABS.map((t) => {
+            {tabs.map((t) => {
               const kind = t.href === "/messages" ? "messages" : t.href === "/notifications" ? "notifications" : null;
               return (
                 <Link key={t.href} href={t.href} className={`tab ${current === t.href ? "on" : ""}`}>
@@ -76,7 +82,7 @@ export function Shell({ user, current, unread, children }: {
       {user ? <MessageDock me={{ id: user.id, name: user.name, type: user.type, avatar: user.avatar }} /> : null}
 
       <nav className="bbar" aria-label="Main">
-        {[TABS[0], TABS[1], TABS[2], TABS[5], TABS[6]].map((t) => (
+        {phoneTabs.map((t) => (
           <Link key={t.href} href={t.href} className={current === t.href ? "on" : ""} style={{ position: "relative" }}>
             <span aria-hidden style={{ fontSize: 20 }}>{t.icon}</span>
             <span>{t.label}</span>

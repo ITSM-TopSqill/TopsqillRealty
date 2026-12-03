@@ -36,13 +36,13 @@ export default async function CampaignInsightsPage() {
     api<Dashboard>("/v1/campaigns/dashboard", { token }).catch(() => null),
     api<ForecastAccuracy>("/v1/campaigns/forecast-accuracy", { token }).catch(() => null),
   ]);
-  if (!d) return <Shell user={user} current="/leads"><p className="error">Couldn&apos;t load your campaign insights right now.</p></Shell>;
+  if (!d) return <Shell user={user} current="/my-business"><p className="error">Couldn&apos;t load your campaign insights right now.</p></Shell>;
 
   const costPerQualified = d.totals.qualified ? Math.round(d.totals.spendInr / d.totals.qualified) : null;
   const running = d.campaigns.filter((c) => c.status === "active" || c.status === "paused").length;
 
   return (
-    <Shell user={user} current="/leads">
+    <Shell user={user} current="/my-business">
       <Link href="/campaigns" className="small muted">← Campaigns</Link>
       <h1 style={{ fontSize: 26, margin: "6px 0" }}>Campaign insights</h1>
       <p className="muted small" style={{ marginBottom: 16, maxWidth: "70ch" }}>

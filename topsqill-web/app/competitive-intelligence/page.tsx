@@ -12,7 +12,7 @@ export default async function CompetitiveIntelligencePage() {
   if (!user) redirect("/signin?next=/competitive-intelligence");
 
   return (
-    <Shell user={user} current="/leads">
+    <Shell user={user} current="/my-business">
       <Link href="/campaigns" className="small muted">← Campaigns</Link>
       <h1 style={{ fontSize: 26, margin: "6px 0" }}>Competitive Intelligence</h1>
       <p className="muted small" style={{ marginBottom: 16, maxWidth: "70ch" }}>
