@@ -93,6 +93,14 @@ export class ProfilesService {
     for (const k of ["localities", "specialties", "interests"] as const) {
       if (Array.isArray(data[k])) data[k] = [...new Set((data[k] as unknown[]).map((x) => String(x).trim().slice(0, 40)).filter(Boolean))].slice(0, 12);
     }
+    // Buyer vs seller is chosen once. A seller can still say which kind (business/dealer/builder), and an
+    // account that was never set up ("New member", created by signing in without signing up) picks freely.
+    if (data.type !== undefined) {
+      const [me] = await this.read.select({ type: users.type, name: users.name }).from(users).where(eq(users.id, userId)).limit(1);
+      if (me && me.name !== "New member" && (me.type === "buyer") !== (data.type === "buyer")) {
+        throw new BadRequestException("Buyer or seller is chosen when you sign up and can't be changed.");
+      }
+    }
     if (!Object.keys(data).length) return this.getProfile(userId, userId);
     data.updatedAt = new Date();
     if ("reraNumber" in data) data.reraVerified = false;  // re-verify after any change
