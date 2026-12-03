@@ -81,10 +81,10 @@ export default async function ListingsPage({ searchParams }: { searchParams: Pro
   if (sectorCategory && !realtySector) businessesQuery.set("sector", sectorCategory);
 
   const [realtyFeed, businessFeed, realtySectorItems, businesses] = await Promise.all([
-    wantsRealtyFeed ? api<Paged<Listing>>(`/v1/listings?${realtyFeedQuery}`, { revalidate: 30 }).catch(() => ({ items: [], nextCursor: null })) : Promise.resolve({ items: [] as Listing[], nextCursor: null }),
-    wantsBusinessFeed ? api<Paged<PublicBusinessListing>>(`/v1/business/public-listings?${businessFeedQuery}`, { revalidate: 30 }).catch(() => ({ items: [], nextCursor: null })) : Promise.resolve({ items: [] as PublicBusinessListing[], nextCursor: null }),
-    realtySector ? api<Paged<Listing>>(`/v1/listings?${realtySectorQuery}`, { revalidate: 30 }).catch(() => ({ items: [], nextCursor: null })) : Promise.resolve({ items: [] as Listing[], nextCursor: null }),
-    sectorCategory && !realtySector ? api<Paged<PublicBusiness>>(`/v1/business/public?${businessesQuery}`, { revalidate: 30 }).catch(() => ({ items: [], nextCursor: null })) : Promise.resolve({ items: [] as PublicBusiness[], nextCursor: null }),
+    wantsRealtyFeed ? api<Paged<Listing>>(`/v1/listings?${realtyFeedQuery}`).catch(() => ({ items: [], nextCursor: null })) : Promise.resolve({ items: [] as Listing[], nextCursor: null }),
+    wantsBusinessFeed ? api<Paged<PublicBusinessListing>>(`/v1/business/public-listings?${businessFeedQuery}`).catch(() => ({ items: [], nextCursor: null })) : Promise.resolve({ items: [] as PublicBusinessListing[], nextCursor: null }),
+    realtySector ? api<Paged<Listing>>(`/v1/listings?${realtySectorQuery}`).catch(() => ({ items: [], nextCursor: null })) : Promise.resolve({ items: [] as Listing[], nextCursor: null }),
+    sectorCategory && !realtySector ? api<Paged<PublicBusiness>>(`/v1/business/public?${businessesQuery}`).catch(() => ({ items: [], nextCursor: null })) : Promise.resolve({ items: [] as PublicBusiness[], nextCursor: null }),
   ]);
 
   const unified: UnifiedItem[] = [

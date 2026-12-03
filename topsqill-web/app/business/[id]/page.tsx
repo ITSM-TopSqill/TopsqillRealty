@@ -49,7 +49,7 @@ export default async function BusinessDetailPage({ params }: { params: Promise<{
 
   const mine = business.isOwner;
   const [listings, campaigns] = await Promise.all([
-    api<{ items: PublicBusinessListing[] }>(`/v1/business/public-listings?businessId=${id}&limit=24`, { revalidate: 30 }).catch(() => ({ items: [] as PublicBusinessListing[] })),
+    api<{ items: PublicBusinessListing[] }>(`/v1/business/public-listings?businessId=${id}&limit=24`).catch(() => ({ items: [] as PublicBusinessListing[] })),
     mine ? api<{ items: GenericCampaign[] }>(`/v1/business/${id}/campaigns`, { token }).catch(() => ({ items: [] as GenericCampaign[] })) : Promise.resolve({ items: [] as GenericCampaign[] }),
   ]);
 
