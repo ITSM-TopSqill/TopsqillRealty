@@ -36,8 +36,7 @@ export default async function BusinessDetailPage({ params }: { params: Promise<{
   const { id } = await params;
   const [user, token] = await Promise.all([getUser(), getToken()]);
 
-  let business = await api<Business>(`/v1/business/${id}`).catch(() => null);
-  if (!business && token) business = await api<Business>(`/v1/business/${id}`, { token }).catch(() => null);
+  const business = await api<Business>(`/v1/business/${id}`, { token }).catch(() => null);
   if (!business) notFound();
 
   const mine = business.isOwner;
