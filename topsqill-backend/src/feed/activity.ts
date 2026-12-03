@@ -3,8 +3,9 @@ import type { Database } from "../db/db.module";
 import { posts } from "../db/schema";
 import { newId } from "../common/ids";
 import { businessListingSummaryLine } from "../business/listing-fields";
+import { requirementSummaryLine } from "../business/requirement-fields";
 
-type Activity = { authorId: string; kind: "listing" | "requirement" | "job" | "business_listing"; refId: string; body: string; mediaIds?: string[] };
+type Activity = { authorId: string; kind: "listing" | "requirement" | "job" | "business_listing" | "business_requirement"; refId: string; body: string; mediaIds?: string[] };
 
 /**
  * Puts a new listing, requirement or job on the wall as a post by its owner,
@@ -39,4 +40,8 @@ export function jobActivityText(j: { title: string; company: string; city: strin
 export function businessListingActivityText(l: { name: string; fieldGroup: string; fields: Record<string, unknown> }, businessName: string) {
   const summary = businessListingSummaryLine(l);
   return `📦 New from ${businessName}: ${l.name}${summary ? `\n${summary}` : ""}`;
+}
+export function businessRequirementActivityText(r: { fieldGroup: string; fields: Record<string, unknown>; city?: string | null; note?: string | null }) {
+  const summary = requirementSummaryLine(r);
+  return `🔎 Looking for: ${summary || "a business"}${r.city ? ` in ${r.city}` : ""}${r.note ? `\n${r.note.slice(0, 280)}` : ""}\nIs this you? Reply here.`;
 }

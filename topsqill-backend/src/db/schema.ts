@@ -17,7 +17,7 @@ export const purposeEnum = pgEnum("purpose", ["sale", "rent"]);
 export const mediaKind = pgEnum("media_kind", ["image", "video", "model3d", "document"]);
 export const mediaStatus = pgEnum("media_status", ["uploading", "processing", "ready", "failed", "blocked"]);
 export const connStatus = pgEnum("connection_status", ["pending", "accepted", "ignored"]);
-export const postKind = pgEnum("post_kind", ["update", "listing", "requirement", "project", "job", "insight", "business_listing"]);
+export const postKind = pgEnum("post_kind", ["update", "listing", "requirement", "project", "job", "insight", "business_listing", "business_requirement"]);
 
 /* ------------------------------ users & profiles ------------------------------ */
 
@@ -906,6 +906,32 @@ export const businessListings = pgTable("business_listings", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => ({ businessIdx: index("business_listings_business_idx").on(t.businessId, t.createdAt.desc()) }));
+
+/**
+ * A buyer's posted need for anything other than real estate - the generic-
+ * business analogue of `requirements`. `sector` picks the same field group a
+ * business listing in that sector would use (see listing-fields.ts); unlike
+ * a business listing, `sector` is stored directly (a buyer doesn't belong to
+ * one business/industry) rather than derived from an industryId.
+ */
+export const businessRequirements = pgTable("business_requirements", {
+  id: varchar("id", { length: 36 }).primaryKey(),
+  userId: varchar("user_id", { length: 36 }).notNull(),
+  sector: varchar("sector", { length: 30 }).notNull(),
+  fieldGroup: varchar("field_group", { length: 20 }).notNull(),
+  fields: jsonb("fields").$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
+  city: varchar("city", { length: 120 }),
+  minBudgetInr: bigint("min_budget_inr", { mode: "number" }),
+  maxBudgetInr: bigint("max_budget_inr", { mode: "number" }),
+  timeline: varchar("timeline", { length: 32 }),
+  note: text("note"),
+  status: varchar("status", { length: 12 }).notNull().default("active"), // 'active' | 'closed'
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => ({
+  sectorIdx: index("business_requirements_sector_idx").on(t.sector, t.createdAt.desc()).where(sql`${t.status} = 'active'`),
+  userIdx: index("business_requirements_user_idx").on(t.userId, t.createdAt.desc()),
+}));
 
 /**
  * A draft marketing plan for a non-real-estate business (Universal Campaign

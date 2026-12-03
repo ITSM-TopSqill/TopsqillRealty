@@ -3,12 +3,13 @@ import { MediaModule } from "../media/media.module";
 import { BusinessService } from "./business.service";
 import { GenericCampaignsService } from "./generic-campaigns.service";
 import { BusinessListingsService } from "./business-listings.service";
+import { BusinessRequirementsService } from "./business-requirements.service";
 import { BusinessController } from "./business.controller";
 
 @Module({
   imports: [MediaModule],
-  providers: [BusinessService, GenericCampaignsService, BusinessListingsService],
+  providers: [BusinessService, GenericCampaignsService, BusinessListingsService, BusinessRequirementsService],
   controllers: [BusinessController],
-  exports: [BusinessService, GenericCampaignsService, BusinessListingsService],
+  exports: [BusinessService, GenericCampaignsService, BusinessListingsService, BusinessRequirementsService],
 })
 export class BusinessModule {}

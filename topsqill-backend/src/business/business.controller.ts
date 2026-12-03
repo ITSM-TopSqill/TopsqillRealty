@@ -5,6 +5,7 @@ import { Type } from "class-transformer";
 import { BusinessService } from "./business.service";
 import { GenericCampaignsService } from "./generic-campaigns.service";
 import { BusinessListingsService } from "./business-listings.service";
+import { BusinessRequirementsService } from "./business-requirements.service";
 import { INDUSTRIES, type Sector } from "./industries";
 import { CurrentUser, AuthUser, Public } from "../auth/public.decorator";
 
@@ -85,6 +86,26 @@ class UpdateBusinessListingDto {
   @IsOptional() @IsArray() @ArrayMaxSize(10) @IsString({ each: true }) mediaIds?: string[];
 }
 
+class PublicRequirementsQueryDto {
+  @IsOptional() @IsIn(SECTORS) sector?: Sector;
+  @IsOptional() @IsString() cursor?: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(50) limit?: number;
+}
+
+class RequirementSectorFieldsQueryDto {
+  @IsIn(SECTORS) sector: Sector;
+}
+
+class CreateBusinessRequirementDto {
+  @IsIn(SECTORS) sector: Sector;
+  @IsObject() fields: Record<string, unknown>;
+  @IsOptional() @IsString() @MaxLength(120) city?: string;
+  @IsOptional() @IsInt() @Min(0) minBudgetInr?: number;
+  @IsOptional() @IsInt() @Min(0) maxBudgetInr?: number;
+  @IsOptional() @IsString() @MaxLength(32) timeline?: string;
+  @IsOptional() @IsString() @MaxLength(1000) note?: string;
+}
+
 /**
  * Universal Multi-Industry Support: business profiles and draft marketing
  * plans for anything other than real estate. The dedicated /v1/campaigns
@@ -93,7 +114,10 @@ class UpdateBusinessListingDto {
 @ApiTags("business")
 @Controller("v1/business")
 export class BusinessController {
-  constructor(private readonly svc: BusinessService, private readonly campaigns: GenericCampaignsService, private readonly listings: BusinessListingsService) {}
+  constructor(
+    private readonly svc: BusinessService, private readonly campaigns: GenericCampaignsService,
+    private readonly listings: BusinessListingsService, private readonly requirements: BusinessRequirementsService,
+  ) {}
 
   @Get("industries") @ApiOperation({ summary: "The universal industry taxonomy, grouped by sector" })
   industries() { return this.svc.industries(); }
@@ -106,6 +130,23 @@ export class BusinessController {
 
   @Public() @Get("sector-fields") @ApiOperation({ summary: "Which filter chips make sense for one sector's listings (select fields + whether there's a price to range-filter)" })
   sectorFields(@Query() dto: SectorFieldsQueryDto) { return this.listings.filtersFor(dto.sector); }
+
+  /* ----------------------------- buyer requirements ----------------------------- */
+
+  @Public() @Get("requirements") @ApiOperation({ summary: "Buyer requirements for anything other than real estate, filterable by sector" })
+  publicRequirements(@Query() dto: PublicRequirementsQueryDto) { return this.requirements.publicList(dto); }
+
+  @Public() @Get("requirements/sector-fields") @ApiOperation({ summary: "Which structured fields a requirement in this sector uses" })
+  requirementSectorFields(@Query() dto: RequirementSectorFieldsQueryDto) { return this.requirements.fieldsFor(dto.sector); }
+
+  @Get("requirements/mine") @ApiOperation({ summary: "My own posted requirements" })
+  myRequirements(@CurrentUser() user: AuthUser) { return this.requirements.mine(user.id); }
+
+  @Post("requirements") @ApiOperation({ summary: "Post a buyer requirement - notifies the sector's own top businesses" })
+  createRequirement(@CurrentUser() user: AuthUser, @Body() dto: CreateBusinessRequirementDto) { return this.requirements.create(user.id, dto); }
+
+  @Delete("requirements/:id") @ApiOperation({ summary: "Close one of my own requirements" })
+  closeRequirement(@CurrentUser() user: AuthUser, @Param("id") id: string) { return this.requirements.close(user.id, id); }
 
   @Post("describe") @ApiOperation({ summary: "Turn a free-text business description into a reviewable draft profile (saves nothing)" })
   describe(@CurrentUser() user: AuthUser, @Body() dto: DescribeDto) { return this.svc.draftFromDescription(user.id, dto.description); }
