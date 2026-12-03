@@ -7,6 +7,8 @@ import { Empty } from "@/components/ui";
 import { imageUrl } from "@/lib/format";
 import { BusinessListingsPanel } from "@/components/BusinessListingsPanel";
 import { BusinessListingCard } from "@/components/BusinessListingCard";
+import { Gallery } from "@/components/Gallery";
+import { PlansAndDocs } from "@/components/PlansAndDocs";
 import type { Media, PublicBusinessListing } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -14,10 +16,16 @@ export const dynamic = "force-dynamic";
 type Business = {
   id: string; name: string; industryId: string; description: string | null; products: string | null;
   targetSegments: string | null; geographicMarkets: string | null; acquisitionGoals: string | null;
-  cover: Media | null; isOwner: boolean;
+  city: string | null; address: string | null;
+  website: string | null; registrationNo: string | null; foundedYear: number | null; socialLinks: string[];
+  media: Media[]; cover: Media | null; isOwner: boolean;
   recommendations: { industry: { label: string }; objectives: string[]; conversionEvents: string[]; dashboardKpis: string[]; sensitive: boolean; complianceNote: string | null };
 };
 type GenericCampaign = { id: string; name: string; objective: string; conversionEvent: string; budgetInr: number; days: number; status: string };
+
+function safeHost(url: string) {
+  try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; }
+}
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -46,20 +54,31 @@ export default async function BusinessDetailPage({ params }: { params: Promise<{
   ]);
 
   const r = business.recommendations;
-  const cover = imageUrl(business.cover, "large");
+  const location = [business.address, business.city].filter(Boolean).join(", ");
+  const trustBadges = [
+    business.foundedYear ? `Est. ${business.foundedYear}` : null,
+    business.registrationNo ? `Reg. ${business.registrationNo}` : null,
+  ].filter(Boolean);
 
   return (
     <Shell user={user} current="/listings">
       <Link href="/listings" className="small muted">← Business</Link>
 
       <div className="card pad" style={{ marginTop: 10, marginBottom: 20, overflow: "hidden" }}>
-        {cover ? (
-          <div style={{ margin: "-20px -20px 16px", aspectRatio: "16/6", overflow: "hidden" }}>
-            <img src={cover} alt={business.name} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+        {business.media.length ? (
+          <div style={{ margin: "-20px -20px 16px" }}>
+            <Gallery media={business.media} title={business.name} />
           </div>
         ) : null}
         <h1 style={{ fontSize: 26, margin: "0 0 4px" }}>{business.name}</h1>
-        <p className="muted small" style={{ marginBottom: business.description ? 12 : 0 }}>{r.industry.label}</p>
+        <p className="muted small" style={{ marginBottom: 4 }}>{r.industry.label}{location ? ` · ${location}` : ""}</p>
+        {trustBadges.length || business.website || business.socialLinks.length ? (
+          <div className="row" style={{ gap: 6, flexWrap: "wrap", marginBottom: business.description ? 12 : 0 }}>
+            {trustBadges.map((b) => <span key={b} className="pill">{b}</span>)}
+            {business.website ? <a href={business.website} target="_blank" rel="noopener noreferrer" className="pill">🔗 Website</a> : null}
+            {business.socialLinks.map((s) => <a key={s} href={s} target="_blank" rel="noopener noreferrer" className="pill">🔗 {safeHost(s)}</a>)}
+          </div>
+        ) : null}
         {business.description ? <p style={{ marginTop: 0, maxWidth: "70ch", whiteSpace: "pre-wrap" }}>{business.description}</p> : null}
 
         <div className="g2" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(200px,1fr))", gap: 12, marginTop: 16 }}>
@@ -70,10 +89,12 @@ export default async function BusinessDetailPage({ params }: { params: Promise<{
             <div><div className="small muted" style={{ fontWeight: 700 }}>Who they serve</div><p className="small" style={{ marginTop: 4 }}>{business.targetSegments}</p></div>
           ) : null}
           {business.geographicMarkets ? (
-            <div><div className="small muted" style={{ fontWeight: 700 }}>Where</div><p className="small" style={{ marginTop: 4 }}>{business.geographicMarkets}</p></div>
+            <div><div className="small muted" style={{ fontWeight: 700 }}>Where they sell</div><p className="small" style={{ marginTop: 4 }}>{business.geographicMarkets}</p></div>
           ) : null}
         </div>
       </div>
+
+      <PlansAndDocs media={business.media} title={business.name} />
 
       <h2 style={{ fontSize: 20, marginBottom: 14 }}>Listings</h2>
 

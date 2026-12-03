@@ -8,7 +8,8 @@ import { MediaUploader, type UploadedItem } from "./MediaUploader";
 type Industry = { id: string; label: string; sector: string };
 type Draft = {
   name: string; industryId: string; businessModel?: string; description?: string; products?: string;
-  targetSegments?: string; geographicMarkets?: string; acquisitionGoals?: string; coverMediaId?: string;
+  targetSegments?: string; geographicMarkets?: string; acquisitionGoals?: string;
+  city?: string; address?: string; website?: string; registrationNo?: string; foundedYear?: number; socialLinks?: string[];
   industryGuess: { id: string; label: string; confidence: "low" | "medium" | "high" };
 };
 
@@ -33,7 +34,9 @@ export function NewBusiness() {
   const [error, setError] = useState("");
   const [form, setForm] = useState<Draft>({ name: "", industryId: "", industryGuess: { id: "", label: "", confidence: "low" } });
   const [reviewing, setReviewing] = useState(false);
-  const [cover, setCover] = useState<UploadedItem[]>([]);
+  const [gallery, setGallery] = useState<UploadedItem[]>([]);
+  const [brochure, setBrochure] = useState<UploadedItem[]>([]);
+  const [socialLinksText, setSocialLinksText] = useState("");
 
   useEffect(() => {
     clientApi<{ sector: string; industries: Industry[] }[]>("/v1/business/industries").then(setGroups).catch(() => setGroups([]));
@@ -56,8 +59,9 @@ export function NewBusiness() {
     if (!form.industryId) { setError("Pick an industry."); return; }
     setSaving(true);
     try {
-      const coverMediaId = cover.find((m) => m.status === "ready")?.mediaId;
-      const b = await clientApi<{ id: string }>("/v1/business", { method: "POST", body: { ...form, coverMediaId } });
+      const mediaIds = [...gallery, ...brochure].filter((m) => m.status === "ready").map((m) => m.mediaId);
+      const socialLinks = socialLinksText.split("\n").map((s) => s.trim()).filter(Boolean);
+      const b = await clientApi<{ id: string }>("/v1/business", { method: "POST", body: { ...form, mediaIds, socialLinks } });
       router.push(`/business/${b.id}`);
     } catch (e) { setError((e as Error).message || "Something went wrong."); }
     finally { setSaving(false); }
@@ -93,8 +97,9 @@ export function NewBusiness() {
 
       <div className="col" style={{ gap: 14 }}>
         <div className="field">
-          <label>Cover photo</label>
-          <MediaUploader items={cover} onChange={setCover} max={1} accept="image/*" title="Add a cover photo" hint="Shown at the top of your business's public page." />
+          <label>Photos & videos</label>
+          <MediaUploader items={gallery} onChange={setGallery} max={11} coverFirst accept="image/*,video/*"
+            title="Add photos and videos" hint="The first photo is the cover, shown at the top of your business's public page." />
         </div>
         <div className="field">
           <label htmlFor="biz-name">Business name</label>
@@ -112,6 +117,11 @@ export function NewBusiness() {
           </select>
         </div>
         <div className="field">
+          <label htmlFor="biz-description">About the business</label>
+          <textarea id="biz-description" rows={3} value={form.description ?? ""} onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))} maxLength={2000}
+            placeholder="A fuller description shown on your public page, below the headline." />
+        </div>
+        <div className="field">
           <label htmlFor="biz-products">What you sell / offer</label>
           <textarea id="biz-products" rows={2} value={form.products ?? ""} onChange={(e) => setForm((f) => ({ ...f, products: e.target.value }))} maxLength={2000} />
         </div>
@@ -119,13 +129,50 @@ export function NewBusiness() {
           <label htmlFor="biz-segments">Who you're targeting</label>
           <textarea id="biz-segments" rows={2} value={form.targetSegments ?? ""} onChange={(e) => setForm((f) => ({ ...f, targetSegments: e.target.value }))} maxLength={1000} />
         </div>
+
+        <div className="g2" style={{ gridTemplateColumns: "1fr 1fr", gap: 14 }}>
+          <div className="field">
+            <label htmlFor="biz-city">City</label>
+            <input id="biz-city" value={form.city ?? ""} onChange={(e) => setForm((f) => ({ ...f, city: e.target.value }))} maxLength={120} placeholder="e.g. Mumbai" />
+          </div>
+          <div className="field">
+            <label htmlFor="biz-address">Address</label>
+            <input id="biz-address" value={form.address ?? ""} onChange={(e) => setForm((f) => ({ ...f, address: e.target.value }))} maxLength={300} placeholder="Street, area" />
+          </div>
+        </div>
         <div className="field">
-          <label htmlFor="biz-geo">Where (geography)</label>
+          <label htmlFor="biz-geo">Where you sell / serve (markets)</label>
           <input id="biz-geo" value={form.geographicMarkets ?? ""} onChange={(e) => setForm((f) => ({ ...f, geographicMarkets: e.target.value }))} maxLength={500} />
         </div>
         <div className="field">
           <label htmlFor="biz-goal">Customer acquisition goal</label>
           <input id="biz-goal" value={form.acquisitionGoals ?? ""} onChange={(e) => setForm((f) => ({ ...f, acquisitionGoals: e.target.value }))} maxLength={1000} />
+        </div>
+
+        <div className="field">
+          <label>Brochure (PDF, optional)</label>
+          <MediaUploader items={brochure} onChange={setBrochure} max={1} accept="application/pdf" category="brochure"
+            icon="📄" title="Add a brochure" hint="A menu, catalogue or portfolio visitors can download from your public page." />
+        </div>
+
+        <h3 style={{ fontSize: 15, margin: "4px 0 -4px" }}>Trust signals <span className="small muted" style={{ fontWeight: 400 }}>(shown as-is on your public page, not independently verified)</span></h3>
+        <div className="g2" style={{ gridTemplateColumns: "1fr 1fr", gap: 14 }}>
+          <div className="field">
+            <label htmlFor="biz-website">Website</label>
+            <input id="biz-website" type="url" value={form.website ?? ""} onChange={(e) => setForm((f) => ({ ...f, website: e.target.value }))} maxLength={300} placeholder="https://…" />
+          </div>
+          <div className="field">
+            <label htmlFor="biz-reg">GST / registration no.</label>
+            <input id="biz-reg" value={form.registrationNo ?? ""} onChange={(e) => setForm((f) => ({ ...f, registrationNo: e.target.value }))} maxLength={80} />
+          </div>
+        </div>
+        <div className="field">
+          <label htmlFor="biz-founded">Founded year</label>
+          <input id="biz-founded" type="number" value={form.foundedYear ?? ""} onChange={(e) => setForm((f) => ({ ...f, foundedYear: e.target.value ? Number(e.target.value) : undefined }))} min={1800} max={new Date().getFullYear()} style={{ maxWidth: 140 }} />
+        </div>
+        <div className="field">
+          <label htmlFor="biz-social">Social links</label>
+          <textarea id="biz-social" rows={2} value={socialLinksText} onChange={(e) => setSocialLinksText(e.target.value)} placeholder={"One per line, e.g.\nhttps://instagram.com/yourbusiness"} />
         </div>
       </div>
 
