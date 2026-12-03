@@ -52,7 +52,9 @@ export type PostRef =
       minPrice?: number | null; maxPrice?: number | null; timeline?: string | null; status: string; matchCount: number }
   | { type: "job"; id: string; title: string; company: string; city: string; locality?: string | null; status: string; employment: string; workMode: string;
       salaryMin?: string | null; salaryMax?: string | null; expMin: number; expMax: number }
-  | { type: "business_listing"; id: string; name: string; fieldGroup: string; status: string; businessId: string; businessName: string; summary: string };
+  | { type: "business_listing"; id: string; name: string; fieldGroup: string; status: string; businessId: string; businessName: string; summary: string }
+  | { type: "business_requirement"; id: string; sector: string; city?: string | null; minBudgetInr?: number | null; maxBudgetInr?: number | null;
+      timeline?: string | null; status: string; summary: string };
 
 export type Requirement = {
   id: string; purpose: "sale" | "rent"; kind: string; bhk?: number | null;
@@ -60,6 +62,12 @@ export type Requirement = {
   timeline?: string | null; needsLoan?: boolean; matchCount: number; createdAt: string;
   minArea?: number | null; note?: string | null; status?: "active" | "matched" | "closed";
   userId?: string; userName?: string; userType?: string; userHeadline?: string | null;
+};
+
+export type PublicBusinessRequirement = {
+  id: string; sector: string; fieldGroup: string; fields: Record<string, unknown>; summary: string;
+  city?: string | null; minBudgetInr?: number | null; maxBudgetInr?: number | null; timeline?: string | null;
+  note?: string | null; status: string; createdAt: string;
 };
 
 export type Lead = {

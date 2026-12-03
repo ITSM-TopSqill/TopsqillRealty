@@ -9,6 +9,7 @@ import { Avatar, TypePill } from "./ui";
 import type { Post, PostRef } from "@/lib/types";
 import type { SessionUser } from "@/lib/session";
 import { ReportDialog, setBlocked } from "@/components/safety/Safety";
+import { SECTORS } from "@/lib/sectors";
 
 type Tone = "write" | "fix" | "punchy" | "short" | "hinglish" | "tags";
 const STYLES: [Tone, string][] = [["fix", "Fix grammar"], ["punchy", "Punchier"], ["short", "Shorter"], ["hinglish", "Hinglish"], ["tags", "Add hashtags"]];
@@ -265,7 +266,11 @@ export function PostCard({ post, meId, startOpen = false }: { post: Post; meId: 
 }
 
 /** The original post inside a repost, as a smaller card. */
-const KIND_TAG = { listing: ["New listing", "#12B76A"], requirement: ["Requirement", "#2F7FE6"], job: ["Hiring", "#7B3DFF"], business_listing: ["New listing", "#B9850A"] } as const;
+const KIND_TAG = {
+  listing: ["New listing", "#12B76A"], requirement: ["Requirement", "#2F7FE6"], job: ["Hiring", "#7B3DFF"],
+  business_listing: ["New listing", "#B9850A"], business_requirement: ["Requirement", "#2F7FE6"],
+} as const;
+const SECTOR_LABEL: Record<string, string> = Object.fromEntries(SECTORS.map((s) => [s.id, s.label]));
 const LISTING_GROUP_LABEL: Record<string, string> = {
   product: "Product", project_service: "Service / project", course: "Course", appointment: "Appointment-based service", vehicle: "Vehicle", booking: "Booking",
 };
@@ -319,6 +324,16 @@ function RefCard({ r, mine }: { r: PostRef; mine: boolean }) {
         <div className="small muted">{LISTING_GROUP_LABEL[r.fieldGroup] ?? r.fieldGroup}{r.summary ? ` · ${r.summary}` : ""}</div>
         <span className="small" style={{ color: "var(--vio)", fontWeight: 800 }}>View business →</span>
       </Link>
+    );
+  }
+  if (r.type === "business_requirement") {
+    const budget = r.maxBudgetInr ? (r.minBudgetInr ? `₹${r.minBudgetInr.toLocaleString("en-IN")} – ₹${r.maxBudgetInr.toLocaleString("en-IN")}` : `Up to ₹${r.maxBudgetInr.toLocaleString("en-IN")}`) : "Budget open";
+    return (
+      <div style={{ marginTop: 12, border: "1.5px solid var(--line)", borderRadius: 14, padding: "10px 12px", display: "grid", gap: 4, background: "var(--soft)" }}>
+        <div className="spread" style={{ gap: 8 }}><b style={{ fontSize: 16 }}>{budget}</b>{tag}</div>
+        <div style={{ fontWeight: 700 }}>{r.summary || SECTOR_LABEL[r.sector] || r.sector}</div>
+        <div className="small muted">{SECTOR_LABEL[r.sector] ?? r.sector}{r.city ? ` · ${r.city}` : ""}{r.timeline ? ` · ${r.timeline}` : ""}</div>
+      </div>
     );
   }
   const lpa = (v?: string | null) => (v ? String(Number(v)) : "");

@@ -6,6 +6,7 @@ import { ListingCard, Empty } from "@/components/ui";
 import { MoreListings } from "@/components/MoreListings";
 import { BusinessCard } from "@/components/BusinessCard";
 import { MoreBusinesses } from "@/components/MoreBusinesses";
+import { SECTORS, REALTY_SECTOR } from "@/lib/sectors";
 import type { Listing, Paged, PublicBusiness } from "@/lib/types";
 
 export const metadata = {
@@ -14,22 +15,6 @@ export const metadata = {
 };
 
 const CITIES = ["Gurgaon", "Noida", "Greater Noida", "Delhi", "Mumbai", "Pune", "Bengaluru", "Hyderabad"];
-const REALTY_SECTOR = "realty";
-const SECTORS: { id: string; label: string }[] = [
-  { id: REALTY_SECTOR, label: "Real Estate" },
-  { id: "ecommerce", label: "E-commerce & Retail" },
-  { id: "education", label: "Education & Training" },
-  { id: "healthcare", label: "Healthcare & Wellness" },
-  { id: "finance", label: "Financial Services" },
-  { id: "automotive", label: "Automotive & Transportation" },
-  { id: "hospitality", label: "Hospitality, Food & Travel" },
-  { id: "technology", label: "Technology & Digital Services" },
-  { id: "b2b", label: "B2B & Professional Services" },
-  { id: "entertainment", label: "Entertainment & Lifestyle" },
-  { id: "home_services", label: "Home & Local Services" },
-  { id: "property", label: "Property & Infrastructure" },
-  { id: "other", label: "Other" },
-];
 
 /**
  * Browse every business on Topsqill.ai by industry - real estate included,
