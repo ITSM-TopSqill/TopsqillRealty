@@ -4,6 +4,7 @@ import { IsIn, IsInt, IsOptional, IsString, IsArray, IsBoolean, MaxLength, Min, 
 import { Type } from "class-transformer";
 import { JobsService, JOB_CATEGORIES } from "./jobs.service";
 import { CurrentUser, AuthUser, Public } from "../auth/public.decorator";
+import { assertSeller } from "../auth/roles";
 
 class DraftDto {
   @IsString() @MaxLength(600) request: string;
@@ -28,6 +29,8 @@ class CreateJobDto {
   @IsOptional() @IsString() summary?: string;
   @IsOptional() @IsArray() responsibilities?: string[];
   @IsOptional() @IsArray() requirements?: string[];
+  /** Which of my businesses is hiring. Required for business sellers; dealers/builders may omit it. */
+  @IsOptional() @IsString() businessId?: string;
 }
 class UpdateJobDto {
   @IsOptional() @IsString() @MaxLength(120) title?: string;
@@ -48,7 +51,8 @@ class UpdateJobDto {
   @IsOptional() @IsArray() responsibilities?: string[];
   @IsOptional() @IsArray() requirements?: string[];
   /** Close a filled role (it leaves the jobs board), or reopen it. */
-  @IsOptional() @IsIn(["open", "closed"]) status?: "open" | "closed";
+  @IsOptional() @IsIn(["open", "paused", "closed"]) status?: "open" | "paused" | "closed";
+  @IsOptional() @IsString() businessId?: string;
 }
 class ApplyDto {
   @IsOptional() @IsString() @MaxLength(2000) note?: string;
@@ -63,7 +67,9 @@ class ListDto {
   @IsOptional() @IsString() search?: string;
   @IsOptional() @IsString() cursor?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(50) limit?: number;
+  @IsOptional() @IsString() businessId?: string;
 }
+class MineDto { @IsOptional() @IsString() business?: string; }
 class AppStatusDto { @IsIn(["viewed", "shortlisted", "rejected", "hired"]) status: "viewed" | "shortlisted" | "rejected" | "hired"; }
 
 @ApiTags("jobs")
@@ -77,8 +83,11 @@ export class JobsController {
   @Get("applications/mine")
   mine(@CurrentUser() user: AuthUser) { return this.svc.myApplications(user.id); }
 
+  @Get("mine") @ApiOperation({ summary: "My own job posts, optionally one business's (or business=realestate)" })
+  myJobs(@CurrentUser() user: AuthUser, @Query() q: MineDto) { return this.svc.mine(user.id, q.business); }
+
   @Public() @Get(":id")
-  get(@Param("id") id: string) { return this.svc.get(id); }
+  get(@Param("id") id: string) { return this.svc.getWithBusiness(id); }
 
   @Post("draft") @ApiOperation({ summary: "Write a job post from one line" })
   draft(@CurrentUser() user: AuthUser, @Body() dto: DraftDto) {
@@ -86,10 +95,10 @@ export class JobsController {
   }
 
   @Post()
-  create(@CurrentUser() user: AuthUser, @Body() dto: CreateJobDto) { return this.svc.create(user.id, dto as never); }
+  create(@CurrentUser() user: AuthUser, @Body() dto: CreateJobDto) { assertSeller(user, "post a job"); return this.svc.create(user, dto as never); }
 
   @Patch(":id") @ApiOperation({ summary: "Edit, close or reopen my job post" })
-  update(@CurrentUser() user: AuthUser, @Param("id") id: string, @Body() dto: UpdateJobDto) { return this.svc.update(user.id, id, dto as Record<string, unknown>); }
+  update(@CurrentUser() user: AuthUser, @Param("id") id: string, @Body() dto: UpdateJobDto) { return this.svc.update(user, id, dto as Record<string, unknown>); }
 
   @Get(":id/fit") @ApiOperation({ summary: "How well I match this role" })
   fit(@CurrentUser() user: AuthUser, @Param("id") id: string) { return this.svc.fit(user.id, id); }

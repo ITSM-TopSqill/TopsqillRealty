@@ -3,6 +3,7 @@ import { JobsService } from "./jobs.service";
 import { JobsController } from "./jobs.controller";
 
 import { NotificationsModule } from "../notifications/notifications.module";
+import { MediaModule } from "../media/media.module";
 
-@Module({ imports: [NotificationsModule], providers: [JobsService], controllers: [JobsController], exports: [JobsService] })
+@Module({ imports: [NotificationsModule, MediaModule], providers: [JobsService], controllers: [JobsController], exports: [JobsService] })
 export class JobsModule {}

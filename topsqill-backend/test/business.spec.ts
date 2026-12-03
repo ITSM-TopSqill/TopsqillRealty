@@ -126,7 +126,7 @@ describe("BusinessService.create - gallery and trust fields", () => {
 });
 
 describe("BusinessService.get - public page", () => {
-  const biz = { id: "b1", ownerId: "u1", industryId: "ecommerce_general", mediaIds: [] };
+  const biz = { id: "b1", ownerId: "u1", industryId: "ecommerce_general", mediaIds: [], status: "active" };
 
   it("reports isOwner: true for the owner", async () => {
     const { svc } = makeBusinessService(false, { business: biz });

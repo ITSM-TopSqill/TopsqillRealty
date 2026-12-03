@@ -8,6 +8,7 @@ import { BusinessListingsService } from "./business-listings.service";
 import { BusinessRequirementsService } from "./business-requirements.service";
 import { INDUSTRIES, type Sector } from "./industries";
 import { CurrentUser, AuthUser, Public } from "../auth/public.decorator";
+import { assertSeller } from "../auth/roles";
 
 const INDUSTRY_IDS = INDUSTRIES.map((i) => i.id);
 const SECTORS = [...new Set(INDUSTRIES.map((i) => i.sector))];
@@ -57,6 +58,32 @@ class CreateBusinessDto {
   @IsOptional() @IsString() @MaxLength(80) registrationNo?: string;
   @IsOptional() @IsInt() @Min(1800) foundedYear?: number;
   @IsOptional() @IsArray() @ArrayMaxSize(10) @IsString({ each: true }) socialLinks?: string[];
+}
+
+class UpdateBusinessDto {
+  @IsOptional() @IsString() @MaxLength(160) name?: string;
+  @IsOptional() @IsIn(INDUSTRY_IDS) industryId?: string;
+  @IsOptional() @IsString() @MaxLength(120) businessModel?: string;
+  @IsOptional() @IsString() @MaxLength(2000) description?: string;
+  @IsOptional() @IsString() @MaxLength(2000) products?: string;
+  @IsOptional() @IsString() @MaxLength(1000) targetSegments?: string;
+  @IsOptional() @IsString() @MaxLength(500) geographicMarkets?: string;
+  @IsOptional() @IsString() @MaxLength(1000) acquisitionGoals?: string;
+  @IsOptional() @IsArray() @ArrayMaxSize(12) @IsString({ each: true }) mediaIds?: string[];
+  @IsOptional() @IsString() @MaxLength(120) city?: string;
+  @IsOptional() @IsString() @MaxLength(300) address?: string;
+  @IsOptional() @IsString() @MaxLength(300) website?: string;
+  @IsOptional() @IsString() @MaxLength(80) registrationNo?: string;
+  @IsOptional() @IsInt() @Min(1800) foundedYear?: number;
+  @IsOptional() @IsArray() @ArrayMaxSize(10) @IsString({ each: true }) socialLinks?: string[];
+}
+
+class BusinessStatusDto { @IsIn(["active", "paused"]) status: "active" | "paused"; }
+
+class EnquiryDto {
+  @IsString() @MaxLength(2000) message: string;
+  @IsOptional() @IsString() businessListingId?: string;
+  @IsOptional() @IsString() @MaxLength(16) phone?: string;
 }
 
 class CreateGenericCampaignDto {
@@ -152,7 +179,7 @@ export class BusinessController {
   describe(@CurrentUser() user: AuthUser, @Body() dto: DescribeDto) { return this.svc.draftFromDescription(user.id, dto.description); }
 
   @Post() @ApiOperation({ summary: "Save a business profile" })
-  create(@CurrentUser() user: AuthUser, @Body() dto: CreateBusinessDto) { return this.svc.create(user.id, dto); }
+  create(@CurrentUser() user: AuthUser, @Body() dto: CreateBusinessDto) { assertSeller(user, "create a business"); return this.svc.create(user.id, dto); }
 
   @Get()
   list(@CurrentUser() user: AuthUser) { return this.svc.list(user.id); }
@@ -160,11 +187,27 @@ export class BusinessController {
   @Public() @Get(":id") @ApiOperation({ summary: "A business's own public page - name, cover photo, description, products, markets. isOwner tells the frontend whether to show management tools." })
   get(@CurrentUser() user: AuthUser | undefined, @Param("id") id: string) { return this.svc.get(id, user?.id); }
 
+  @Patch(":id") @ApiOperation({ summary: "Edit my business profile (only the fields sent)" })
+  update(@CurrentUser() user: AuthUser, @Param("id") id: string, @Body() dto: UpdateBusinessDto) {
+    assertSeller(user, "edit a business"); return this.svc.update(user.id, id, dto);
+  }
+
+  @Post(":id/status") @ApiOperation({ summary: "Pause or reactivate my business - paused businesses leave public browsing" })
+  setStatus(@CurrentUser() user: AuthUser, @Param("id") id: string, @Body() dto: BusinessStatusDto) {
+    assertSeller(user, "change a business's status"); return this.svc.setStatus(user.id, id, dto.status);
+  }
+
+  @Get(":id/summary") @ApiOperation({ summary: "My Business dashboard counts for one of my businesses" })
+  summary(@CurrentUser() user: AuthUser, @Param("id") id: string) { return this.svc.summary(user.id, id); }
+
+  @Post(":id/enquiry") @ApiOperation({ summary: "Send an enquiry to a business - lands in that business's own lead board" })
+  enquire(@CurrentUser() user: AuthUser, @Param("id") id: string, @Body() dto: EnquiryDto) { return this.svc.enquire(user.id, id, dto); }
+
   @Get(":id/campaigns") @ApiOperation({ summary: "This business's draft marketing plans" })
   campaignsForBusiness(@CurrentUser() user: AuthUser, @Param("id") id: string) { return this.campaigns.list(user.id, id); }
 
   @Post("campaigns") @ApiOperation({ summary: "Draft a marketing plan for a business (objective + conversion event + budget). Not launched to any channel yet." })
-  createCampaign(@CurrentUser() user: AuthUser, @Body() dto: CreateGenericCampaignDto) { return this.campaigns.create(user.id, dto); }
+  createCampaign(@CurrentUser() user: AuthUser, @Body() dto: CreateGenericCampaignDto) { assertSeller(user, "draft a marketing plan"); return this.campaigns.create(user.id, dto); }
 
   @Get("campaigns/:id")
   getCampaign(@CurrentUser() user: AuthUser, @Param("id") id: string) { return this.campaigns.get(user.id, id); }
@@ -178,7 +221,7 @@ export class BusinessController {
   listListings(@CurrentUser() user: AuthUser, @Param("id") id: string) { return this.listings.list(user.id, id); }
 
   @Post("listings") @ApiOperation({ summary: "Create a structured listing for a business - the field shape is fixed by the business's industry" })
-  createListing(@CurrentUser() user: AuthUser, @Body() dto: CreateBusinessListingDto) { return this.listings.create(user.id, dto); }
+  createListing(@CurrentUser() user: AuthUser, @Body() dto: CreateBusinessListingDto) { assertSeller(user, "create a listing"); return this.listings.create(user.id, dto); }
 
   @Get("listings/:listingId")
   getListing(@CurrentUser() user: AuthUser, @Param("listingId") listingId: string) { return this.listings.get(user.id, listingId); }

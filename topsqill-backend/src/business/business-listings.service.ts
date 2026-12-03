@@ -114,7 +114,7 @@ export class BusinessListingsService {
   async publicList(input: PublicListInput) {
     const limit = Math.min(Math.max(input.limit ?? 24, 1), 50);
     const cursor = decodeCursor(input.cursor);
-    const conditions = [eq(businessListings.status, "active")];
+    const conditions = [eq(businessListings.status, "active"), eq(businesses.status, "active")];
     if (input.businessId) conditions.push(eq(businessListings.businessId, input.businessId));
     if (input.sector) {
       const ids = INDUSTRIES.filter((i) => i.sector === input.sector).map((i) => i.id);

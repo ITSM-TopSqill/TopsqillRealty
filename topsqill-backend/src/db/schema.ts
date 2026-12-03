@@ -433,6 +433,10 @@ export const leads = pgTable("leads", {
   source: leadSource("source").notNull().default("other"),
   sourceDetail: varchar("source_detail", { length: 120 }),
   listingId: varchar("listing_id", { length: 36 }),
+  // The business (and optionally its listing) the enquiry is for. NULL = the owner's real estate group,
+  // which is every lead captured before businesses existed.
+  businessId: varchar("business_id", { length: 36 }),
+  businessListingId: varchar("business_listing_id", { length: 36 }),
   requirementId: varchar("requirement_id", { length: 36 }),
   stage: leadStage("stage").notNull().default("new"),
   score: smallint("score").notNull().default(50),
@@ -460,6 +464,7 @@ export const leads = pgTable("leads", {
   boardIdx: index("leads_board_idx").on(t.ownerId, t.stage, t.createdAt.desc()),
   assigneeIdx: index("leads_assignee_idx").on(t.assigneeId, t.stage, t.createdAt.desc()),
   phoneIdx: index("leads_phone_idx").on(t.ownerId, t.phone),
+  businessIdx: index("leads_business_idx").on(t.ownerId, t.businessId, t.stage, t.createdAt.desc()),
 }));
 
 export const leadActivities = pgTable("lead_activities", {
@@ -501,7 +506,7 @@ export const ingestEvents = pgTable("ingest_events", {
 
 /* ------------------------- projects, jobs, campaigns ------------------------- */
 
-export const jobStatus = pgEnum("job_status", ["draft", "open", "closed"]);
+export const jobStatus = pgEnum("job_status", ["draft", "open", "closed", "paused"]);
 export const applicationStatus = pgEnum("application_status", ["applied", "viewed", "shortlisted", "rejected", "hired"]);
 export const campaignStatus = pgEnum("campaign_status", ["draft", "scheduled", "active", "paused", "completed", "review", "rejected"]);
 
@@ -547,6 +552,8 @@ export const projectMedia = pgTable("project_media", {
 export const jobs = pgTable("jobs", {
   id: varchar("id", { length: 36 }).primaryKey(),
   ownerId: varchar("owner_id", { length: 36 }).notNull(),
+  // The business hiring; NULL for a real estate dealer/builder posting under their own name.
+  businessId: varchar("business_id", { length: 36 }),
   company: varchar("company", { length: 160 }).notNull(),
   title: varchar("title", { length: 120 }).notNull(),
   category: varchar("category", { length: 40 }).notNull(),
@@ -879,6 +886,8 @@ export const businesses = pgTable("businesses", {
   // having approved the opportunity/strategy it's built on first, which breaks the approve-before-act
   // discipline this whole feature (and Phase 4) is built on, so they aren't offered.
   autonomousGrowthMode: varchar("autonomous_growth_mode", { length: 20 }).notNull().default("recommendations"),
+  // 'active' | 'paused' - a paused business is hidden from public browsing, its owner still sees it.
+  status: varchar("status", { length: 12 }).notNull().default("active"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => ({ ownerIdx: index("businesses_owner_idx").on(t.ownerId, t.createdAt.desc()) }));

@@ -1,7 +1,7 @@
 import { Injectable, Inject, NotFoundException, ForbiddenException } from "@nestjs/common";
-import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import { DB, DB_READ, type Database } from "../db/db.module";
-import { leads, leadActivities, listings, users } from "../db/schema";
+import { leads, leadActivities, listings, users, businesses, businessListings } from "../db/schema";
 import { campaigns } from "../db/schema";
 import { NotificationsService } from "../notifications/notifications.service";
 import { CacheService } from "../redis/redis.module";
@@ -11,6 +11,8 @@ import { scoreLead } from "./scoring";
 
 const STAGES = ["new", "contacted", "site_visit", "negotiation", "booked", "lost"] as const;
 export type Stage = (typeof STAGES)[number];
+/** A business id, or "realestate" for the owner's leads with no business. */
+export type LeadScope = string;
 
 @Injectable()
 export class LeadsService {
@@ -57,11 +59,14 @@ export class LeadsService {
     name?: string; phone?: string; email?: string; source?: string; sourceDetail?: string;
     listingId?: string; city?: string; locality?: string; budgetMin?: number; budgetMax?: number;
     timeline?: string; note?: string; otpVerified?: boolean; externalId?: string; assigneeId?: string;
+    businessId?: string; businessListingId?: string;
   }) {
     const phone = normalisePhone(input.phone ?? "") ?? undefined;
+    // Leads never merge across businesses: the same buyer enquiring two of an owner's businesses is two leads.
+    const sameGroup = input.businessId ? eq(leads.businessId, input.businessId) : isNull(leads.businessId);
 
     let listingPrice: number | undefined;
-    if (input.listingId) {
+    if (input.listingId && !input.businessId) {
       const [l] = await this.read.select({ priceInr: listings.priceInr }).from(listings).where(eq(listings.id, input.listingId)).limit(1);
       listingPrice = l?.priceInr ?? undefined;
     }
@@ -70,7 +75,7 @@ export class LeadsService {
     // Same owner, same phone, seen in the last 90 days: treat it as a re-enquiry.
     if (phone) {
       const [existing] = await this.read.select().from(leads)
-        .where(and(eq(leads.ownerId, ownerId), eq(leads.phone, phone),
+        .where(and(eq(leads.ownerId, ownerId), eq(leads.phone, phone), sameGroup,
           gte(leads.createdAt, new Date(Date.now() - 90 * 86400_000))))
         .orderBy(desc(leads.createdAt)).limit(1);
       if (existing) {
@@ -80,6 +85,7 @@ export class LeadsService {
           name: existing.name === "Unknown" && input.name ? input.name : existing.name,
           email: existing.email ?? input.email ?? null,
           listingId: existing.listingId ?? input.listingId ?? null,
+          businessListingId: existing.businessListingId ?? input.businessListingId ?? null,
           stage: existing.stage === "lost" ? "new" : existing.stage,
           lastActivityAt: new Date(), updatedAt: new Date(),
         }).where(eq(leads.id, existing.id));
@@ -97,7 +103,8 @@ export class LeadsService {
       id, ownerId, assigneeId: input.assigneeId ?? ownerId,
       name: input.name?.trim() || "Unknown", phone: phone ?? null, email: input.email ?? null,
       source: (input.source as never) ?? "other", sourceDetail: input.sourceDetail,
-      listingId: input.listingId ?? null, city: input.city, locality: input.locality,
+      listingId: input.businessId ? null : input.listingId ?? null, city: input.city, locality: input.locality,
+      businessId: input.businessId ?? null, businessListingId: input.businessId ? input.businessListingId ?? null : null,
       budgetMin: input.budgetMin, budgetMax: input.budgetMax, note: input.note,
       otpVerified: !!input.otpVerified, externalId: input.externalId,
       score: scored.score, scoreReason: scored.reason, qualified: scored.qualified,
@@ -105,7 +112,7 @@ export class LeadsService {
     }).returning();
 
     await this.addActivity(id, null, "system", `Lead captured from ${input.source ?? "an unknown source"}`, { score: scored.score });
-    if (input.listingId) await this.db.update(listings).set({ leadCount: sql`${listings.leadCount} + 1` }).where(eq(listings.id, input.listingId));
+    if (input.listingId && !input.businessId) await this.db.update(listings).set({ leadCount: sql`${listings.leadCount} + 1` }).where(eq(listings.id, input.listingId));
     await this.notifs.create({
       userId: input.assigneeId ?? ownerId, kind: "lead",
       title: scored.qualified ? `Qualified lead: ${row.name}` : `New lead: ${row.name}`,
@@ -115,30 +122,62 @@ export class LeadsService {
     return { lead: row, duplicate: false };
   }
 
+  /**
+   * Which leads a board/stats call covers: one business (the caller must own it), the owner's real
+   * estate group (leads with no business), or - with no scope - everything, exactly as before.
+   */
+  async scopeWhere(ownerId: string, scope?: LeadScope): Promise<SQL[]> {
+    if (!scope) return [];
+    if (scope === "realestate") return [isNull(leads.businessId)];
+    const [b] = await this.read.select({ id: businesses.id }).from(businesses)
+      .where(and(eq(businesses.id, scope), eq(businesses.ownerId, ownerId))).limit(1);
+    if (!b) throw new NotFoundException("That business profile could not be found.");
+    return [eq(leads.businessId, scope)];
+  }
+
   /** The CRM board: all stages in one query, grouped in memory. */
-  async board(ownerId: string, assigneeId?: string) {
-    const where = [eq(leads.ownerId, ownerId)];
+  async board(ownerId: string, assigneeId?: string, scope?: LeadScope) {
+    const where = [eq(leads.ownerId, ownerId), ...(await this.scopeWhere(ownerId, scope))];
     if (assigneeId) where.push(eq(leads.assigneeId, assigneeId));
     const rows = await this.read.select({
       id: leads.id, name: leads.name, phone: leads.phone, stage: leads.stage, score: leads.score,
       qualified: leads.qualified, source: leads.source, listingId: leads.listingId, locality: leads.locality,
+      businessId: leads.businessId, businessListingId: leads.businessListingId,
       budgetMax: leads.budgetMax, note: leads.note, createdAt: leads.createdAt, lastActivityAt: leads.lastActivityAt,
       assigneeId: leads.assigneeId, followupDraft: leads.followupDraft, followupRemindedAt: leads.followupRemindedAt,
     }).from(leads).where(and(...where)).orderBy(desc(leads.createdAt)).limit(500);
 
     const listingIds = [...new Set(rows.map((r) => r.listingId).filter(Boolean))] as string[];
-    const titles = listingIds.length
-      ? await this.read.select({ id: listings.id, title: listings.title }).from(listings).where(inArray(listings.id, listingIds))
-      : [];
-    const titleById = new Map(titles.map((t) => [t.id, t.title]));
+    const blIds = [...new Set(rows.map((r) => r.businessListingId).filter(Boolean))] as string[];
+    const [titles, blNames] = await Promise.all([
+      listingIds.length ? this.read.select({ id: listings.id, title: listings.title }).from(listings).where(inArray(listings.id, listingIds)) : Promise.resolve([]),
+      blIds.length ? this.read.select({ id: businessListings.id, title: businessListings.name }).from(businessListings).where(inArray(businessListings.id, blIds)) : Promise.resolve([]),
+    ]);
+    const titleById = new Map([...titles, ...blNames].map((t) => [t.id, t.title]));
 
     const columns: Record<string, unknown[]> = Object.fromEntries(STAGES.map((s) => [s, []]));
-    for (const r of rows) columns[r.stage].push({ ...r, listingTitle: r.listingId ? titleById.get(r.listingId) ?? null : null });
+    for (const r of rows) {
+      const ref = r.businessListingId ?? r.listingId;
+      columns[r.stage].push({ ...r, listingTitle: ref ? titleById.get(ref) ?? null : null });
+    }
     return { columns, total: rows.length };
   }
 
-  async stats(ownerId: string) {
-    return this.cache.wrap(`leadstats:${ownerId}`, 60, async () => {
+  /** Where a lead lives in My Business - used to resolve old /leads?lead= links. */
+  async locate(userId: string, id: string) {
+    const [row] = await this.read.select({ ownerId: leads.ownerId, assigneeId: leads.assigneeId, businessId: leads.businessId })
+      .from(leads).where(eq(leads.id, id)).limit(1);
+    if (!row) throw new NotFoundException("That lead could not be found.");
+    if (row.ownerId !== userId && row.assigneeId !== userId) throw new ForbiddenException("This lead belongs to someone else.");
+    return { id, businessId: row.businessId };
+  }
+
+  async stats(ownerId: string, scope?: LeadScope) {
+    // Same ownership check board() uses; the raw-SQL parts below take the scope as a fragment.
+    const scoped = await this.scopeWhere(ownerId, scope);
+    const scopeSql = !scope ? sql`` : scope === "realestate" ? sql` and business_id is null` : sql` and business_id = ${scope}`;
+    const scopeSqlL = !scope ? sql`` : scope === "realestate" ? sql` and l.business_id is null` : sql` and l.business_id = ${scope}`;
+    return this.cache.wrap(`leadstats:${ownerId}:${scope ?? "all"}`, 60, async () => {
       const res = await this.read.execute(sql`
         select
           count(*) filter (where created_at > now() - interval '7 days')::int as "last7Days",
@@ -146,10 +185,10 @@ export class LeadsService {
           count(*) filter (where stage = 'booked')::int                       as "booked",
           coalesce(round(avg(score)),0)::int                                  as "averageScore",
           count(*)::int                                                       as "total"
-        from leads where owner_id = ${ownerId}`);
+        from leads where owner_id = ${ownerId}${scopeSql}`);
       const row = (Array.isArray(res) ? res[0] : (res as any).rows[0]) ?? {};
       const bySource = await this.read.select({ source: leads.source, n: sql<number>`count(*)::int` })
-        .from(leads).where(eq(leads.ownerId, ownerId)).groupBy(leads.source).orderBy(desc(sql`count(*)`));
+        .from(leads).where(and(eq(leads.ownerId, ownerId), ...scoped)).groupBy(leads.source).orderBy(desc(sql`count(*)`));
       // First response: from a lead arriving to the first thing the team did
       // about it (a call, WhatsApp, email, note or stage change), last 90 days.
       const resp = await this.read.execute(sql`
@@ -157,7 +196,7 @@ export class LeadsService {
           select l.id, l.created_at, min(a.created_at) as first_at
           from leads l
           left join lead_activities a on a.lead_id = l.id and a.actor_id is not null and a.created_at >= l.created_at
-          where l.owner_id = ${ownerId} and l.created_at > now() - interval '90 days'
+          where l.owner_id = ${ownerId}${scopeSqlL} and l.created_at > now() - interval '90 days'
           group by l.id, l.created_at
         )
         select
@@ -174,7 +213,7 @@ export class LeadsService {
         budget: sql<number>`coalesce(sum(${campaigns.budgetInr}) filter (where ${campaigns.status} <> 'draft'), 0)::bigint`,
         leads: sql<number>`coalesce(sum(${campaigns.leadsCount}), 0)::int`,
         qualified: sql<number>`coalesce(sum(${campaigns.qualifiedCount}), 0)::int`,
-      }).from(campaigns).where(eq(campaigns.ownerId, ownerId));
+      }).from(campaigns).where(and(eq(campaigns.ownerId, ownerId), scope && scope !== "realestate" ? sql`false` : sql`true`));
       const spent = Number(spend?.spend ?? 0), campaignLeads = Number(spend?.leads ?? 0), qualifiedLeads = Number(spend?.qualified ?? 0);
       return {
         ...row, bySource,

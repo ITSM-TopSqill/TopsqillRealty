@@ -1,7 +1,8 @@
 import { Injectable, Inject, NotFoundException, BadRequestException } from "@nestjs/common";
-import { and, desc, eq, inArray, lt, or } from "drizzle-orm";
+import { and, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
 import { DB, DB_READ, type Database } from "../db/db.module";
-import { businesses, media } from "../db/schema";
+import { businesses, businessListings, businessRequirements, jobs, leads, media, users } from "../db/schema";
+import { LeadsService } from "../leads/leads.service";
 import { ClaudeService } from "../ai/claude.service";
 import { MediaService } from "../media/media.service";
 import { newId, encodeCursor, decodeCursor } from "../common/ids";
@@ -35,6 +36,7 @@ export class BusinessService {
     @Inject(DB_READ) private readonly read: Database,
     private readonly claude: ClaudeService,
     private readonly mediaSvc: MediaService,
+    private readonly leads: LeadsService,
   ) {}
 
   industries() { return industriesBySector(); }
@@ -90,20 +92,83 @@ export class BusinessService {
     const mediaIds = await this.ownMedia(userId, input.mediaIds ?? []);
     const [row] = await this.db.insert(businesses).values({
       id: newId(), ownerId: userId, name: input.name.trim().slice(0, 160), industryId: input.industryId,
-      businessModel: input.businessModel?.slice(0, 120) || null, mediaIds, description: input.description?.slice(0, 2000) || null,
-      products: input.products?.slice(0, 2000) || null, targetSegments: input.targetSegments?.slice(0, 1000) || null,
-      geographicMarkets: input.geographicMarkets?.slice(0, 500) || null, pricingNotes: input.pricingNotes?.slice(0, 1000) || null,
-      city: input.city?.slice(0, 120) || null, address: input.address?.slice(0, 300) || null,
-      revenueModel: input.revenueModel?.slice(0, 120) || null, acquisitionGoals: input.acquisitionGoals?.slice(0, 1000) || null,
-      salesCycle: input.salesCycle?.slice(0, 60) || null,
-      marketingBudgetInr: input.marketingBudgetInr && input.marketingBudgetInr > 0 ? Math.round(input.marketingBudgetInr) : null,
-      existingChannels: (input.existingChannels ?? []).slice(0, 10),
-      website: input.website?.slice(0, 300) || null, registrationNo: input.registrationNo?.slice(0, 80) || null,
-      foundedYear: input.foundedYear && input.foundedYear > 1800 && input.foundedYear <= new Date().getFullYear() ? Math.round(input.foundedYear) : null,
-      socialLinks: (input.socialLinks ?? []).filter((s) => s.trim()).slice(0, 10).map((s) => s.trim().slice(0, 300)),
-    }).returning();
+      mediaIds, ...profileValues({ ...input, existingChannels: input.existingChannels ?? [], socialLinks: input.socialLinks ?? [] }),
+    } as typeof businesses.$inferInsert).returning();
     const fullMedia = await this.mediaFor(row.mediaIds);
     return { ...row, media: fullMedia, cover: fullMedia[0] ?? null, recommendations: recommendationsFor(row.industryId) };
+  }
+
+  private async owned(userId: string, id: string) {
+    const [row] = await this.read.select().from(businesses).where(and(eq(businesses.id, id), eq(businesses.ownerId, userId))).limit(1);
+    if (!row) throw new NotFoundException("That business profile could not be found.");
+    return row;
+  }
+
+  /** Edits only the fields sent; the same cleaning (and media ownership check) as create(). */
+  async update(userId: string, id: string, input: Partial<ProfileInput>) {
+    await this.owned(userId, id);
+    if (input.name !== undefined && !input.name.trim()) throw new BadRequestException("A business name is needed.");
+    if (input.industryId !== undefined && !industryById(input.industryId)) throw new BadRequestException("Pick an industry from the list.");
+    const patch: Record<string, unknown> = { ...profileValues(input), updatedAt: new Date() };
+    if (input.name !== undefined) patch.name = input.name.trim().slice(0, 160);
+    if (input.industryId !== undefined) patch.industryId = input.industryId;
+    if (input.mediaIds !== undefined) patch.mediaIds = await this.ownMedia(userId, input.mediaIds);
+    const [row] = await this.db.update(businesses).set(patch).where(eq(businesses.id, id)).returning();
+    const fullMedia = await this.mediaFor(row.mediaIds);
+    return { ...row, media: fullMedia, cover: fullMedia[0] ?? null, recommendations: recommendationsFor(row.industryId) };
+  }
+
+  /** Paused businesses leave public browsing and seller notifications; their owner still manages them. */
+  async setStatus(userId: string, id: string, status: "active" | "paused") {
+    await this.owned(userId, id);
+    const [row] = await this.db.update(businesses).set({ status, updatedAt: new Date() }).where(eq(businesses.id, id)).returning();
+    return { id: row.id, status: row.status };
+  }
+
+  /**
+   * A signed-in member asks a business about itself (or one of its listings): becomes a lead in that
+   * business's own board, never the owner's real estate group or another business's.
+   */
+  async enquire(userId: string, id: string, input: { businessListingId?: string; message: string; phone?: string }) {
+    const [biz] = await this.read.select().from(businesses).where(eq(businesses.id, id)).limit(1);
+    if (!biz || biz.status !== "active") throw new NotFoundException("That business profile could not be found.");
+    if (biz.ownerId === userId) throw new BadRequestException("You can't send an enquiry to your own business.");
+    if (!input.message?.trim()) throw new BadRequestException("Write a short message for the business.");
+    let businessListingId: string | undefined;
+    if (input.businessListingId) {
+      const [bl] = await this.read.select({ id: businessListings.id }).from(businessListings)
+        .where(and(eq(businessListings.id, input.businessListingId), eq(businessListings.businessId, id))).limit(1);
+      if (!bl) throw new BadRequestException("That listing isn't part of this business.");
+      businessListingId = bl.id;
+    }
+    const [me] = await this.read.select({ name: users.name, phone: users.phone, email: users.email, city: users.city }).from(users).where(eq(users.id, userId)).limit(1);
+    const { lead, duplicate } = await this.leads.capture(biz.ownerId, {
+      name: me?.name, phone: input.phone || me?.phone || undefined, email: me?.email ?? undefined, city: me?.city ?? undefined,
+      source: "topsqill", sourceDetail: "Business page enquiry", note: input.message.trim().slice(0, 2000),
+      businessId: id, businessListingId,
+    });
+    return { ok: true, leadId: lead.id, duplicate };
+  }
+
+  /** Owner-only counts for the My Business dashboard. */
+  async summary(userId: string, id: string) {
+    const biz = await this.owned(userId, id);
+    const sector = industryById(biz.industryId)?.sector;
+    const count = sql<number>`count(*)`.mapWith(Number);
+    const [listingRows, leadRows, [jobRow], [reqRow]] = await Promise.all([
+      this.read.select({ status: businessListings.status, n: count }).from(businessListings).where(eq(businessListings.businessId, id)).groupBy(businessListings.status),
+      this.read.select({ stage: leads.stage, n: count }).from(leads).where(and(eq(leads.ownerId, userId), eq(leads.businessId, id))).groupBy(leads.stage),
+      this.read.select({ n: count }).from(jobs).where(and(eq(jobs.businessId, id), eq(jobs.status, "open"))),
+      sector
+        ? this.read.select({ n: count }).from(businessRequirements).where(and(eq(businessRequirements.sector, sector), eq(businessRequirements.status, "active")))
+        : Promise.resolve([{ n: 0 }]),
+    ]);
+    return {
+      listings: Object.fromEntries(listingRows.map((r) => [r.status, r.n])),
+      leads: Object.fromEntries(leadRows.map((r) => [r.stage, r.n])),
+      openJobs: jobRow?.n ?? 0,
+      openRequirementsInSector: reqRow?.n ?? 0,
+    };
   }
 
   async list(userId: string) {
@@ -121,14 +186,14 @@ export class BusinessService {
   async publicBySector(input: PublicBySectorInput) {
     const limit = Math.min(Math.max(input.limit ?? 24, 1), 50);
     const cursor = decodeCursor(input.cursor);
-    const conditions = [];
+    const conditions = [eq(businesses.status, "active")];
     if (input.sector) {
       const ids = INDUSTRIES.filter((i) => i.sector === input.sector).map((i) => i.id);
       conditions.push(inArray(businesses.industryId, ids));
     }
     if (cursor) conditions.push(or(lt(businesses.createdAt, new Date(cursor.t)), and(eq(businesses.createdAt, new Date(cursor.t)), lt(businesses.id, cursor.id)))!);
 
-    const rows = await this.read.select().from(businesses).where(conditions.length ? and(...conditions) : undefined)
+    const rows = await this.read.select().from(businesses).where(and(...conditions))
       .orderBy(desc(businesses.createdAt), desc(businesses.id)).limit(limit + 1);
     const page = rows.slice(0, limit);
     const covers = await Promise.all(page.map((r) => this.mediaFor(r.mediaIds.slice(0, 1))));
@@ -146,8 +211,27 @@ export class BusinessService {
    */
   async get(id: string, userId?: string) {
     const [row] = await this.read.select().from(businesses).where(eq(businesses.id, id)).limit(1);
-    if (!row) throw new NotFoundException("That business profile could not be found.");
+    const isOwner = !!row && !!userId && row.ownerId === userId;
+    if (!row || (row.status !== "active" && !isOwner)) throw new NotFoundException("That business profile could not be found.");
     const fullMedia = await this.mediaFor(row.mediaIds);
-    return { ...row, media: fullMedia, cover: fullMedia[0] ?? null, isOwner: !!userId && row.ownerId === userId, recommendations: recommendationsFor(row.industryId) };
+    return { ...row, media: fullMedia, cover: fullMedia[0] ?? null, isOwner, recommendations: recommendationsFor(row.industryId) };
   }
+}
+
+/** The optional profile fields, cleaned - only the keys actually present in `input`, so update() never blanks a field it wasn't sent. */
+function profileValues(input: Partial<ProfileInput>) {
+  const out: Record<string, unknown> = {};
+  const text = (k: keyof ProfileInput, max: number) => {
+    if (input[k] !== undefined) out[k] = (input[k] as string | null)?.toString().trim().slice(0, max) || null;
+  };
+  text("businessModel", 120); text("description", 2000); text("products", 2000); text("targetSegments", 1000);
+  text("geographicMarkets", 500); text("pricingNotes", 1000); text("city", 120); text("address", 300);
+  text("revenueModel", 120); text("acquisitionGoals", 1000); text("salesCycle", 60); text("website", 300); text("registrationNo", 80);
+  if (input.marketingBudgetInr !== undefined) out.marketingBudgetInr = input.marketingBudgetInr && input.marketingBudgetInr > 0 ? Math.round(input.marketingBudgetInr) : null;
+  if (input.existingChannels !== undefined) out.existingChannels = input.existingChannels.slice(0, 10);
+  if (input.foundedYear !== undefined) {
+    out.foundedYear = input.foundedYear && input.foundedYear > 1800 && input.foundedYear <= new Date().getFullYear() ? Math.round(input.foundedYear) : null;
+  }
+  if (input.socialLinks !== undefined) out.socialLinks = input.socialLinks.filter((s) => s.trim()).slice(0, 10).map((s) => s.trim().slice(0, 300));
+  return out;
 }

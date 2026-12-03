@@ -2,9 +2,12 @@ import { postActivity, jobActivityText } from "../feed/activity";
 import { Injectable, Inject, NotFoundException, ForbiddenException, ConflictException, BadRequestException } from "@nestjs/common";
 import { and, desc, eq, lt, or, sql, inArray } from "drizzle-orm";
 import { DB, DB_READ, type Database } from "../db/db.module";
-import { jobs, jobApplications, users } from "../db/schema";
+import { jobs, jobApplications, users, businesses, media } from "../db/schema";
+import { isRealEstateSeller } from "../auth/roles";
+import type { AuthUser } from "../auth/public.decorator";
 import { ClaudeService } from "../ai/claude.service";
 import { NotificationsService } from "../notifications/notifications.service";
+import { MediaService } from "../media/media.service";
 import { newId, encodeCursor, decodeCursor } from "../common/ids";
 
 export { isUniqueViolation } from "../common/db-errors";
@@ -19,6 +22,7 @@ export class JobsService {
     @Inject(DB_READ) private readonly read: Database,
     private readonly claude: ClaudeService,
     private readonly notifs: NotificationsService,
+    private readonly mediaSvc: MediaService,
   ) {}
 
   /** Turns one line ("need 2 sales managers, 4+ years, 8 to 12 LPA") into a full job post. */
@@ -52,12 +56,29 @@ Use realistic Indian salary ranges. Company: ${company}. City: ${city}. Request:
     return { ...fallback(), ...data, source };
   }
 
-  async create(userId: string, input: Partial<typeof jobs.$inferInsert> & { company?: string }) {
+  /**
+   * The business a job is posted under: business sellers must pick one of their own; real estate
+   * dealers/builders may post under their own name (businessId stays null). Returns the business row, or null.
+   */
+  private async businessFor(user: Pick<AuthUser, "id" | "type" | "isAdmin">, businessId: string | null | undefined) {
+    if (!businessId) {
+      if (!isRealEstateSeller(user) && !user.isAdmin) throw new BadRequestException("Pick which of your businesses is hiring.");
+      return null;
+    }
+    const [b] = await this.read.select({ id: businesses.id, name: businesses.name, status: businesses.status })
+      .from(businesses).where(and(eq(businesses.id, businessId), eq(businesses.ownerId, user.id))).limit(1);
+    if (!b) throw new ForbiddenException("You can only post jobs for a business you own.");
+    return b;
+  }
+
+  async create(user: Pick<AuthUser, "id" | "type" | "isAdmin">, input: Partial<typeof jobs.$inferInsert> & { company?: string }) {
+    const userId = user.id;
+    const biz = await this.businessFor(user, input.businessId);
     const [me] = await this.read.select({ name: users.name, agency: users.agency }).from(users).where(eq(users.id, userId)).limit(1);
     const id = newId();
     const [row] = await this.db.insert(jobs).values({
-      ...input, id, ownerId: userId,
-      company: input.company ?? me?.agency ?? me?.name ?? "Topsqill.ai member",
+      ...input, id, ownerId: userId, businessId: biz?.id ?? null,
+      company: biz?.name ?? input.company ?? me?.agency ?? me?.name ?? "Topsqill.ai member",
       salaryMin: input.salaryMin != null ? String(input.salaryMin) : null,
       salaryMax: input.salaryMax != null ? String(input.salaryMax) : null,
     } as typeof jobs.$inferInsert).returning();
@@ -65,20 +86,26 @@ Use realistic Indian salary ranges. Company: ${company}. City: ${city}. Request:
     return row;
   }
 
-  async update(userId: string, id: string, patch: Record<string, unknown>) {
+  async update(user: Pick<AuthUser, "id" | "type" | "isAdmin">, id: string, patch: Record<string, unknown>) {
+    const userId = user.id;
     const job = await this.get(id);
     if (job.ownerId !== userId) throw new ForbiddenException("You can only edit your own job posts.");
     const allowed = ["title", "category", "city", "company", "locality", "employment", "workMode", "openings", "expMin", "expMax",
       "salaryMin", "salaryMax", "incentives", "skills", "summary", "responsibilities", "requirements", "status"];
     const data: Record<string, unknown> = {};
     for (const k of allowed) if (patch[k] !== undefined) data[k] = patch[k];
+    if (patch.businessId !== undefined) {
+      const biz = await this.businessFor(user, patch.businessId as string | null);
+      data.businessId = biz?.id ?? null;
+      if (biz) data.company = biz.name;
+    }
     if (!Object.keys(data).length) return job;
     for (const k of ["salaryMin", "salaryMax"]) if (k in data) data[k] = data[k] == null ? null : String(data[k]);
     const [row] = await this.db.update(jobs).set(data as Partial<typeof jobs.$inferInsert>).where(eq(jobs.id, id)).returning();
     return row;
   }
 
-  async list(q: { city?: string; category?: string; search?: string; cursor?: string; limit?: number }) {
+  async list(q: { city?: string; category?: string; search?: string; cursor?: string; limit?: number; businessId?: string }) {
     const limit = Math.min(Math.max(q.limit ?? 20, 1), 50);
     const cur = decodeCursor(q.cursor);
     const where = [eq(jobs.status, "open")];
@@ -87,6 +114,9 @@ Use realistic Indian salary ranges. Company: ${company}. City: ${city}. Request:
     if (q.search) where.push(sql`to_tsvector('simple', ${jobs.title} || ' ' || ${jobs.company} || ' ' || ${jobs.city}) @@ plainto_tsquery('simple', ${q.search})`);
     if (cur) where.push(or(lt(jobs.createdAt, new Date(cur.t)), and(eq(jobs.createdAt, new Date(cur.t)), lt(jobs.id, cur.id))!)!);
 
+    if (q.businessId) where.push(eq(jobs.businessId, q.businessId));
+    // A paused business's jobs leave the public board with it.
+    where.push(sql`(${jobs.businessId} is null or exists (select 1 from businesses b where b.id = ${jobs.businessId} and b.status = 'active'))`);
     const rows = await this.read.select().from(jobs).where(and(...where))
       .orderBy(desc(jobs.createdAt), desc(jobs.id)).limit(limit + 1);
     const hasMore = rows.length > limit;
@@ -98,6 +128,26 @@ Use realistic Indian salary ranges. Company: ${company}. City: ${city}. Request:
     const [row] = await this.read.select().from(jobs).where(eq(jobs.id, id)).limit(1);
     if (!row) throw new NotFoundException("That job is no longer available.");
     return row;
+  }
+
+  /** A job with the business that's hiring, for its public page. */
+  async getWithBusiness(id: string) {
+    const row = await this.get(id);
+    if (!row.businessId) return { ...row, business: null };
+    const [b] = await this.read.select({ id: businesses.id, name: businesses.name, status: businesses.status, mediaIds: businesses.mediaIds })
+      .from(businesses).where(eq(businesses.id, row.businessId)).limit(1);
+    if (!b) return { ...row, business: null };
+    const [cover] = b.mediaIds.length ? await this.read.select().from(media).where(eq(media.id, b.mediaIds[0])).limit(1) : [];
+    return { ...row, business: { id: b.id, name: b.name, status: b.status, cover: cover ? this.mediaSvc.publicView(cover) : null } };
+  }
+
+  /** My own job posts (any status), optionally just one business's - for the My Business dashboard. */
+  async mine(userId: string, businessId?: string) {
+    const where = [eq(jobs.ownerId, userId)];
+    if (businessId === "realestate") where.push(sql`${jobs.businessId} is null`);
+    else if (businessId) where.push(eq(jobs.businessId, businessId));
+    const rows = await this.read.select().from(jobs).where(and(...where)).orderBy(desc(jobs.createdAt)).limit(200);
+    return { items: rows };
   }
 
   /** How well the member fits the role, with reasons they can act on. */

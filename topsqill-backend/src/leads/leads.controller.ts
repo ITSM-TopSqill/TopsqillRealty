@@ -18,6 +18,13 @@ class CreateLeadDto {
   @IsOptional() @IsString() timeline?: string;
   @IsOptional() @IsString() note?: string;
   @IsOptional() @IsBoolean() otpVerified?: boolean;
+  /** File it under one of my businesses; omitted = my real estate group. */
+  @IsOptional() @IsString() businessId?: string;
+}
+class ScopeDto {
+  @IsOptional() @IsString() assignee?: string;
+  /** A business id I own, or "realestate" for my leads with no business. */
+  @IsOptional() @IsString() @MaxLength(36) business?: string;
 }
 class StageDto { @IsIn(["new", "contacted", "site_visit", "negotiation", "booked", "lost"]) stage: Stage; }
 class NoteDto {
@@ -36,19 +43,24 @@ export class LeadsController {
   constructor(private readonly svc: LeadsService) {}
 
   @Get() @ApiOperation({ summary: "My CRM board, grouped by stage" })
-  board(@CurrentUser() user: AuthUser, @Query("assignee") assignee?: string) {
-    return this.svc.board(user.id, assignee);
+  board(@CurrentUser() user: AuthUser, @Query() q: ScopeDto) {
+    return this.svc.board(user.id, q.assignee, q.business);
   }
 
   @Get("stats")
-  stats(@CurrentUser() user: AuthUser) { return this.svc.stats(user.id); }
+  stats(@CurrentUser() user: AuthUser, @Query() q: ScopeDto) { return this.svc.stats(user.id, q.business); }
+
+  @Get(":id/locate") @ApiOperation({ summary: "Which business (if any) a lead belongs to - resolves old /leads?lead= links" })
+  locate(@CurrentUser() user: AuthUser, @Param("id") id: string) { return this.svc.locate(user.id, id); }
 
   @Get(":id")
   get(@CurrentUser() user: AuthUser, @Param("id") id: string) { return this.svc.get(user.id, id); }
 
   @Post() @ApiOperation({ summary: "Add a lead by hand" })
-  create(@CurrentUser() user: AuthUser, @Body() dto: CreateLeadDto) {
-    return this.svc.capture(user.id, { ...dto, source: dto.source ?? "manual" });
+  async create(@CurrentUser() user: AuthUser, @Body() dto: CreateLeadDto) {
+    const businessId = dto.businessId && dto.businessId !== "realestate" ? dto.businessId : undefined;
+    if (businessId) await this.svc.scopeWhere(user.id, businessId);
+    return this.svc.capture(user.id, { ...dto, businessId, source: dto.source ?? "manual" });
   }
 
   @Post(":id/stage")

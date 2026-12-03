@@ -66,7 +66,7 @@ export class BusinessRequirementsService {
       .select({ ownerId: businesses.ownerId, name: businesses.name, listingCount: sql<number>`count(${businessListings.id})`.mapWith(Number) })
       .from(businesses)
       .leftJoin(businessListings, and(eq(businessListings.businessId, businesses.id), eq(businessListings.status, "active")))
-      .where(inArray(businesses.industryId, industryIds))
+      .where(and(inArray(businesses.industryId, industryIds), eq(businesses.status, "active")))
       .groupBy(businesses.id)
       .orderBy(desc(sql`count(${businessListings.id})`), desc(businesses.createdAt))
       .limit(NOTIFY_TOP_N);
