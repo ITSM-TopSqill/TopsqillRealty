@@ -150,11 +150,9 @@ img{max-width:100%}
   .g3{grid-template-columns:minmax(0,1fr) 300px}
   .g3 .left{display:none}
 }
-.mobile-only{display:none}
 @media (max-width:860px){
   .g3,.g2{grid-template-columns:minmax(0,1fr)}
   .g3 .right,.g2 .left{display:none}
-  .mobile-only{display:block}
   .tabs{display:none}
   .logo-word{display:none}
   .chat{grid-template-columns:1fr}
