@@ -848,18 +848,27 @@ export const businesses = pgTable("businesses", {
   name: varchar("name", { length: 160 }).notNull(),
   industryId: varchar("industry_id", { length: 60 }).notNull(),
   businessModel: varchar("business_model", { length: 120 }),
-  // Shown on this business's own public page - a logo/cover photo, same media pipeline every listing uses.
-  coverMediaId: varchar("cover_media_id", { length: 36 }),
+  // Photos, videos and a brochure/PDF on this business's own public page - same media pipeline every
+  // listing uses, same Gallery/PlansAndDocs components real-estate listings already render with.
+  mediaIds: jsonb("media_ids").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
   description: text("description"),
   products: text("products"),
   targetSegments: text("target_segments"),
   geographicMarkets: text("geographic_markets"),
+  // Where the business itself is - distinct from geographicMarkets (where it sells/serves).
+  city: varchar("city", { length: 120 }),
+  address: varchar("address", { length: 300 }),
   pricingNotes: text("pricing_notes"),
   revenueModel: varchar("revenue_model", { length: 120 }),
   acquisitionGoals: text("acquisition_goals"),
   salesCycle: varchar("sales_cycle", { length: 60 }),
   marketingBudgetInr: bigint("marketing_budget_inr", { mode: "number" }),
   existingChannels: jsonb("existing_channels").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+  // Trust signals shown on the public page - displayed as-is, never independently verified.
+  website: varchar("website", { length: 300 }),
+  registrationNo: varchar("registration_no", { length: 80 }),
+  foundedYear: integer("founded_year"),
+  socialLinks: jsonb("social_links").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
   // Autonomous Growth Strategist (Module 13): off by default - a member opts in per business.
   autonomousGrowthEnabled: boolean("autonomous_growth_enabled").notNull().default(false),
   autonomousGrowthIntervalDays: integer("autonomous_growth_interval_days").notNull().default(7),

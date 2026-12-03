@@ -53,24 +53,25 @@ describe("universal industry taxonomy", () => {
 });
 
 function makeBusinessService(claudeAvailable: boolean, opts: { business?: Record<string, unknown> | null; media?: Record<string, unknown>[]; businesses?: Record<string, unknown>[] } = {}) {
-  const calls: unknown[] = [];
   const inserted: Record<string, unknown>[] = [];
   const read = {
     select: () => ({
       from: () => ({
-        where: () => ({
-          limit: () => {
-            calls.push(1);
-            if (calls.length === 1 && opts.business !== undefined) return Promise.resolve(opts.business ? [opts.business] : []);
-            return Promise.resolve(opts.media ?? []);
-          },
-          orderBy: () => ({ limit: () => Promise.resolve(opts.businesses ?? []) }),
-        }),
+        // Three call shapes share this one where(): awaited directly it's a media lookup
+        // (ownMedia/mediaFor - no DB-level FK here, just an id-in-list check), .limit(1) is
+        // the single-business-row lookup, .orderBy().limit() is the sector-browse list.
+        where: () => {
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          const thenable: any = Promise.resolve(opts.media ?? []);
+          thenable.limit = () => Promise.resolve(opts.business !== undefined ? (opts.business ? [opts.business] : []) : []);
+          thenable.orderBy = () => ({ limit: () => Promise.resolve(opts.businesses ?? []) });
+          return thenable;
+        },
       }),
     }),
   };
   const db = {
-    insert: () => ({ values: (v: Record<string, unknown>) => { inserted.push(v); return { returning: () => Promise.resolve([{ id: "biz1", ...v }]) }; } }),
+    insert: () => ({ values: (v: Record<string, unknown>) => { inserted.push(v); return { returning: () => Promise.resolve([{ id: "biz1", mediaIds: [], ...v }]) }; } }),
   };
   const claude = { available: claudeAvailable, enabledFor: vi.fn().mockResolvedValue(claudeAvailable), json: vi.fn() };
   const mediaSvc = { publicView: (m: { id: string }) => ({ id: m.id, urls: { card_jpeg: `https://cdn/${m.id}.jpg` } }) };
@@ -93,23 +94,39 @@ describe("BusinessService.draftFromDescription", () => {
   });
 });
 
-describe("BusinessService.create - cover photo", () => {
-  it("only keeps a cover photo this owner actually has, never someone else's or a private file", async () => {
-    const { svc, inserted } = makeBusinessService(false, { media: [{ id: "m1", ownerId: "u1", groupName: "logo" }] });
-    const row = await svc.create("u1", { name: "StrideWell", industryId: "ecommerce_general", coverMediaId: "m1" });
-    expect(inserted[0].coverMediaId).toBe("m1");
+describe("BusinessService.create - gallery and trust fields", () => {
+  it("only keeps media this owner actually has, never someone else's or a private file - first item is the cover", async () => {
+    const { svc, inserted } = makeBusinessService(false, { media: [{ id: "m1", ownerId: "u1", groupName: "logo" }, { id: "m2", ownerId: "u1", groupName: null }] });
+    const row = await svc.create("u1", { name: "StrideWell", industryId: "ecommerce_general", mediaIds: ["m1", "m2"] });
+    expect(inserted[0].mediaIds).toEqual(["m1", "m2"]);
     expect(row.cover).toEqual({ id: "m1", urls: { card_jpeg: "https://cdn/m1.jpg" } });
+    expect(row.media).toHaveLength(2);
   });
 
-  it("drops a cover photo that belongs to someone else", async () => {
-    const { svc, inserted } = makeBusinessService(false, { media: [{ id: "m1", ownerId: "someone-else", groupName: "logo" }] });
-    await svc.create("u1", { name: "StrideWell", industryId: "ecommerce_general", coverMediaId: "m1" });
-    expect(inserted[0].coverMediaId).toBeNull();
+  it("drops media that belongs to someone else or is private", async () => {
+    const { svc, inserted } = makeBusinessService(false, { media: [{ id: "m1", ownerId: "someone-else", groupName: null }, { id: "m2", ownerId: "u1", groupName: "private" }] });
+    await svc.create("u1", { name: "StrideWell", industryId: "ecommerce_general", mediaIds: ["m1", "m2"] });
+    expect(inserted[0].mediaIds).toEqual([]);
+  });
+
+  it("saves location and trust-signal fields, rejecting an implausible founded year", async () => {
+    const { svc, inserted } = makeBusinessService(false, {});
+    const row = await svc.create("u1", {
+      name: "StrideWell", industryId: "ecommerce_general", city: "Mumbai", address: "123 MG Road",
+      website: "https://stridewell.example", registrationNo: "GST123", foundedYear: 2045, socialLinks: ["https://instagram.com/stridewell", "  "],
+    });
+    expect(inserted[0].city).toBe("Mumbai");
+    expect(inserted[0].address).toBe("123 MG Road");
+    expect(inserted[0].website).toBe("https://stridewell.example");
+    expect(inserted[0].registrationNo).toBe("GST123");
+    expect(inserted[0].foundedYear).toBeNull(); // 2045 is beyond the current year, so it's dropped rather than trusted blindly
+    expect(inserted[0].socialLinks).toEqual(["https://instagram.com/stridewell"]); // the blank entry is dropped
+    expect(row.name).toBe("StrideWell");
   });
 });
 
 describe("BusinessService.get - public page", () => {
-  const biz = { id: "b1", ownerId: "u1", industryId: "ecommerce_general", coverMediaId: null };
+  const biz = { id: "b1", ownerId: "u1", industryId: "ecommerce_general", mediaIds: [] };
 
   it("reports isOwner: true for the owner", async () => {
     const { svc } = makeBusinessService(false, { business: biz });
@@ -134,7 +151,7 @@ describe("BusinessService.get - public page", () => {
 
 describe("BusinessService.publicBySector", () => {
   it("lists businesses with a resolved cover and industry label, newest first", async () => {
-    const rows = [{ id: "b1", name: "StrideWell", industryId: "ecommerce_general", coverMediaId: null, createdAt: new Date() }];
+    const rows = [{ id: "b1", name: "StrideWell", industryId: "ecommerce_general", mediaIds: [], createdAt: new Date() }];
     const { svc } = makeBusinessService(false, { businesses: rows });
     const { items } = await svc.publicBySector({ sector: "ecommerce" });
     expect(items).toEqual([{ id: "b1", name: "StrideWell", industryId: "ecommerce_general", industryLabel: expect.any(String), cover: null }]);

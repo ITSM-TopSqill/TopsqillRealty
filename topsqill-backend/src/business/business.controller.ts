@@ -49,7 +49,13 @@ class CreateBusinessDto {
   @IsOptional() @IsString() @MaxLength(60) salesCycle?: string;
   @IsOptional() @IsInt() @Min(1) marketingBudgetInr?: number;
   @IsOptional() @IsArray() @ArrayMaxSize(10) @IsString({ each: true }) existingChannels?: string[];
-  @IsOptional() @IsString() coverMediaId?: string;
+  @IsOptional() @IsArray() @ArrayMaxSize(12) @IsString({ each: true }) mediaIds?: string[];
+  @IsOptional() @IsString() @MaxLength(120) city?: string;
+  @IsOptional() @IsString() @MaxLength(300) address?: string;
+  @IsOptional() @IsString() @MaxLength(300) website?: string;
+  @IsOptional() @IsString() @MaxLength(80) registrationNo?: string;
+  @IsOptional() @IsInt() @Min(1800) foundedYear?: number;
+  @IsOptional() @IsArray() @ArrayMaxSize(10) @IsString({ each: true }) socialLinks?: string[];
 }
 
 class CreateGenericCampaignDto {
