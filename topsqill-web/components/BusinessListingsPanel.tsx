@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { clientApi } from "@/lib/api";
 import { MediaUploader, type UploadedItem } from "./MediaUploader";
+import { MediaSources } from "./MediaSources";
 import { imageUrl } from "@/lib/format";
 import type { Media } from "@/lib/types";
 
@@ -136,6 +137,9 @@ export function BusinessListingsPanel({ businessId }: { businessId: string }) {
           </div>
           <div>
             <label className="small" style={{ display: "block", marginBottom: 4, fontWeight: 700 }}>Photos and video *</label>
+            {/* Already posted these on Instagram or Facebook, or have them on your phone? Pick them instead of re-uploading. */}
+            <MediaSources room={10 - media.length} have={media.map((m) => m.mediaId)}
+              onAdd={(added) => setMedia((prev) => [...prev, ...added.filter((a) => !prev.some((x) => x.mediaId === a.mediaId))].slice(0, 10))} />
             <MediaUploader items={media} onChange={setMedia} max={10} coverFirst accept="image/*,video/*" title="Add photos (at least one) and a video"
               hint="Several clear photos from different angles work best. The first photo is the cover, shown in search and on the wall." compact />
           </div>

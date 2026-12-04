@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { clientApi } from "@/lib/api";
 import { MediaUploader, type UploadedItem } from "./MediaUploader";
+import { MediaSources } from "./MediaSources";
 import type { Media } from "@/lib/types";
 
 /** A saved business, to edit instead of creating a new one. */
@@ -120,6 +121,8 @@ export function NewBusiness({ business }: { business?: ExistingBusiness } = {}) 
       <div className="col" style={{ gap: 14 }}>
         <div className="field">
           <label>Photos & videos</label>
+          <MediaSources room={11 - gallery.length} have={gallery.map((m) => m.mediaId)}
+            onAdd={(added) => setGallery((prev) => [...prev, ...added.filter((a) => !prev.some((x) => x.mediaId === a.mediaId))].slice(0, 11))} />
           <MediaUploader items={gallery} onChange={setGallery} max={11} coverFirst accept="image/*,video/*"
             title="Add photos and videos" hint="The first photo is the cover, shown at the top of your business's public page." />
         </div>
