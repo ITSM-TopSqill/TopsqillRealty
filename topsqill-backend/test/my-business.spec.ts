@@ -9,6 +9,7 @@ import { isSeller, assertSeller, isRealEstateSeller } from "../src/auth/roles";
 import { BusinessService } from "../src/business/business.service";
 import { LeadsService } from "../src/leads/leads.service";
 import { JobsService } from "../src/jobs/jobs.service";
+import { BusinessListingsService } from "../src/business/business-listings.service";
 
 /** A query-builder stand-in: each select() call resolves to the next fixture in `queue`. */
 function queued(queue: unknown[][]) {
@@ -161,5 +162,28 @@ describe("JobsService - jobs belong to a business", () => {
     await svc.create({ id: "u1", type: "dealer", isAdmin: false }, { title: "Sales" });
     expect(inserted[0].businessId).toBeNull();
     expect(inserted[0].company).toBe("Ravi Realty");
+  });
+});
+
+describe("BusinessListingsService.publicGet - a listing's own public page", () => {
+  const row = (listingStatus: string, businessStatus: string) => ({
+    listing: { id: "l1", ownerId: "owner", businessId: "b1", name: "Chocolate Truffle Cake", fieldGroup: "booking", status: listingStatus,
+      fields: { priceInr: 1200, highlights: "Eggless option" }, description: null, mediaIds: [], createdAt: new Date() },
+    business: { id: "b1", name: "Test Pastry Co", industryId: "restaurants_cafes", status: businessStatus, city: "Mumbai", mediaIds: [] },
+  });
+  const make = (r: unknown) => new BusinessListingsService({} as never, queued([[r]]) as never, { publicView: (m: unknown) => m } as never);
+
+  it("shows a live listing to anyone, with its fields labelled", async () => {
+    const res = await make(row("active", "active")).publicGet("l1", undefined);
+    expect(res.name).toBe("Chocolate Truffle Cake");
+    expect(res.details.map((d: { label: string }) => d.label)).toEqual(["Price", "Highlights"]);
+    expect(res.business.name).toBe("Test Pastry Co");
+    expect(res.isOwner).toBe(false);
+  });
+
+  it("hides an unpublished listing, or one of a paused business, from everyone but its owner", async () => {
+    await expect(make(row("paused", "active")).publicGet("l1", "buyer")).rejects.toThrow(/could not be found/);
+    await expect(make(row("active", "paused")).publicGet("l1", undefined)).rejects.toThrow(/could not be found/);
+    expect((await make(row("paused", "active")).publicGet("l1", "owner")).isOwner).toBe(true);
   });
 });

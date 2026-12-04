@@ -11,7 +11,7 @@ export function BusinessListingCard({ listing: l }: { listing: PublicBusinessLis
   const url = imageUrl(l.cover, "card");
   const [primary, ...rest] = (l.summary ?? "").split(" · ");
   return (
-    <Link href={`/business/${l.businessId}`} className="card lc" style={{ textDecoration: "none" }}>
+    <Link href={`/business-listings/${l.id}`} className="card lc" style={{ textDecoration: "none" }}>
       <div className="art">
         {url
           ? <img src={url} alt={l.name} loading="lazy" />
@@ -31,7 +31,7 @@ export function BusinessListingCard({ listing: l }: { listing: PublicBusinessLis
         ) : null}
         <div className="lf">
           <span style={{ flex: 1, minWidth: 0, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-            View business →
+            View details →
           </span>
           <span className="muted small">{timeAgo(l.createdAt)}</span>
         </div>

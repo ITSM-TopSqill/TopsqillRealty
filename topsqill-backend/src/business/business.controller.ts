@@ -152,6 +152,9 @@ export class BusinessController {
   @Public() @Get("public-listings") @ApiOperation({ summary: "Every active listing, from every business, across every account - filterable by sector, like real estate search" })
   publicListings(@Query() dto: PublicListingsQueryDto) { return this.listings.publicList(dto); }
 
+  @Public() @Get("public-listings/:listingId") @ApiOperation({ summary: "One live business listing's own public page: photos, labelled fields and the business behind it" })
+  publicListing(@CurrentUser() user: AuthUser | undefined, @Param("listingId") listingId: string) { return this.listings.publicGet(listingId, user?.id); }
+
   @Public() @Get("public") @ApiOperation({ summary: "Browse by business rather than by listing: every business in a sector, newest first" })
   publicBusinesses(@Query() dto: PublicBusinessesQueryDto) { return this.svc.publicBySector(dto); }
 

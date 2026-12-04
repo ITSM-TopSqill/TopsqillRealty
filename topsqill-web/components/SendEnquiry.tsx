@@ -5,19 +5,23 @@ import Link from "next/link";
 import { clientApi } from "@/lib/api";
 
 /** Ask a business about itself or one of its listings - it lands as a lead on that business's own board. */
-export function SendEnquiry({ businessId, businessName, signedIn, listings = [] }: {
+export function SendEnquiry({ businessId, businessName, signedIn, listings = [], listingId: fixedListing, returnTo }: {
   businessId: string; businessName: string; signedIn: boolean; listings?: { id: string; name: string }[];
+  /** Asking about this one listing (its own page): no "About" picker. */
+  listingId?: string;
+  /** Where sign-in should come back to. */
+  returnTo?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [message, setMessage] = useState("");
   const [phone, setPhone] = useState("");
-  const [listingId, setListingId] = useState("");
+  const [listingId, setListingId] = useState(fixedListing ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [sent, setSent] = useState(false);
 
   if (!signedIn) {
-    return <Link href={`/signin?next=/business/${businessId}`} className="btn btn-ai">Sign in to send an enquiry</Link>;
+    return <Link href={`/signin?next=${encodeURIComponent(returnTo ?? `/business/${businessId}`)}`} className="btn btn-ai">Sign in to send an enquiry</Link>;
   }
   if (sent) {
     return <p className="small" role="status" style={{ fontWeight: 700, color: "#0E8F5B" }}>✓ Enquiry sent. {businessName} will get back to you.</p>;
@@ -39,7 +43,7 @@ export function SendEnquiry({ businessId, businessName, signedIn, listings = [] 
   return (
     <div className="card pad col" style={{ gap: 10, maxWidth: 520 }}>
       <b>Send an enquiry to {businessName}</b>
-      {listings.length ? (
+      {listings.length && !fixedListing ? (
         <div className="field" style={{ margin: 0 }}>
           <label htmlFor="enq-listing">About</label>
           <select id="enq-listing" value={listingId} onChange={(e) => setListingId(e.target.value)}>

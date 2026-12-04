@@ -83,6 +83,37 @@ export class BusinessListingsService {
     return row;
   }
 
+  /**
+   * One listing's own public page: its photos, every field labelled the way the listing form labels it,
+   * and the business behind it. Only a live listing of a live business is public; its owner can always see it.
+   */
+  async publicGet(id: string, userId?: string) {
+    const [row] = await this.read.select({ listing: businessListings, business: businesses }).from(businessListings)
+      .innerJoin(businesses, eq(businesses.id, businessListings.businessId)).where(eq(businessListings.id, id)).limit(1);
+    const isOwner = !!row && !!userId && row.listing.ownerId === userId;
+    if (!row || (!isOwner && (row.listing.status !== "active" || row.business.status !== "active"))) {
+      throw new NotFoundException("That listing could not be found.");
+    }
+    const { listing: l, business: b } = row;
+    const schema = FIELD_GROUP_SCHEMAS[l.fieldGroup as keyof typeof FIELD_GROUP_SCHEMAS] ?? [];
+    const details = schema
+      .filter((f) => l.fields?.[f.key] !== undefined && l.fields?.[f.key] !== null && l.fields?.[f.key] !== "")
+      .map((f) => ({ key: f.key, label: f.label.replace(/\s*\(.*\)\s*$/, ""), type: f.type, value: l.fields[f.key] }));
+    const mediaIds = [...new Set([...(l.mediaIds ?? []), ...(b.mediaIds ?? []).slice(0, 1)])];
+    const mediaRows = mediaIds.length ? await this.read.select().from(media).where(inArray(media.id, mediaIds)) : [];
+    const byId = new Map(mediaRows.map((m) => [m.id, this.mediaSvc.publicView(m)]));
+    const gallery = (l.mediaIds ?? []).map((m) => byId.get(m)).filter(Boolean);
+    const industry = INDUSTRIES.find((i) => i.id === b.industryId);
+    return {
+      id: l.id, name: l.name, description: l.description, fieldGroup: l.fieldGroup, status: l.status, createdAt: l.createdAt,
+      summary: businessListingSummaryLine(l), details, media: gallery, isOwner,
+      business: {
+        id: b.id, name: b.name, city: b.city, industryLabel: industry?.label ?? null, status: b.status,
+        cover: b.mediaIds?.[0] ? byId.get(b.mediaIds[0]) ?? null : null,
+      },
+    };
+  }
+
   async update(userId: string, id: string, input: UpdateInput) {
     const row = await this.get(userId, id);
     const patch: Record<string, unknown> = { updatedAt: new Date() };

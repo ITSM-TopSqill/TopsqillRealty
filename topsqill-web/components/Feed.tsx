@@ -318,11 +318,11 @@ function RefCard({ r, mine }: { r: PostRef; mine: boolean }) {
   }
   if (r.type === "business_listing") {
     return (
-      <Link href={`/business/${r.businessId}`} style={{ display: "grid", gap: 4, marginTop: 12, border: "1.5px solid var(--line)", borderRadius: 14, padding: "10px 12px", color: "inherit" }}>
+      <Link href={`/business-listings/${r.id}`} style={{ display: "grid", gap: 4, marginTop: 12, border: "1.5px solid var(--line)", borderRadius: 14, padding: "10px 12px", color: "inherit" }}>
         <div className="spread" style={{ gap: 8 }}><b style={{ fontSize: 16 }}>{r.name}</b>{tag}</div>
         <div style={{ fontWeight: 700 }}>{r.businessName}</div>
         <div className="small muted">{LISTING_GROUP_LABEL[r.fieldGroup] ?? r.fieldGroup}{r.summary ? ` · ${r.summary}` : ""}</div>
-        <span className="small" style={{ color: "var(--vio)", fontWeight: 800 }}>View business →</span>
+        <span className="small" style={{ color: "var(--vio)", fontWeight: 800 }}>View listing →</span>
       </Link>
     );
   }

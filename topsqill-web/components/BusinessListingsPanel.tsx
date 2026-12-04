@@ -126,7 +126,7 @@ export function BusinessListingsPanel({ businessId }: { businessId: string }) {
                   <img src={imageUrl(l.cover, "thumb")!} alt="" style={{ width: 36, height: 36, borderRadius: 8, objectFit: "cover" }} />
                 ) : null}
                 <div>
-                  <b className="small">{l.name}</b>
+                  <a href={`/business-listings/${l.id}`} className="small" style={{ fontWeight: 800 }}>{l.name}</a>
                   <span className="small muted" style={{ marginLeft: 8 }}>{l.status}</span>
                 </div>
               </div>
