@@ -7,7 +7,7 @@ vi.hoisted(() => {
 
 import { realtyBusinessFor } from "../src/business/realty-business";
 import { isRealtyIndustry, industryById } from "../src/business/industries";
-import { businessListingCreatives, ctaFor } from "../src/campaigns/business-creatives";
+import { businessListingCreatives, ctaFor, fit, fitCreatives, businessForecast } from "../src/campaigns/business-creatives";
 
 function fakeDb(selects: unknown[][]) {
   const inserted: Record<string, unknown>[] = [];
@@ -76,5 +76,43 @@ describe("ad copy for a business listing", () => {
     expect(ad.whatsappTemplate).toContain("{{1}}");
     expect(ad.headlines.every((h) => h.length <= 40)).toBe(true);
     expect(ad.googleAd.headlines.every((h) => h.length <= 30)).toBe(true);
+  });
+});
+
+
+describe("ads that fit every platform", () => {
+  it("cuts text at a word boundary, never mid-word", () => {
+    expect(fit("Bestselling celebration cake, 1.5 kg at ₹1,850. Custom message on a chocolate plaque. Order now please", 90).length).toBeLessThanOrEqual(90);
+    expect(fit("Black Forest Cake Mumbai Fresh", 20)).toBe("Black Forest Cake");
+    expect(fit("short", 30)).toBe("short");
+  });
+
+  it("holds AI copy to Meta's and Google's limits", () => {
+    const long = "x ".repeat(200);
+    const cr = fitCreatives({ headlines: [long, long, long, long], primaryTexts: [long], googleAd: { headlines: [long], descriptions: [long] } });
+    expect(cr.headlines).toHaveLength(3);
+    expect((cr.headlines as string[]).every((h) => h.length <= 40)).toBe(true);
+    expect((cr.primaryTexts as string[])[0].length).toBeLessThanOrEqual(280);
+    const g = cr.googleAd as { headlines: string[]; descriptions: string[] };
+    expect(g.headlines[0].length).toBeLessThanOrEqual(30);
+    expect(g.descriptions[0].length).toBeLessThanOrEqual(90);
+  });
+});
+
+describe("forecast for a business campaign", () => {
+  it("turns a budget into reach, leads and cost per lead, by sector", () => {
+    const f = businessForecast(6000, "hospitality");
+    expect(f.reach).toBeGreaterThan(10000);
+    expect(f.leads).toBeGreaterThan(0);
+    expect(f.costPerLead).toBe(Math.round(6000 / f.leads));
+    expect(f.qualified).toBeLessThanOrEqual(f.leads);
+  });
+
+  it("expects pricier leads for B2B than for a cafe", () => {
+    expect(businessForecast(10000, "b2b").costPerLead).toBeGreaterThan(businessForecast(10000, "hospitality").costPerLead);
+  });
+
+  it("never forecasts zero leads", () => {
+    expect(businessForecast(500, "finance").leads).toBeGreaterThanOrEqual(1);
   });
 });

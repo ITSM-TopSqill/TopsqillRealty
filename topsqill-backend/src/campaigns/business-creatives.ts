@@ -52,3 +52,65 @@ export function businessListingCreatives({ businessName, city, industry, listing
     whatsappTemplate: `Hi {{1}}, thanks for your interest in ${listing.name}${price ? ` (${price})` : ""} from ${businessName}. ${whatsapp}`,
   };
 }
+
+/** Cuts text to a platform's limit at a word boundary, so an ad never goes out with half a word. */
+export function fit(text: unknown, max: number): string {
+  const s = String(text ?? "").replace(/\s+/g, " ").trim();
+  if (s.length <= max) return s;
+  const cut = s.slice(0, max + 1);
+  const space = cut.lastIndexOf(" ");
+  return (space > max * 0.6 ? cut.slice(0, space) : s.slice(0, max)).replace(/[\s,.;:–-]+$/, "");
+}
+
+/**
+ * Meta and Google reject ads over their character limits. Whatever the AI (or the fallback) wrote is
+ * held to them: 40 for a Meta headline, 280 for its text, 30 for a Google headline, 90 for a description.
+ */
+export function fitCreatives<T extends Record<string, unknown>>(cr: T): T {
+  const out: Record<string, unknown> = { ...cr };
+  const list = (v: unknown) => (Array.isArray(v) ? v : []);
+  out.headlines = list(cr.headlines).map((h) => fit(h, 40)).filter(Boolean).slice(0, 3);
+  out.primaryTexts = list(cr.primaryTexts).map((t) => fit(t, 280)).filter(Boolean).slice(0, 2);
+  const g = (cr.googleAd ?? {}) as Record<string, unknown>;
+  out.googleAd = {
+    headlines: list(g.headlines).map((h) => fit(h, 30)).filter(Boolean).slice(0, 15),
+    descriptions: list(g.descriptions).map((d) => fit(d, 90)).filter(Boolean).slice(0, 4),
+  };
+  if (typeof cr.whatsappTemplate === "string") out.whatsappTemplate = fit(cr.whatsappTemplate, 1000);
+  return out as T;
+}
+
+/**
+ * What a budget is likely to buy for a local business, by sector: typical Indian Meta/Google benchmarks
+ * (cost per thousand views, click rate, share of clicks that enquire, share of enquiries worth a reply).
+ * An estimate to plan with, shown as "Forecast"; real numbers replace it once the ads run.
+ */
+const BENCH: Partial<Record<Sector, { cpm: number; ctr: number; cvr: number; q: number }>> = {
+  realty: { cpm: 160, ctr: 0.009, cvr: 0.06, q: 0.35 },
+  hospitality: { cpm: 90, ctr: 0.015, cvr: 0.07, q: 0.55 },
+  ecommerce: { cpm: 90, ctr: 0.014, cvr: 0.05, q: 0.5 },
+  entertainment: { cpm: 90, ctr: 0.014, cvr: 0.06, q: 0.5 },
+  healthcare: { cpm: 120, ctr: 0.011, cvr: 0.06, q: 0.55 },
+  education: { cpm: 120, ctr: 0.011, cvr: 0.05, q: 0.45 },
+  home_services: { cpm: 110, ctr: 0.012, cvr: 0.07, q: 0.55 },
+  automotive: { cpm: 130, ctr: 0.01, cvr: 0.04, q: 0.4 },
+  finance: { cpm: 150, ctr: 0.008, cvr: 0.03, q: 0.35 },
+  b2b: { cpm: 160, ctr: 0.008, cvr: 0.03, q: 0.4 },
+  technology: { cpm: 150, ctr: 0.009, cvr: 0.035, q: 0.4 },
+};
+const DEFAULT_BENCH = { cpm: 110, ctr: 0.012, cvr: 0.05, q: 0.5 };
+
+export function businessForecast(budgetInr: number, sector: Sector | undefined) {
+  const b = (sector && BENCH[sector]) || DEFAULT_BENCH;
+  const impressions = (budgetInr / b.cpm) * 1000;
+  const clicks = Math.round(impressions * b.ctr);
+  const leads = Math.max(1, Math.round(clicks * b.cvr));
+  const qualified = Math.max(1, Math.round(leads * b.q));
+  return {
+    reach: Math.round(impressions / 1.8),          // people see an ad about 1.8 times over a campaign
+    clicks, leads, qualified,
+    qualifiedRatePct: Math.round(b.q * 100),
+    costPerLead: Math.round(budgetInr / leads),
+    costPerQualifiedLead: Math.round(budgetInr / qualified),
+  };
+}

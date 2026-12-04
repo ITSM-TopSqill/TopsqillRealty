@@ -4,14 +4,19 @@ import { useState } from "react";
 import { clientApi } from "@/lib/api";
 
 type Cr = { headlines?: string[]; primaryTexts?: string[]; cta?: string | null; googleAd?: { headlines: string[]; descriptions: string[] } };
-const CTAS = ["Book a site visit", "Get the price sheet", "Learn more", "Call now", "WhatsApp us"];
+const PROPERTY_CTAS = ["Book a site visit", "Get the price sheet", "Learn more", "Call now", "WhatsApp us"];
 
 /**
  * Edit the ad text and see it as people will: an Instagram / Facebook feed
  * ad and a Google search ad, updating as you type, with the platforms'
  * length limits counted. Saving keeps the edits on the campaign.
  */
-export function AdStudio({ campaignId, creatives, photo, advertiser, link }: { campaignId: string; creatives: Cr; photo?: string | null; advertiser: string; link: string }) {
+export function AdStudio({ campaignId, creatives, photo, advertiser, link, ctaOptions }: {
+  campaignId: string; creatives: Cr; photo?: string | null; advertiser: string; link: string;
+  /** The buttons that fit the business's industry ("Order now" for a bakery); property buttons otherwise. */
+  ctaOptions?: string[];
+}) {
+  const CTAS = ctaOptions?.length ? ctaOptions : PROPERTY_CTAS;
   const [h1, setH1] = useState(creatives.headlines?.[0] ?? "");
   const [h2, setH2] = useState(creatives.headlines?.[1] ?? "");
   const [text, setText] = useState(creatives.primaryTexts?.[0] ?? "");

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { headers } from "next/headers";
 import { api } from "@/lib/api";
 import { getUser, getToken } from "@/lib/session";
 import { Shell } from "@/components/Shell";
@@ -31,18 +32,23 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
   const photos = listing
     ? ((listing.media ?? []).filter((m) => m.kind === "image").map((m) => imageUrl(m, "large")).filter(Boolean) as string[])
     : ((ads?.photos ?? []).map((p) => p.thumb).filter(Boolean) as string[]);
-  const site = process.env.NEXT_PUBLIC_SITE_URL ?? "https://topsqill.ai";
+  // The address buyers actually land on: this site's own (ads are built from the same address on launch).
+  const h = await headers();
+  const site = process.env.NEXT_PUBLIC_SITE_URL ?? `https://${h.get("x-forwarded-host") ?? h.get("host") ?? "topsqill.ai"}`;
+  const adLink = c.listingId ? `${site}/listings/${c.listingId}` : c.businessListingId ? `${site}/business-listings/${c.businessListingId}` : c.link || site;
   const p = c.plan, cr = c.creatives ?? {}, f = c.forecast;
 
   return (
     <Shell user={user} current="/my-business">
-      <Link href="/campaigns" className="small muted">← Campaigns</Link>
+      {c.business
+        ? <Link href={`/my-business/${c.business.id}?tab=campaigns`} className="small muted">← {c.business.name} · Campaigns</Link>
+        : <Link href="/campaigns" className="small muted">← Campaigns</Link>}
       <div style={{ margin: "6px 0 16px" }}>
         <div className="spread" style={{ flexWrap: "wrap", gap: 8 }}>
           <CampaignHeader id={c.id} name={c.name} status={c.status} />
           <Link href={`/campaigns/${c.id}/evolve`} className="btn btn-o">✨ Improve with AI</Link>
         </div>
-        <p className="muted small" style={{ marginTop: 4 }}>{inr(c.budgetInr)} over {c.days} days · goal: {c.goal}{c.listingId ? <> · <Link href={`/listings/${c.listingId}`}>view listing</Link></> : c.city ? <> · targeting {c.city}</> : null}</p>
+        <p className="muted small" style={{ marginTop: 4 }}>{inr(c.budgetInr)} over {c.days} days · goal: {c.goal}{c.listingId ? <> · <Link href={`/listings/${c.listingId}`}>view listing</Link></> : c.city ? <> · targeting {c.city}</> : null}{c.businessListingId ? <> · <Link href={`/business-listings/${c.businessListingId}`}>view listing</Link></> : null}</p>
       </div>
 
       {f ? (
@@ -117,7 +123,11 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
 
       <h2 style={{ fontSize: 20, margin: "22px 0 12px" }}>Your ads</h2>
       {cr.headlines?.length ? (
-        <AdStudio campaignId={c.id} creatives={cr} photo={photos[0] ?? null} advertiser={user.name} link={c.listingId ? `${site}/listings/${c.listingId}` : c.link || site} />
+        <>
+          {/* Managed ads run from Topsqill's own Facebook Page, so that's the name people see above the ad. */}
+          <AdStudio campaignId={c.id} creatives={cr} photo={photos[0] ?? null} advertiser="Topsqill.ai" link={adLink} ctaOptions={c.ctaOptions} />
+          {c.business ? <p className="small muted" style={{ marginTop: -6, marginBottom: 12 }}>The ad runs from Topsqill&apos;s Page; {c.business.name} is named in the ad itself, and enquiries go to {c.business.name}&apos;s Leads tab.</p> : null}
+        </>
       ) : null}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(260px,1fr))", gap: 16, alignItems: "start" }}>
         {cr.carousel?.length ? (

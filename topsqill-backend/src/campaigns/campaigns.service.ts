@@ -6,7 +6,7 @@ import { env } from "../common/env";
 import { industryById } from "../business/industries";
 import { realtyBusinessFor } from "../business/realty-business";
 import { businessListingSummaryLine } from "../business/listing-fields";
-import { businessListingCreatives } from "./business-creatives";
+import { businessListingCreatives, fitCreatives, businessForecast, ctaFor } from "./business-creatives";
 import { ClaudeService } from "../ai/claude.service";
 import { SearchService } from "../search/search.service";
 import { GeoService } from "../geo/geo.service";
@@ -198,6 +198,7 @@ Business: ${b.name}, ${city}. Listing: ${JSON.stringify({ name: l.name, price: p
       const { data } = await this.claude.json(prompt, fallback, { userId, feature: "campaign.creatives", maxTokens: 1200 });
       creatives = { ...base, ...(data as Record<string, unknown>), cta: base.cta };
     }
+    creatives = fitCreatives(creatives);
 
     const goal = input.goal ?? industry?.objectives[0] ?? "Lead generation";
     const id = newId();
@@ -205,7 +206,7 @@ Business: ${b.name}, ${city}. Listing: ${JSON.stringify({ name: l.name, price: p
       id, ownerId: userId, listingId: null, businessId: b.id, businessListingId: l.id,
       name: `${l.name} | ${goal}`.slice(0, 160), goal, budgetInr: input.budgetInr, days: input.days ?? 15,
       mediaIds, city, link: `${env.WEB_URL.replace(/\/$/, "")}/business-listings/${l.id}`,
-      creatives: creatives as never,
+      creatives: creatives as never, forecast: businessForecast(input.budgetInr, industry?.sector) as never,
       extraPlaces: sanitizePlaces(input.extraPlaces), excludePlaces: sanitizePlaces(input.excludePlaces),
     }).returning();
     return created;
@@ -386,6 +387,7 @@ Listing: ${JSON.stringify({ title: l.title, price: l.priceInr, bhk: l.bhk, area:
     const c = await this.get(userId, id);
     const existing = (c.creatives as Record<string, any> | null)?.podcast as Podcast | undefined;
     if (existing && !regenerate) return existing;
+    if (!c.listingId && c.businessListingId) return this.businessPodcast(userId, c);
     if (!c.listingId) throw new BadRequestException("This campaign has no listing to talk about.");
     const [l] = await this.read.select().from(listings).where(eq(listings.id, c.listingId)).limit(1);
     if (!l) throw new NotFoundException("The campaign's listing is no longer available.");
@@ -407,6 +409,39 @@ Listing: ${JSON.stringify({ title: l.title, price: l.priceInr, bhk: l.bhk, area:
     const prompt = `Write a 60 to 90 second audio ad, as a friendly chat between two Indian podcast hosts, Priya and Arjun, about this home for sale or rent. Natural Indian English, warm and real, not salesy; 8 to 12 short lines in all, alternating hosts, each line at most 25 words. Use ONLY these facts; never invent amenities, distances, views, offers or returns. End with a clear call to book a site visit on Topsqill. Prices in Indian style (₹1.2 Cr, ₹85 L). Never mention any other website.
 Facts: ${JSON.stringify({ title: l.title, purpose: l.purpose, kind: l.kind, bhk: l.bhk, areaSqft: l.areaSqft, price, city: l.city, locality: l.locality, possession: l.possession, furnishing: l.furnishing, facing: l.facing, amenities: amen, highlights: (l.usps ?? []).slice(0, 3) })}
 Reply with JSON only: {"script":[{"host":"Priya","line":"..."},{"host":"Arjun","line":"..."}]}`;
+    return this.speakPodcast(userId, c, prompt, fallback);
+  }
+
+  /** The same two-host chat, about one business listing (a cake, a course, a service) instead of a home. */
+  private async businessPodcast(userId: string, c: typeof campaigns.$inferSelect): Promise<Podcast> {
+    const [row] = await this.read.select({ l: businessListings, b: businesses }).from(businessListings)
+      .innerJoin(businesses, eq(businesses.id, businessListings.businessId)).where(eq(businessListings.id, c.businessListingId!)).limit(1);
+    if (!row) throw new NotFoundException("The campaign's listing is no longer available.");
+    const { l, b } = row;
+    const industry = industryById(b.industryId);
+    const { cta, ask } = ctaFor(industry);
+    const price = Number((l.fields as Record<string, unknown>)?.priceInr) || null;
+    const summary = businessListingSummaryLine(l);
+    const first = (l.description ?? "").split(/(?<=[.!?])\s+/).filter(Boolean);
+    const fallback = (): { script: PodcastLine[] } => ({ script: ([
+      { host: "Priya", line: `Hello and welcome to Local Finds on Topsqill! I'm Priya.` },
+      { host: "Arjun", line: `And I'm Arjun. Today we're talking about ${b.name}${b.city ? ` in ${b.city}` : ""}.` },
+      { host: "Priya", line: `They have the ${l.name}${price ? `, at ₹${price.toLocaleString("en-IN")}` : ""}.` },
+      { host: "Arjun", line: first[0] ?? (summary || `It's one of their most popular picks.`) },
+      ...(first[1] ? [{ host: "Priya" as const, line: first[1] }] : []),
+      { host: "Arjun", line: `Sounds good. How do people get it?` },
+      { host: "Priya", line: `${ask}: tap the link and send ${b.name} an enquiry on Topsqill.` },
+      { host: "Arjun", line: `That's ${b.name}. ${cta}!` },
+    ] as PodcastLine[]).map((x) => ({ ...x, line: x.line.slice(0, 240) })) });
+    const prompt = `Write a 45 to 75 second audio ad, as a friendly chat between two Indian podcast hosts, Priya and Arjun, about one offering from a local ${industry?.label ?? "business"}. Natural Indian English, warm and real, not salesy; 8 to 12 short lines in all, alternating hosts, each line at most 25 words. Use ONLY these facts; never invent discounts, awards, ingredients, guarantees or health claims. End with "${ask}" on Topsqill. Prices in Indian style (₹1,850). Never mention any other website.
+Facts: ${JSON.stringify({ business: b.name, city: b.city, offering: l.name, price, details: summary, description: (l.description ?? "").slice(0, 800) })}
+Reply with JSON only: {"script":[{"host":"Priya","line":"..."},{"host":"Arjun","line":"..."}]}`;
+    return this.speakPodcast(userId, c, prompt, fallback);
+  }
+
+  /** Writes the script (AI, or the rules-based fallback), voices each line, and saves it on the campaign. */
+  private async speakPodcast(userId: string, c: typeof campaigns.$inferSelect, prompt: string, fallback: () => { script: PodcastLine[] }): Promise<Podcast> {
+    const id = c.id;
     const { data, source } = await this.claude.json<{ script: PodcastLine[] }>(prompt, fallback, { userId, feature: "campaign.podcast", maxTokens: 1500 });
     let script = (Array.isArray(data.script) ? data.script : []).map((x) => ({ host: x?.host === "Arjun" ? "Arjun" as const : "Priya" as const, line: String(x?.line ?? "").trim().slice(0, 240) })).filter((x) => x.line).slice(0, 14);
     if (script.length < 4) script = fallback().script;
@@ -442,6 +477,24 @@ Reply with JSON only: {"script":[{"host":"Priya","line":"..."},{"host":"Arjun","
     const [row] = await this.read.select().from(campaigns).where(eq(campaigns.id, id)).limit(1);
     if (!row || row.ownerId !== userId) throw new NotFoundException("That campaign could not be found.");
     return row;
+  }
+
+  /**
+   * The campaign page's view: the campaign plus the business it's for, the buttons that fit that
+   * business's industry, and (for a business campaign made before forecasts existed) a forecast.
+   */
+  async detail(userId: string, id: string) {
+    const row = await this.get(userId, id);
+    const [b] = row.businessId
+      ? await this.read.select({ id: businesses.id, name: businesses.name, industryId: businesses.industryId }).from(businesses).where(eq(businesses.id, row.businessId)).limit(1)
+      : [];
+    const industry = b ? industryById(b.industryId) : null;
+    const property = !!row.listingId || industry?.sector === "realty" || !b;
+    const ctaOptions = property
+      ? ["Book a site visit", "Get the price sheet", "Learn more", "Call now", "WhatsApp us"]
+      : [...new Set([ctaFor(industry).cta, "Learn more", "Call now", "WhatsApp us"])];
+    const forecast = row.forecast ?? (row.businessListingId ? businessForecast(row.budgetInr, industry?.sector) : null);
+    return { ...row, forecast, ctaOptions, business: b ? { id: b.id, name: b.name, industryLabel: industry?.label ?? null } : null };
   }
 
   /* --------------------------- Phase 5: AI insights -------------------------- */

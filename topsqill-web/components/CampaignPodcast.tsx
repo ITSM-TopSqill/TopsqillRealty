@@ -7,7 +7,7 @@ type Line = { host: "Priya" | "Arjun"; line: string };
 type Podcast = { script: Line[]; audioUrl: string | null; seconds: number; source: string; at: string };
 
 /**
- * A 60 to 90 second audio ad: two hosts, Priya and Arjun, chat about the home
+ * A 60 to 90 second audio ad: two hosts, Priya and Arjun, chat about the home (or the business's listing)
  * in Indian English. Made on the server with Indian English voices (MP3 to
  * play and download); where that isn't available the browser reads it aloud.
  */
@@ -51,7 +51,7 @@ export function CampaignPodcast({ campaignId, initial }: { campaignId: string; i
       </div>
       {!p ? (
         <>
-          <p className="small muted" style={{ margin: "6px 0 8px" }}>Two hosts talk about your home for about a minute, in Indian English. Use it on Spotify, JioSaavn or radio ads, or share it on WhatsApp.</p>
+          <p className="small muted" style={{ margin: "6px 0 8px" }}>Two hosts talk about what you're promoting for about a minute, in Indian English. Use it on Spotify, JioSaavn or radio ads, or share it on WhatsApp.</p>
           <button type="button" className="btn btn-ai sm" onClick={() => make(false)} disabled={busy}>{busy ? "Writing and recording…" : "🎙 Make the podcast"}</button>
         </>
       ) : (

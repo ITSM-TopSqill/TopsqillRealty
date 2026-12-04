@@ -132,6 +132,11 @@ export type Campaign = {
   /** Set only for a listing-less campaign ("From Creative" / "From Video"). */
   city?: string | null; link?: string | null;
   listingId?: string | null; plan?: CampaignPlan | null; creatives?: CampaignCreatives | null;
+  /** The business it's for, and (for anything other than a property) which of its listings. */
+  businessId?: string | null; businessListingId?: string | null;
+  business?: { id: string; name: string; industryLabel: string | null } | null;
+  /** Ad buttons that fit the business's industry. */
+  ctaOptions?: string[];
   forecast?: { reach: number; clicks: number; leads: number; qualified: number; qualifiedRatePct: number; costPerLead: number; costPerQualifiedLead: number } | null;
   spendInr: number; leadsCount: number; qualifiedCount: number; launchedAt?: string | null; createdAt: string;
 };
