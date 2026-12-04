@@ -1,13 +1,13 @@
 import { Injectable, Inject, NotFoundException, BadRequestException } from "@nestjs/common";
 import { and, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
 import { DB, DB_READ, type Database } from "../db/db.module";
-import { businesses, businessListings, businessRequirements, jobs, jobApplications, leads, leadActivities, media, users } from "../db/schema";
+import { businesses, businessListings, businessRequirements, jobs, jobApplications, leads, leadActivities, media, users, listings, projects, campaigns, requirements, genericCampaigns } from "../db/schema";
 import { removePostsAbout } from "../feed/remove-posts";
 import { LeadsService } from "../leads/leads.service";
 import { ClaudeService } from "../ai/claude.service";
 import { MediaService } from "../media/media.service";
 import { newId, encodeCursor, decodeCursor } from "../common/ids";
-import { industryById, industriesBySector, recommendationsFor, INDUSTRIES, type Sector } from "./industries";
+import { industryById, industriesBySector, recommendationsFor, INDUSTRIES, isRealtyIndustry, type Sector } from "./industries";
 
 const MAX_MEDIA = 12;
 
@@ -132,6 +132,15 @@ export class BusinessService {
    */
   async remove(userId: string, id: string) {
     await this.owned(userId, id);
+    // Properties, projects and ad campaigns carry money and history of their own: they're removed one by one first.
+    const [[p], [pj], [c]] = await Promise.all([
+      this.read.select({ id: listings.id }).from(listings).where(eq(listings.businessId, id)).limit(1),
+      this.read.select({ id: projects.id }).from(projects).where(eq(projects.businessId, id)).limit(1),
+      this.read.select({ id: campaigns.id }).from(campaigns).where(eq(campaigns.businessId, id)).limit(1),
+    ]);
+    if (p || pj || c) {
+      throw new BadRequestException(`This business still has ${p ? "property listings" : pj ? "projects" : "ad campaigns"}. Delete those first, then delete the business.`);
+    }
     await this.db.transaction(async (tx) => {
       const listingIds = (await tx.select({ id: businessListings.id }).from(businessListings).where(eq(businessListings.businessId, id))).map((r) => r.id);
       const jobIds = (await tx.select({ id: jobs.id }).from(jobs).where(eq(jobs.businessId, id))).map((r) => r.id);
@@ -156,7 +165,7 @@ export class BusinessService {
    * A signed-in member asks a business about itself (or one of its listings): becomes a lead in that
    * business's own board, never the owner's real estate group or another business's.
    */
-  async enquire(userId: string, id: string, input: { businessListingId?: string; message: string; phone?: string }) {
+  async enquire(userId: string, id: string, input: { businessListingId?: string; message: string; phone?: string; campaignId?: string }) {
     const [biz] = await this.read.select().from(businesses).where(eq(businesses.id, id)).limit(1);
     if (!biz || biz.status !== "active") throw new NotFoundException("That business profile could not be found.");
     if (biz.ownerId === userId) throw new BadRequestException("You can't send an enquiry to your own business.");
@@ -176,6 +185,19 @@ export class BusinessService {
       source: "topsqill", sourceDetail: `Enquiry about ${about}`.slice(0, 120), note: input.message.trim().slice(0, 2000),
       businessId: id, businessListingId,
     });
+    // Arrived from one of this business's ads (?ad= on the link): the lead counts toward that campaign.
+    if (input.campaignId && !duplicate) {
+      const [c] = await this.read.select({ id: campaigns.id }).from(campaigns)
+        .where(and(eq(campaigns.id, input.campaignId), eq(campaigns.businessId, id))).limit(1);
+      if (c) {
+        await this.db.update(leads).set({ campaignId: c.id }).where(and(eq(leads.id, lead.id), sql`${leads.campaignId} is null`));
+        await this.db.update(campaigns).set({
+          leadsCount: sql`(select count(*) from leads where campaign_id = ${c.id})`,
+          qualifiedCount: sql`(select count(*) filter (where qualified) from leads where campaign_id = ${c.id})`,
+          updatedAt: new Date(),
+        }).where(eq(campaigns.id, c.id));
+      }
+    }
     return { ok: true, leadId: lead.id, duplicate };
   }
 
@@ -184,15 +206,30 @@ export class BusinessService {
     const biz = await this.owned(userId, id);
     const sector = industryById(biz.industryId)?.sector;
     const count = sql<number>`count(*)`.mapWith(Number);
-    const [listingRows, leadRows, [jobRow], [reqRow]] = await Promise.all([
-      this.read.select({ status: businessListings.status, n: count }).from(businessListings).where(eq(businessListings.businessId, id)).groupBy(businessListings.status),
+    const realty = isRealtyIndustry(biz.industryId);
+    const [listingRows, leadRows, [jobRow], [reqRow], campaignRows, [planRow]] = await Promise.all([
+      realty
+        ? this.read.select({ status: listings.status, n: count }).from(listings).where(eq(listings.businessId, id)).groupBy(listings.status)
+        : this.read.select({ status: businessListings.status, n: count }).from(businessListings).where(eq(businessListings.businessId, id)).groupBy(businessListings.status),
       this.read.select({ stage: leads.stage, n: count }).from(leads).where(and(eq(leads.ownerId, userId), eq(leads.businessId, id))).groupBy(leads.stage),
       this.read.select({ n: count }).from(jobs).where(and(eq(jobs.businessId, id), eq(jobs.status, "open"))),
-      sector
-        ? this.read.select({ n: count }).from(businessRequirements).where(and(eq(businessRequirements.sector, sector), eq(businessRequirements.status, "active")))
-        : Promise.resolve([{ n: 0 }]),
+      realty
+        ? this.read.select({ n: count }).from(requirements).where(eq(requirements.status, "active"))
+        : sector
+          ? this.read.select({ n: count }).from(businessRequirements).where(and(eq(businessRequirements.sector, sector), eq(businessRequirements.status, "active")))
+          : Promise.resolve([{ n: 0 }]),
+      this.read.select({ status: campaigns.status, n: count, spend: sql<number>`coalesce(sum(${campaigns.spendInr}),0)`.mapWith(Number), leads: sql<number>`coalesce(sum(${campaigns.leadsCount}),0)`.mapWith(Number) })
+        .from(campaigns).where(eq(campaigns.businessId, id)).groupBy(campaigns.status),
+      this.read.select({ n: count }).from(genericCampaigns).where(eq(genericCampaigns.businessId, id)),
     ]);
     return {
+      realty,
+      campaigns: {
+        byStatus: Object.fromEntries(campaignRows.map((r) => [r.status, r.n])),
+        spendInr: campaignRows.reduce((a, r) => a + r.spend, 0),
+        leads: campaignRows.reduce((a, r) => a + r.leads, 0),
+        plans: planRow?.n ?? 0,
+      },
       listings: Object.fromEntries(listingRows.map((r) => [r.status, r.n])),
       leads: Object.fromEntries(leadRows.map((r) => [r.stage, r.n])),
       openJobs: jobRow?.n ?? 0,

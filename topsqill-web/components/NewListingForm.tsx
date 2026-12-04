@@ -48,7 +48,7 @@ function fromListing(l: Listing): Form {
  * Add a listing, with an AI assist that fills the form from one sentence.
  * Given an existing `listing`, the same form edits it instead.
  */
-export function NewListingForm({ defaultCity, listing }: { defaultCity: string; listing?: Listing }) {
+export function NewListingForm({ defaultCity, listing, businessId }: { defaultCity: string; listing?: Listing; businessId?: string }) {
   const router = useRouter();
   const editing = !!listing;
   // A listing sent back by the review team goes back for review when saved.
@@ -153,7 +153,7 @@ export function NewListingForm({ defaultCity, listing }: { defaultCity: string; 
         router.refresh();
         return;
       }
-      const created = await clientApi<{ id: string; inReview?: boolean }>("/v1/listings", { method: "POST", body });
+      const created = await clientApi<{ id: string; inReview?: boolean }>("/v1/listings", { method: "POST", body: { ...body, ...(businessId ? { businessId } : {}) } });
       if (created.inReview) alert("Submitted! Our team checks every new listing before buyers see it, usually within a few hours. We'll notify you of the decision.");
       router.push(`/listings/${created.id}`);
     } catch (e) { setError((e as Error).message); setBusy(null); }

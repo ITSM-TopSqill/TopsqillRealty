@@ -1,5 +1,6 @@
 import { postActivity, jobActivityText } from "../feed/activity";
 import { removePostsAbout } from "../feed/remove-posts";
+import { realtyBusinessFor } from "../business/realty-business";
 import { Injectable, Inject, NotFoundException, ForbiddenException, ConflictException, BadRequestException } from "@nestjs/common";
 import { and, desc, eq, lt, or, sql, inArray } from "drizzle-orm";
 import { DB, DB_READ, type Database } from "../db/db.module";
@@ -58,13 +59,15 @@ Use realistic Indian salary ranges. Company: ${company}. City: ${city}. Request:
   }
 
   /**
-   * The business a job is posted under: business sellers must pick one of their own; real estate
-   * dealers/builders may post under their own name (businessId stays null). Returns the business row, or null.
+   * The business a job is posted under. Every job has one: business sellers pick one of their own;
+   * a dealer or builder who doesn't pick gets their real estate business. Returns the business row, or null (admins only).
    */
   private async businessFor(user: Pick<AuthUser, "id" | "type" | "isAdmin">, businessId: string | null | undefined) {
     if (!businessId) {
-      if (!isRealEstateSeller(user) && !user.isAdmin) throw new BadRequestException("Pick which of your businesses is hiring.");
-      return null;
+      if (isRealEstateSeller(user)) businessId = await realtyBusinessFor(this.db, user.id, null, true);
+      else if (user.isAdmin) return null;
+      else throw new BadRequestException("Pick which of your businesses is hiring.");
+      if (!businessId) return null;
     }
     const [b] = await this.read.select({ id: businesses.id, name: businesses.name, status: businesses.status })
       .from(businesses).where(and(eq(businesses.id, businessId), eq(businesses.ownerId, user.id))).limit(1);

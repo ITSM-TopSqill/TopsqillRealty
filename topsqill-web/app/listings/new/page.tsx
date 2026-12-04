@@ -6,16 +6,17 @@ import { NewListingForm } from "@/components/NewListingForm";
 export const metadata = { title: "Add a listing" };
 export const dynamic = "force-dynamic";
 
-export default async function NewListingPage() {
-  const user = await getUser();
+export default async function NewListingPage({ searchParams }: { searchParams: Promise<{ business?: string }> }) {
+  const [user, { business }] = await Promise.all([getUser(), searchParams]);
   if (!user) redirect("/signin");
   return (
-    <Shell user={user} current="/listings">
-      <h1 style={{ fontSize: 26, marginBottom: 6 }}>Add a listing</h1>
+    <Shell user={user} current="/my-business">
+      <h1 style={{ fontSize: 26, marginBottom: 6 }}>Add a property</h1>
       <p className="muted small" style={{ marginBottom: 16 }}>
         Describe the property in one line and let AI fill in the rest, or type the details yourself.
       </p>
-      <NewListingForm defaultCity={user.city ?? "Gurgaon"} />
+      {/* Listed under that real estate business (or the member's first one when none is given). */}
+      <NewListingForm defaultCity={user.city ?? "Gurgaon"} businessId={business} />
     </Shell>
   );
 }

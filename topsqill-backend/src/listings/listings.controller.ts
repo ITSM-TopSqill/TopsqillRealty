@@ -19,11 +19,14 @@ class SearchDto {
   @IsOptional() @IsString() possession?: string;
   /** One member's listings, for their profile. */
   @IsOptional() @IsString() ownerId?: string;
+  @IsOptional() @IsString() businessId?: string;
   @IsOptional() @IsString() cursor?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(50) limit?: number;
 }
 
 class CreateListingDto {
+  /** Which of my real estate businesses lists it; defaults to my first one. */
+  @IsOptional() @IsString() @MaxLength(36) businessId?: string;
   @IsString() @MaxLength(140) title: string;
   @IsIn(["sale", "rent"]) purpose: "sale" | "rent";
   @IsString() kind: string;
@@ -93,7 +96,7 @@ export class ListingsController {
 
   /** My own listings, in every state, for the campaign studio and my profile tools. */
   @Get("mine")
-  mine(@CurrentUser() user: AuthUser) { return this.svc.mine(user.id); }
+  mine(@CurrentUser() user: AuthUser, @Query("business") business?: string) { return this.svc.mine(user.id, business || undefined); }
 
   @Get(":id/edit") @ApiOperation({ summary: "My listing, with everything the edit screen needs" })
   forEdit(@CurrentUser() user: AuthUser, @Param("id") id: string) { return this.svc.forEdit(user.id, id); }

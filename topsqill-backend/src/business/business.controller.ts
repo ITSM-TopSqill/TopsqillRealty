@@ -84,6 +84,8 @@ class EnquiryDto {
   @IsString() @MaxLength(2000) message: string;
   @IsOptional() @IsString() businessListingId?: string;
   @IsOptional() @IsString() @MaxLength(16) phone?: string;
+  /** The ad the buyer came from (the ?ad= on an ad's link), so the lead counts toward it. */
+  @IsOptional() @IsString() @MaxLength(36) campaignId?: string;
 }
 
 class CreateGenericCampaignDto {

@@ -3,6 +3,7 @@ import { and, desc, eq, gte, inArray, isNull, sql, type SQL } from "drizzle-orm"
 import { DB, DB_READ, type Database } from "../db/db.module";
 import { leads, leadActivities, listings, users, businesses, businessListings } from "../db/schema";
 import { campaigns } from "../db/schema";
+import { realtyBusinessFor } from "../business/realty-business";
 import { NotificationsService } from "../notifications/notifications.service";
 import { CacheService } from "../redis/redis.module";
 import { newId } from "../common/ids";
@@ -62,14 +63,19 @@ export class LeadsService {
     businessId?: string; businessListingId?: string;
   }) {
     const phone = normalisePhone(input.phone ?? "") ?? undefined;
-    // Leads never merge across businesses: the same buyer enquiring two of an owner's businesses is two leads.
-    const sameGroup = input.businessId ? eq(leads.businessId, input.businessId) : isNull(leads.businessId);
-
+    // A lead that doesn't name a business is a real estate lead (property enquiry, portal, webhook, manual
+    // entry on a real estate board): it belongs to the property's business, else the owner's real estate business.
+    const propertyLead = !input.businessId;
     let listingPrice: number | undefined;
-    if (input.listingId && !input.businessId) {
-      const [l] = await this.read.select({ priceInr: listings.priceInr }).from(listings).where(eq(listings.id, input.listingId)).limit(1);
+    let listingBusiness: string | null = null;
+    if (input.listingId && propertyLead) {
+      const [l] = await this.read.select({ priceInr: listings.priceInr, businessId: listings.businessId }).from(listings).where(eq(listings.id, input.listingId)).limit(1);
       listingPrice = l?.priceInr ?? undefined;
+      listingBusiness = l?.businessId ?? null;
     }
+    const businessId = input.businessId ?? listingBusiness ?? await realtyBusinessFor(this.db, ownerId, null, true);
+    // Leads never merge across businesses: the same buyer enquiring two of an owner's businesses is two leads.
+    const sameGroup = businessId ? eq(leads.businessId, businessId) : isNull(leads.businessId);
     const scored = scoreLead({ ...input, phone, listingPrice });
 
     // Same owner, same phone, seen in the last 90 days: treat it as a re-enquiry.
@@ -103,8 +109,8 @@ export class LeadsService {
       id, ownerId, assigneeId: input.assigneeId ?? ownerId,
       name: input.name?.trim() || "Unknown", phone: phone ?? null, email: input.email ?? null,
       source: (input.source as never) ?? "other", sourceDetail: input.sourceDetail,
-      listingId: input.businessId ? null : input.listingId ?? null, city: input.city, locality: input.locality,
-      businessId: input.businessId ?? null, businessListingId: input.businessId ? input.businessListingId ?? null : null,
+      listingId: propertyLead ? input.listingId ?? null : null, city: input.city, locality: input.locality,
+      businessId, businessListingId: propertyLead ? null : input.businessListingId ?? null,
       budgetMin: input.budgetMin, budgetMax: input.budgetMax, note: input.note,
       otpVerified: !!input.otpVerified, externalId: input.externalId,
       score: scored.score, scoreReason: scored.reason, qualified: scored.qualified,
@@ -112,11 +118,11 @@ export class LeadsService {
     }).returning();
 
     await this.addActivity(id, null, "system", `Lead captured from ${input.source ?? "an unknown source"}`, { score: scored.score });
-    if (input.listingId && !input.businessId) await this.db.update(listings).set({ leadCount: sql`${listings.leadCount} + 1` }).where(eq(listings.id, input.listingId));
+    if (input.listingId && propertyLead) await this.db.update(listings).set({ leadCount: sql`${listings.leadCount} + 1` }).where(eq(listings.id, input.listingId));
     await this.notifs.create({
       userId: input.assigneeId ?? ownerId, kind: "lead",
       title: scored.qualified ? `Qualified lead: ${row.name}` : `New lead: ${row.name}`,
-      body: input.businessId
+      body: !propertyLead
         ? `${input.sourceDetail ?? "Business enquiry"}${input.note ? `: "${input.note.slice(0, 120)}"` : ""}`
         : `${input.source ?? "Enquiry"}${input.locality ? " | " + input.locality : ""} | score ${scored.score}`,
       targetType: "lead", targetId: id,
@@ -130,7 +136,11 @@ export class LeadsService {
    */
   async scopeWhere(ownerId: string, scope?: LeadScope): Promise<SQL[]> {
     if (!scope) return [];
-    if (scope === "realestate") return [isNull(leads.businessId)];
+    // Old "realestate" links: the owner's real estate business (or the few leads not yet attached to one).
+    if (scope === "realestate") {
+      const re = await realtyBusinessFor(this.read, ownerId, null, false);
+      return [re ? eq(leads.businessId, re) : isNull(leads.businessId)];
+    }
     const [b] = await this.read.select({ id: businesses.id }).from(businesses)
       .where(and(eq(businesses.id, scope), eq(businesses.ownerId, ownerId))).limit(1);
     if (!b) throw new NotFoundException("That business profile could not be found.");

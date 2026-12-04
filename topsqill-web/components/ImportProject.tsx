@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { clientApi } from "@/lib/api";
 
-export function ImportProject({ initialUrl = "" }: { initialUrl?: string }) {
+export function ImportProject({ initialUrl = "", businessId }: { initialUrl?: string; businessId?: string }) {
   const router = useRouter();
   const [url, setUrl] = useState(initialUrl);
   const [text, setText] = useState("");
@@ -17,7 +17,7 @@ export function ImportProject({ initialUrl = "" }: { initialUrl?: string }) {
     setBusy(true); setError("");
     try {
       const p = await clientApi<{ id: string }>("/v1/ai/projects/import", {
-        method: "POST", body: { url: url.trim() || undefined, text: text.trim() || undefined },
+        method: "POST", body: { url: url.trim() || undefined, text: text.trim() || undefined, businessId },
       });
       router.push(`/projects/${p.id}`);
     } catch (err) { setError((err as Error).message); setBusy(false); }

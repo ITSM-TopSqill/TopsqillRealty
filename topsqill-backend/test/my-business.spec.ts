@@ -157,11 +157,19 @@ describe("JobsService - jobs belong to a business", () => {
     expect(inserted[0].company).toBe("Trustworthy Gadgets Co");
   });
 
-  it("lets a real estate dealer post under their own name with no business", async () => {
-    const { svc, inserted } = jobsSvc([[{ name: "Ravi", agency: "Ravi Realty" }]]);
+  it("posts a dealer's job under their real estate business when they don't pick one", async () => {
+    const inserted: Record<string, unknown>[] = [];
+    const db = {
+      // realtyBusinessFor() finds the dealer's existing real estate business.
+      select: () => queued([[{ id: "re1" }]]).select(),
+      insert: () => ({ values: (v: Record<string, unknown>) => { inserted.push(v); return { returning: () => Promise.resolve([{ ...v, status: "draft" }]) }; } }),
+    };
+    const queue = [[{ id: "re1", name: "Ravi Real Estate", status: "active" }], [{ name: "Ravi", agency: "Ravi Realty" }]];
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const svc = new JobsService(db as any, queued(queue) as any, {} as any, {} as any, {} as any);
     await svc.create({ id: "u1", type: "dealer", isAdmin: false }, { title: "Sales" });
-    expect(inserted[0].businessId).toBeNull();
-    expect(inserted[0].company).toBe("Ravi Realty");
+    expect(inserted[0].businessId).toBe("re1");
+    expect(inserted[0].company).toBe("Ravi Real Estate");
   });
 });
 

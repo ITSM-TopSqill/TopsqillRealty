@@ -423,7 +423,7 @@ export class AdsService {
         try {
           const lead = await metaLead(ctx, String(v.leadgen_id));
           const formId = lead.formId ?? v.form_id;
-          const [d] = await this.q(`select d.campaign_id, c.owner_id, c.listing_id from campaign_deliveries d join campaigns c on c.id = d.campaign_id
+          const [d] = await this.q(`select d.campaign_id, c.owner_id, c.listing_id, c.business_id, c.business_listing_id from campaign_deliveries d join campaigns c on c.id = d.campaign_id
                                      where d.platform = 'meta' and (d.external->>'formId' = $1 or d.external_campaign_id = $2) limit 1`, [String(formId ?? ""), String(lead.campaignId ?? "")]);
           if (!d) { this.log.warn(`lead ${lead.id}: no campaign for form ${formId}`); continue; }
           const [l] = await this.q("select city, locality from listings where id = $1", [d.listing_id]);
@@ -431,6 +431,8 @@ export class AdsService {
           const { lead: row } = await this.leads.capture(d.owner_id, {
             name: lead.name, phone: lead.phone, email: lead.email || undefined, source: "meta", sourceDetail: "Facebook / Instagram ad",
             listingId: d.listing_id, city: l?.city, locality: l?.locality, timeline: timeline || undefined, externalId: lead.id,
+            // A property ad's lead follows its listing; any other campaign's lead goes to the campaign's own business.
+            ...(d.listing_id ? {} : { businessId: d.business_id ?? undefined, businessListingId: d.business_listing_id ?? undefined }),
           });
           await this.q("update leads set campaign_id = $2 where id = $1", [row.id, d.campaign_id]);
           await this.q(`update campaigns set leads_count = (select count(*) from leads where campaign_id = $1),

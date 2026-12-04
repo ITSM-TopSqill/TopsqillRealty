@@ -44,11 +44,12 @@ export default async function ListingsPage({ searchParams }: { searchParams: Pro
   realtySectorQuery.set("purpose", sp.purpose ?? "sale");
 
   const businessesQuery = new URLSearchParams({ limit: "24" });
-  if (sectorCategory && !realtySector) businessesQuery.set("sector", sectorCategory);
+  if (sectorCategory) businessesQuery.set("sector", sectorCategory);
 
+  // Real estate is a sector like the rest: its businesses (agencies, builders, owners), plus property search.
   const [realtySectorItems, businesses] = await Promise.all([
     realtySector ? api<Paged<Listing>>(`/v1/listings?${realtySectorQuery}`).catch(() => ({ items: [], nextCursor: null })) : Promise.resolve({ items: [] as Listing[], nextCursor: null }),
-    sectorCategory && !realtySector ? api<Paged<PublicBusiness>>(`/v1/business/public?${businessesQuery}`).catch(() => ({ items: [], nextCursor: null })) : Promise.resolve({ items: [] as PublicBusiness[], nextCursor: null }),
+    sectorCategory ? api<Paged<PublicBusiness>>(`/v1/business/public?${businessesQuery}`).catch(() => ({ items: [], nextCursor: null })) : Promise.resolve({ items: [] as PublicBusiness[], nextCursor: null }),
   ]);
 
   const totalCount = realtySector ? realtySectorItems.items.length : sectorCategory ? businesses.items.length : SECTORS.length;
@@ -119,7 +120,7 @@ export default async function ListingsPage({ searchParams }: { searchParams: Pro
               <p className="muted small">{totalCount}{hasMore ? "+" : ""} {resultsLabel}</p>
             </div>
             {user && realtySector ? (
-              <><Link href="/projects/new" className="btn btn-o">Import a project</Link> <Link href="/listings/new" className="btn btn-ai">+ Add listing</Link></>
+              <><Link href="/projects/new" className="btn btn-o">Import a project</Link> <Link href="/listings/new" className="btn btn-ai">+ Add property</Link></>
             ) : null}
           </div>
 
@@ -132,7 +133,17 @@ export default async function ListingsPage({ searchParams }: { searchParams: Pro
               ))}
             </div>
           ) : realtySector ? (
-            realtySectorItems.items.length ? (
+            <>
+            {businesses.items.length ? (
+              <>
+                <h2 style={{ fontSize: 18, marginBottom: 10 }}>Real estate businesses</h2>
+                <div className="lgrid" style={{ marginBottom: 20 }}>
+                  {businesses.items.slice(0, 8).map((b) => <BusinessCard key={b.id} business={b} />)}
+                </div>
+                <h2 style={{ fontSize: 18, marginBottom: 10 }}>Properties</h2>
+              </>
+            ) : null}
+            {realtySectorItems.items.length ? (
               <div className="lgrid">
                 {realtySectorItems.items.map((l) => <ListingCard key={l.id} listing={l} />)}
                 <MoreListings key={realtySectorQuery.toString()} cursor={realtySectorItems.nextCursor} query={new URLSearchParams(realtySectorQuery).toString()} />
@@ -140,7 +151,8 @@ export default async function ListingsPage({ searchParams }: { searchParams: Pro
             ) : (
               <Empty title="No properties match this filter" text="Try a different city or budget, or check back once one's been added."
                 action={<Link href={link({ city: undefined, bhk: undefined, maxPrice: undefined })} className="btn btn-o">Clear filters</Link>} />
-            )
+            )}
+            </>
           ) : businesses.items.length ? (
             <div className="lgrid">
               {businesses.items.map((b) => <BusinessCard key={b.id} business={b} />)}

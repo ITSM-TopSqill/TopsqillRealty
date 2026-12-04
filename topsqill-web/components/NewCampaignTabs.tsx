@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Empty } from "@/components/ui";
 import { CampaignForm } from "@/components/CampaignForm";
 import { CreativeCampaignForm } from "@/components/CreativeCampaignForm";
+import { BusinessCampaignForm, type CampaignListing } from "@/components/BusinessCampaignForm";
 import type { MyListing } from "@/lib/types";
 
 const TABS = [
@@ -14,8 +15,15 @@ const TABS = [
 ] as const;
 type Tab = (typeof TABS)[number]["key"];
 
-/** Three ways to start a campaign: promote a live listing, or run ads from a photo or video with no listing at all. */
-export function NewCampaignTabs({ listings, preselect }: { listings: MyListing[]; preselect?: string }) {
+/**
+ * Three ways to start a campaign for one business: promote one of its live listings (a property for a
+ * real estate business, a product or service for any other), or run ads from a photo or video.
+ */
+export function NewCampaignTabs({ listings, preselect, business }: {
+  listings: MyListing[]; preselect?: string;
+  /** Any business other than real estate: its own listings, goals and city. */
+  business?: { id: string; name: string; city: string | null; objectives: string[]; listings: CampaignListing[]; realty: boolean };
+}) {
   const [tab, setTab] = useState<Tab>("listing");
 
   return (
@@ -29,13 +37,15 @@ export function NewCampaignTabs({ listings, preselect }: { listings: MyListing[]
       </div>
 
       {tab === "listing" ? (
-        listings.length
-          ? <CampaignForm listings={listings} preselect={preselect} />
-          : <Empty title="Add a listing first" text="This option promotes one of your live listings."
-              action={<Link href="/listings/new" className="btn btn-ai">Add a listing</Link>} />
+        business && !business.realty
+          ? <BusinessCampaignForm businessId={business.id} businessName={business.name} city={business.city} listings={business.listings} objectives={business.objectives} preselect={preselect} />
+          : listings.length
+            ? <CampaignForm listings={listings} preselect={preselect} />
+            : <Empty title="Add a property first" text="This option promotes one of your live property listings."
+                action={<Link href={`/listings/new${business ? `?business=${business.id}` : ""}`} className="btn btn-ai">Add a property</Link>} />
       ) : null}
-      {tab === "creative" ? <CreativeCampaignForm kind="creative" /> : null}
-      {tab === "video" ? <CreativeCampaignForm kind="video" /> : null}
+      {tab === "creative" ? <CreativeCampaignForm kind="creative" businessId={business?.id} defaultCity={business?.city ?? undefined} /> : null}
+      {tab === "video" ? <CreativeCampaignForm kind="video" businessId={business?.id} defaultCity={business?.city ?? undefined} /> : null}
     </div>
   );
 }

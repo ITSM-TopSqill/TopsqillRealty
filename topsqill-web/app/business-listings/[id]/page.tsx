@@ -46,8 +46,8 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 }
 
 /** One business listing's own page: photos, the facts that matter, every detail, the seller behind it, and more from them. */
-export default async function BusinessListingPage({ params }: { params: Promise<{ id: string }> }) {
-  const [{ id }, user, token] = await Promise.all([params, getUser(), getToken()]);
+export default async function BusinessListingPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ad?: string }> }) {
+  const [{ id }, { ad }, user, token] = await Promise.all([params, searchParams, getUser(), getToken()]);
   const listing = await api<BusinessListing>(`/v1/business/public-listings/${id}`, { token }).catch(() => null);
   if (!listing) notFound();
   const b = listing.business;
@@ -174,7 +174,8 @@ export default async function BusinessListingPage({ params }: { params: Promise<
               <>
                 <b>Interested?</b>
                 <span className="small muted">Ask {b.name} about price, options or delivery - it goes straight to them.</span>
-                <SendEnquiry businessId={b.id} businessName={b.name} signedIn={!!user} listingId={listing.id} returnTo={`/business-listings/${listing.id}`} />
+                <SendEnquiry businessId={b.id} businessName={b.name} signedIn={!!user} listingId={listing.id} campaignId={ad}
+                  returnTo={`/business-listings/${listing.id}${ad ? `?ad=${encodeURIComponent(ad)}` : ""}`} />
               </>
             )}
           </div>

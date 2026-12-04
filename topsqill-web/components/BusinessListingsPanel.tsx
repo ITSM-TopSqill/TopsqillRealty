@@ -162,6 +162,7 @@ export function BusinessListingsPanel({ businessId }: { businessId: string }) {
                 {l.status === "active"
                   ? <button type="button" className="btn btn-o sm" onClick={() => setStatus(l.id, "paused")}>Unpublish</button>
                   : <button type="button" className="btn btn-o sm" onClick={() => setStatus(l.id, "active")}>Publish</button>}
+                {l.status === "active" ? <a href={`/campaigns/new?business=${businessId}&item=${l.id}`} className="btn btn-o sm">📣 Promote</a> : null}
                 <button type="button" className="btn btn-g sm" onClick={() => { if (window.confirm(`Delete "${l.name}"? This can't be undone.`)) remove(l.id); }}>Delete</button>
               </span>
             </div>

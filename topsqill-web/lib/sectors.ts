@@ -1,6 +1,6 @@
 /** The sectors a buyer/seller picks from when browsing or posting business-wide - shared between
- * /listings and /requirements so the two stay in lockstep. "realty" is a frontend-only sentinel:
- * real estate keeps its own dedicated flow (campaigns/listings), never the generic business one. */
+ * /listings and /requirements so the two stay in lockstep. "realty" is a real sector like the rest:
+ * a real estate business lists properties (the property form and search) instead of generic listings. */
 export const REALTY_SECTOR = "realty";
 export const SECTORS: { id: string; label: string }[] = [
   { id: REALTY_SECTOR, label: "Real Estate" },

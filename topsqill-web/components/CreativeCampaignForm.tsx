@@ -17,12 +17,12 @@ const BUDGETS = [15000, 30000, 50000, 100000];
  * target a city instead of a listing's address. Used for an advertiser who
  * wants to run ads without first creating a listing.
  */
-export function CreativeCampaignForm({ kind }: { kind: "creative" | "video" }) {
+export function CreativeCampaignForm({ kind, businessId, defaultCity }: { kind: "creative" | "video"; businessId?: string; defaultCity?: string }) {
   const router = useRouter();
   const [uploads, setUploads] = useState<UploadedItem[]>([]);
   const [headline, setHeadline] = useState("");
   const [text, setText] = useState("");
-  const [city, setCity] = useState("");
+  const [city, setCity] = useState(defaultCity ?? "");
   const [link, setLink] = useState("");
   const [extraPlaces, setExtraPlaces] = useState<PickedPlace[]>([]);
   const [excludePlaces, setExcludePlaces] = useState<PickedPlace[]>([]);
@@ -48,7 +48,7 @@ export function CreativeCampaignForm({ kind }: { kind: "creative" | "video" }) {
       const c = await clientApi<{ id: string }>("/v1/campaigns", {
         method: "POST",
         body: {
-          budgetInr: budget, days, goal, mediaIds: ready.map((u) => u.mediaId),
+          businessId, budgetInr: budget, days, goal, mediaIds: ready.map((u) => u.mediaId),
           headline: headline.trim(), text: text.trim() || undefined, city: city.trim(), link: link.trim() || undefined,
           extraPlaces: extraPlaces.length ? extraPlaces : undefined, excludePlaces: excludePlaces.length ? excludePlaces : undefined,
         },

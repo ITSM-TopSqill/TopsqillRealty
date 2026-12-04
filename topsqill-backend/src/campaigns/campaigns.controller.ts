@@ -12,6 +12,10 @@ class CreateCampaignDto {
   // (a listing-less "From Creative" / "From Video" campaign) must be given;
   // the service checks that, since one or the other is always required.
   @IsOptional() @IsString() listingId?: string;
+  /** Promote one of my business listings (any business that isn't real estate). */
+  @IsOptional() @IsString() @MaxLength(36) businessListingId?: string;
+  /** Which of my businesses a photo/video campaign is for. */
+  @IsOptional() @IsString() @MaxLength(36) businessId?: string;
   // The real floor is the admin's configured minimum (checked in the service);
   // this is just a sanity bound so a bad request can't send ₹0 or less.
   @IsInt() @Min(1) budgetInr: number;
@@ -83,7 +87,7 @@ export class CampaignsController {
   ) {}
 
   @Get()
-  list(@CurrentUser() user: AuthUser) { return this.svc.list(user.id); }
+  list(@CurrentUser() user: AuthUser, @Query("business") business?: string) { return this.svc.list(user.id, business || undefined); }
 
   @Get("dashboard") @ApiOperation({ summary: "Cross-campaign health, best platform/locality/campaign, and anything pending approval" })
   dashboard(@CurrentUser() user: AuthUser) { return this.svc.dashboard(user.id); }

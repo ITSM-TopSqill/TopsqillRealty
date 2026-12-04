@@ -12,6 +12,7 @@ import { ValidateNested, ArrayMaxSize } from "class-validator";
 import { CurrentUser, AuthUser, Public } from "../auth/public.decorator";
 
 class ImportDto {
+  @IsOptional() @IsString() @MaxLength(36) businessId?: string;
   @IsOptional() @IsString() @MaxLength(2000) url?: string;
   @IsOptional() @IsString() @MaxLength(60000) text?: string;
 }

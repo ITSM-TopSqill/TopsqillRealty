@@ -112,6 +112,8 @@ export const media = pgTable("media", {
 export const listings = pgTable("listings", {
   id: varchar("id", { length: 36 }).primaryKey(),
   ownerId: varchar("owner_id", { length: 36 }).notNull(),
+  /** The real estate business this property is listed under. */
+  businessId: varchar("business_id", { length: 36 }),
   status: listingStatus("status").notNull().default("draft"),
   title: varchar("title", { length: 140 }).notNull(),
   purpose: purposeEnum("purpose").notNull().default("sale"),
@@ -513,6 +515,7 @@ export const campaignStatus = pgEnum("campaign_status", ["draft", "scheduled", "
 export const projects = pgTable("projects", {
   id: varchar("id", { length: 36 }).primaryKey(),
   ownerId: varchar("owner_id", { length: 36 }).notNull(),
+  businessId: varchar("business_id", { length: 36 }),
   sourceUrl: text("source_url"),
   name: varchar("name", { length: 160 }).notNull(),
   builder: varchar("builder", { length: 160 }),
@@ -599,6 +602,9 @@ export const jobApplications = pgTable("job_applications", {
 export const campaigns = pgTable("campaigns", {
   id: varchar("id", { length: 36 }).primaryKey(),
   ownerId: varchar("owner_id", { length: 36 }).notNull(),
+  /** The business this campaign promotes, and (for a non-property business) which of its listings. */
+  businessId: varchar("business_id", { length: 36 }),
+  businessListingId: varchar("business_listing_id", { length: 36 }),
   listingId: varchar("listing_id", { length: 36 }),
   projectId: varchar("project_id", { length: 36 }),
   name: varchar("name", { length: 160 }).notNull(),

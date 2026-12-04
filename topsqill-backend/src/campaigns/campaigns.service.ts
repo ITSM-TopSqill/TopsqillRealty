@@ -1,7 +1,12 @@
 import { Injectable, Inject, NotFoundException, ForbiddenException, BadRequestException } from "@nestjs/common";
 import { and, desc, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { DB, DB_READ, type Database } from "../db/db.module";
-import { campaigns, listings, media, requirements, users, campaignRecommendations } from "../db/schema";
+import { campaigns, listings, media, requirements, users, campaignRecommendations, businesses, businessListings } from "../db/schema";
+import { env } from "../common/env";
+import { industryById } from "../business/industries";
+import { realtyBusinessFor } from "../business/realty-business";
+import { businessListingSummaryLine } from "../business/listing-fields";
+import { businessListingCreatives } from "./business-creatives";
 import { ClaudeService } from "../ai/claude.service";
 import { SearchService } from "../search/search.service";
 import { GeoService } from "../geo/geo.service";
@@ -53,15 +58,19 @@ export class CampaignsService {
     listingId?: string; goal?: string; budgetInr: number; days?: number; notes?: string;
     mediaIds?: string[]; headline?: string; text?: string; city?: string; link?: string;
     extraPlaces?: Place[]; excludePlaces?: Place[];
+    /** Which of my businesses this campaign is for; a property listing or business listing already says so. */
+    businessId?: string; businessListingId?: string;
   }) {
     const adsSettings = await loadAds(this.q);
     if (input.budgetInr < adsSettings.minCampaignInr) throw new BadRequestException(`The minimum campaign budget is ₹${adsSettings.minCampaignInr.toLocaleString("en-IN")}.`);
 
+    if (input.businessListingId) return this.createFromBusinessListing(userId, input as typeof input & { businessListingId: string });
     if (!input.listingId) return this.createFromCreative(userId, input);
 
     const [listing] = await this.read.select().from(listings).where(eq(listings.id, input.listingId)).limit(1);
     if (!listing) throw new NotFoundException("That listing could not be found.");
     if (listing.ownerId !== userId) throw new ForbiddenException("You can only promote your own listings.");
+    const businessId = listing.businessId ?? await realtyBusinessFor(this.db, userId, null, true);
 
     const demand = await this.demandFor(listing.city, listing.locality, listing.purpose);
     const stats = await this.search.localityStats(listing.locality, listing.city);
@@ -92,7 +101,7 @@ export class CampaignsService {
 
     const id = newId();
     const [row] = await this.db.insert(campaigns).values({
-      id, ownerId: userId, listingId: listing.id,
+      id, ownerId: userId, listingId: listing.id, businessId,
       name: `${listing.title} | ${input.goal ?? "Qualified buyers"}`,
       goal: input.goal ?? "Qualified buyers", budgetInr: input.budgetInr, days: input.days ?? 15,
       plan: plan as never, creatives: creatives as never, forecast: fc as never,
@@ -141,7 +150,69 @@ export class CampaignsService {
    * a city to target instead of a listing's address. No AI demand/plan
    * pipeline runs here - there's no listing to read it from.
    */
-  private async createFromCreative(userId: string, input: { goal?: string; budgetInr: number; days?: number; notes?: string; mediaIds?: string[]; headline?: string; text?: string; city?: string; link?: string; extraPlaces?: Place[]; excludePlaces?: Place[] }) {
+  /** The member's own business (any kind), or - for the older studio that never asked - their real estate business. */
+  private async campaignBusiness(userId: string, businessId?: string) {
+    if (businessId) {
+      const [b] = await this.read.select({ id: businesses.id }).from(businesses).where(and(eq(businesses.id, businessId), eq(businesses.ownerId, userId))).limit(1);
+      if (!b) throw new ForbiddenException("You can only run campaigns for your own business.");
+      return b.id;
+    }
+    const re = await realtyBusinessFor(this.db, userId, null, false);
+    if (!re) throw new BadRequestException("Pick which of your businesses this campaign is for.");
+    return re;
+  }
+
+  /**
+   * Promote one business listing (a cake, a course, a service…): the ad uses the listing's own photos,
+   * name, price and description, targets the business's city, and sends people to the listing's page,
+   * where "Send enquiry" turns them into leads on that business's board.
+   */
+  private async createFromBusinessListing(userId: string, input: { businessListingId: string; goal?: string; budgetInr: number; days?: number; notes?: string; extraPlaces?: Place[]; excludePlaces?: Place[] }) {
+    const [row] = await this.read.select({ l: businessListings, b: businesses }).from(businessListings)
+      .innerJoin(businesses, eq(businesses.id, businessListings.businessId)).where(eq(businessListings.id, input.businessListingId)).limit(1);
+    if (!row || row.l.ownerId !== userId) throw new NotFoundException("That listing could not be found.");
+    const { l, b } = row;
+    if (l.status !== "active" || b.status !== "active") throw new BadRequestException("Publish the listing (and keep the business active) before advertising it.");
+    const city = b.city?.trim();
+    if (!city) throw new BadRequestException(`Add ${b.name}'s city in Edit business first: ads target people near you.`);
+    const mediaRows = l.mediaIds.length
+      ? await this.read.select({ id: media.id, kind: media.kind }).from(media).where(and(inArray(media.id, l.mediaIds), eq(media.ownerId, userId)))
+      : [];
+    const mediaIds = l.mediaIds.filter((id) => mediaRows.some((m) => m.id === id && (m.kind === "image" || m.kind === "video"))).slice(0, 6);
+    if (!mediaIds.length) throw new BadRequestException("Add a photo to the listing first.");
+
+    const industry = industryById(b.industryId);
+    const fields = (l.fields ?? {}) as Record<string, unknown>;
+    const priceInr = Number(fields.priceInr) || null;
+    const summary = businessListingSummaryLine(l);
+    const fallback = () => businessListingCreatives({
+      businessName: b.name, city, industry,
+      listing: { name: l.name, description: l.description, priceInr, facts: summary ? summary.split(" · ") : [] },
+    });
+    let creatives: Record<string, unknown> = fallback();
+    if (this.claude.available) {
+      const base = fallback();
+      const prompt = `Write ad creatives for an Indian ${industry?.label ?? "small business"} on Facebook, Instagram and Google. Return ONLY JSON {"headlines":[3 strings max 40 chars],"primaryTexts":[2 strings max 280 chars with 1-2 emojis],"googleAd":{"headlines":[4 max 30 chars],"descriptions":[2 max 90 chars]},"whatsappTemplate":"uses {{1}} for the name"}.
+Only use facts given here - no invented discounts, awards or guarantees. End with the call to action "${base.cta}". ${input.notes ? `Advertiser note: ${input.notes}. ` : ""}
+Business: ${b.name}, ${city}. Listing: ${JSON.stringify({ name: l.name, price: priceInr, description: (l.description ?? "").slice(0, 800), details: summary })}`;
+      const { data } = await this.claude.json(prompt, fallback, { userId, feature: "campaign.creatives", maxTokens: 1200 });
+      creatives = { ...base, ...(data as Record<string, unknown>), cta: base.cta };
+    }
+
+    const goal = input.goal ?? industry?.objectives[0] ?? "Lead generation";
+    const id = newId();
+    const [created] = await this.db.insert(campaigns).values({
+      id, ownerId: userId, listingId: null, businessId: b.id, businessListingId: l.id,
+      name: `${l.name} | ${goal}`.slice(0, 160), goal, budgetInr: input.budgetInr, days: input.days ?? 15,
+      mediaIds, city, link: `${env.WEB_URL.replace(/\/$/, "")}/business-listings/${l.id}`,
+      creatives: creatives as never,
+      extraPlaces: sanitizePlaces(input.extraPlaces), excludePlaces: sanitizePlaces(input.excludePlaces),
+    }).returning();
+    return created;
+  }
+
+  private async createFromCreative(userId: string, input: { goal?: string; budgetInr: number; days?: number; notes?: string; mediaIds?: string[]; headline?: string; text?: string; city?: string; link?: string; extraPlaces?: Place[]; excludePlaces?: Place[]; businessId?: string }) {
+    const businessId = await this.campaignBusiness(userId, input.businessId);
     const mediaIds = (input.mediaIds ?? []).slice(0, 6);
     if (!mediaIds.length) throw new BadRequestException("Add at least one photo or a video.");
     const headline = input.headline?.trim().slice(0, 60);
@@ -160,7 +231,7 @@ export class CampaignsService {
 
     const id = newId();
     const [row] = await this.db.insert(campaigns).values({
-      id, ownerId: userId, listingId: null,
+      id, ownerId: userId, listingId: null, businessId,
       name: headline, goal: input.goal ?? "Qualified buyers", budgetInr: input.budgetInr, days: input.days ?? 15,
       mediaIds, city, link: input.link?.trim().slice(0, 300) || null,
       creatives: creatives as never,
@@ -360,8 +431,10 @@ Reply with JSON only: {"script":[{"host":"Priya","line":"..."},{"host":"Arjun","
     return podcast;
   }
 
-  async list(userId: string) {
-    const rows = await this.read.select().from(campaigns).where(eq(campaigns.ownerId, userId)).orderBy(desc(campaigns.createdAt)).limit(50);
+  async list(userId: string, businessId?: string) {
+    const rows = await this.read.select().from(campaigns)
+      .where(businessId ? and(eq(campaigns.ownerId, userId), eq(campaigns.businessId, businessId)) : eq(campaigns.ownerId, userId))
+      .orderBy(desc(campaigns.createdAt)).limit(50);
     return { items: rows };
   }
 

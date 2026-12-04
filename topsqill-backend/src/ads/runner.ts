@@ -49,6 +49,10 @@ export async function launchCampaign(pool: Pool, campaignId: string) {
   if (!c) throw new Error("Campaign not found.");
   const [l] = c.listing_id ? await q<CampaignRow>("select * from listings where id = $1", [c.listing_id]) : [null];
   if (c.listing_id && !l) throw new Error("The campaign's listing is gone.");
+  // Which business it's for decides how the ad behaves: property ads (housing category, buying-timeline
+  // question, property keywords) only for a real estate business; any other business gets its own wording.
+  const [biz] = c.business_id ? await q<CampaignRow>("select name, industry_id from businesses where id = $1", [c.business_id]) : [null];
+  const property = !!l || !biz || String(biz.industry_id ?? "").startsWith("real_estate_");
   const mediaIds: string[] = c.media_ids?.length ? c.media_ids : l ? [l.cover_media_id].filter(Boolean) : [];
   const media = mediaIds.length ? await q<{ id: string; kind: string; variants: Record<string, string> }>("select id, kind, variants from media where id = any($1) and status = 'ready'", [mediaIds]) : [];
   const base = await publicBaseUrl();
@@ -93,7 +97,7 @@ export async function launchCampaign(pool: Pool, campaignId: string) {
         const ctx = await metaCtx(s);
         if (!ctx) throw new Error("Meta isn't set up (Admin → Ads).");
         const ids = await metaLaunch(ctx, {
-          name: c.name, link, privacyUrl: `${webUrl()}/privacy`, purpose: l?.purpose ?? "sale",
+          name: c.name, link, privacyUrl: `${webUrl()}/privacy`, purpose: l?.purpose ?? "sale", property, businessName: biz?.name ?? undefined,
           headline: (cr.headlines?.[0] ?? (l ? `${bhk} in ${l.locality}` : c.name)).slice(0, 60),
           primaryText: (cr.primaryTexts?.[0] ?? (l ? l.title : c.name)).slice(0, 500),
           description: (l ? `${l.locality}, ${l.city}` : c.city || "").slice(0, 60),
@@ -114,7 +118,7 @@ export async function launchCampaign(pool: Pool, campaignId: string) {
           descriptions: l
             ? [...(g.descriptions ?? []), `${bhk} ${l.kind} in ${l.locality}, ${l.city}. See photos, price and location now.`, "Talk to the owner or agent directly. Free site visit."]
             : [...(g.descriptions ?? []), cr.primaryTexts?.[0] ?? c.name, "Get in touch today."],
-          keywords: l ? keywordsFor(l) : keywordsForCreative(c),
+          keywords: l ? keywordsFor(l) : keywordsForCreative(c, property),
         });
         await q("update campaign_deliveries set status = 'live', external = $2, external_campaign_id = $3, daily_budget_paise = $4, synced_at = now(), error = null where id = $1", [deliveryId, JSON.stringify(ids), ids.campaignId, daily]);
       }
@@ -144,10 +148,15 @@ function keywordsFor(l: CampaignRow) {
 }
 
 /** Generic keywords for a listing-less (creative/video) campaign: just the city and goal, since there's no address or price to key off. */
-function keywordsForCreative(c: CampaignRow) {
+function keywordsForCreative(c: CampaignRow, property = true) {
   const city = String(c.city ?? "").toLowerCase();
   const goal = String(c.goal ?? "").toLowerCase();
-  return [`property in ${city}`, `real estate ${city}`, `homes in ${city}`, goal].map((k) => k.replace(/\s+/g, " ").trim()).filter((k) => k.split(" ").length >= 2);
+  // A business listing's name ("Black Forest Celebration Cake (1.5 kg)") minus sizes and brackets.
+  const what = String(c.name ?? "").split("|")[0].replace(/\(.*?\)/g, "").toLowerCase().trim();
+  const words = property
+    ? [`property in ${city}`, `real estate ${city}`, `homes in ${city}`, goal]
+    : [`${what} ${city}`, `${what} near me`, `best ${what} in ${city}`, what];
+  return words.map((k) => k.replace(/\s+/g, " ").trim()).filter((k) => k.split(" ").length >= 2);
 }
 
 async function publicBaseUrl() {

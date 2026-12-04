@@ -64,6 +64,9 @@ export type MetaAd = {
   dailyBudgetPaise: number;
   endsAt: Date;
   purpose: "sale" | "rent";
+  /** False for any business other than real estate: no housing category, no buying-timeline question. */
+  property?: boolean;
+  businessName?: string;
   ctaLabel?: string;                // the button text chosen in Ad studio, e.g. "Call now"
 };
 
@@ -73,6 +76,15 @@ const CTA_TYPES: Record<string, string> = {
   "Get the price sheet": "GET_QUOTE",
   "Learn more": "LEARN_MORE",
   "Call now": "CALL_NOW",
+  // Business calls to action (see campaigns/business-creatives.ts), mapped to the nearest lead-ad button.
+  "Get a quote": "GET_QUOTE",
+  "Book an appointment": "REQUEST_TIME",
+  "Book a visit": "REQUEST_TIME",
+  "Book a demo": "REQUEST_TIME",
+  "Book a test drive": "REQUEST_TIME",
+  "Check eligibility": "APPLY_NOW",
+  "Enquire now": "LEARN_MORE",
+  "Book now": "BOOK_TRAVEL",
 };
 
 /** Creates the whole campaign, switched on. Returns Meta's ids for everything made. */
@@ -90,20 +102,25 @@ export async function metaLaunch(ctx: MetaCtx, ad: MetaAd, onStep?: (ids: Record
     locale: "EN_US",
     questions: [
       { type: "FULL_NAME" }, { type: "PHONE" }, { type: "EMAIL" },
-      { type: "CUSTOM", key: "timeline", label: ad.purpose === "rent" ? "When do you want to move in?" : "When are you planning to buy?",
-        options: [{ key: "now", value: "Within a month" }, { key: "3m", value: "In 1 to 3 months" }, { key: "later", value: "Later, just exploring" }] },
+      ad.property === false
+        ? { type: "CUSTOM", key: "timeline", label: "When do you need it?",
+            options: [{ key: "now", value: "This week" }, { key: "3m", value: "This month" }, { key: "later", value: "Later, just exploring" }] }
+        : { type: "CUSTOM", key: "timeline", label: ad.purpose === "rent" ? "When do you want to move in?" : "When are you planning to buy?",
+            options: [{ key: "now", value: "Within a month" }, { key: "3m", value: "In 1 to 3 months" }, { key: "later", value: "Later, just exploring" }] },
     ],
     privacy_policy: { url: ad.privacyUrl, link_text: "Privacy policy" },
     follow_up_action_url: ad.link,
-    thank_you_page: { title: "Thanks! We'll call you shortly.", body: "The property expert will contact you on the number you shared.", button_type: "VIEW_WEBSITE", button_text: "See the property", website_url: ad.link },
+    thank_you_page: ad.property === false
+      ? { title: "Thanks! We'll be in touch shortly.", body: `${ad.businessName ?? "The business"} will contact you on the number you shared.`.slice(0, 160), button_type: "VIEW_WEBSITE", button_text: "See the details", website_url: ad.link }
+      : { title: "Thanks! We'll call you shortly.", body: "The property expert will contact you on the number you shared.", button_type: "VIEW_WEBSITE", button_text: "See the property", website_url: ad.link },
   } });
   ids.formId = form.id; await save();
 
   // 2. Campaign (lead generation). Property ads may need Meta's housing category; it's a setting.
   const campaign = await graph<{ id: string }>(ctx, `${act}/campaigns`, { body: {
     name: ad.name.slice(0, 100), objective: "OUTCOME_LEADS", status: "PAUSED", buying_type: "AUCTION",
-    special_ad_categories: ctx.housing ? ["HOUSING"] : [],
-    ...(ctx.housing ? { special_ad_category_country: ["IN"] } : {}),
+    special_ad_categories: ctx.housing && ad.property !== false ? ["HOUSING"] : [],
+    ...(ctx.housing && ad.property !== false ? { special_ad_category_country: ["IN"] } : {}),
     is_adset_budget_sharing_enabled: false,
   } });
   ids.campaignId = campaign.id; await save();

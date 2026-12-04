@@ -10,19 +10,24 @@ import { StatusToggle } from "@/components/StatusToggle";
 import { DeleteButton } from "@/components/DeleteButton";
 import { imageUrl, inr, timeAgo, stageLabel, LEAD_STAGES } from "@/lib/format";
 import { isSeller } from "@/lib/roles";
-import type { Media, Job, Paged, PublicBusinessRequirement } from "@/lib/types";
+import { CampaignCard } from "@/components/CampaignCard";
+import type { Media, Job, Paged, PublicBusinessRequirement, MyListing, Campaign, Project } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
 type Business = {
   id: string; name: string; status: string; isOwner: boolean; description: string | null; products: string | null;
   city: string | null; address: string | null; website: string | null; cover: Media | null;
-  recommendations: { industry: { label: string; sector: string } };
+  recommendations: { industry: { label: string; sector: string }; objectives: string[]; conversionEvents: string[]; dashboardKpis: string[]; sensitive: boolean; complianceNote: string | null };
 };
-type Summary = { listings: Record<string, number>; leads: Record<string, number>; openJobs: number; openRequirementsInSector: number };
+type Summary = {
+  realty?: boolean; listings: Record<string, number>; leads: Record<string, number>; openJobs: number; openRequirementsInSector: number;
+  campaigns?: { byStatus: Record<string, number>; spendInr: number; leads: number; plans: number };
+};
+type Plan = { id: string; name: string; objective: string; conversionEvent: string; budgetInr: number; days: number; status: string };
 
 const TABS = [
-  ["overview", "Overview"], ["listings", "Listings"], ["leads", "Leads"], ["requirements", "Buyer requirements"], ["jobs", "Jobs"], ["analytics", "Analytics"],
+  ["overview", "Overview"], ["listings", "Listings"], ["leads", "Leads"], ["campaigns", "Campaigns"], ["requirements", "Buyer requirements"], ["jobs", "Jobs"], ["analytics", "Analytics"],
 ] as const;
 type Tab = (typeof TABS)[number][0];
 
@@ -47,6 +52,9 @@ export default async function BusinessDashboard({ params, searchParams }: {
   const summary = await api<Summary>(`/v1/business/${id}/summary`, { token }).catch(() => null);
   const cover = imageUrl(business.cover, "card");
   const totalLeads = Object.values(summary?.leads ?? {}).reduce((a, b) => a + b, 0);
+  // Real estate is one kind of business: its listings are properties and its leads move through site visits.
+  const realty = business.recommendations.industry.sector === "realty";
+  const kind = realty ? "realestate" : "business";
 
   return (
     <Shell user={user} current="/my-business">
@@ -96,6 +104,7 @@ export default async function BusinessDashboard({ params, searchParams }: {
             ["Live listings", summary?.listings?.active ?? 0, `/my-business/${id}?tab=listings`],
             ["Leads", totalLeads, `/my-business/${id}?tab=leads`],
             ["New leads", summary?.leads?.new ?? 0, `/my-business/${id}?tab=leads`],
+            ["Ads running", summary?.campaigns?.byStatus?.active ?? 0, `/my-business/${id}?tab=campaigns`],
             ["Open jobs", summary?.openJobs ?? 0, `/my-business/${id}?tab=jobs`],
             ["Open buyer requirements in your industry", summary?.openRequirementsInSector ?? 0, `/my-business/${id}?tab=requirements`],
           ].map(([label, n, href]) => (
@@ -113,15 +122,30 @@ export default async function BusinessDashboard({ params, searchParams }: {
         </div>
       ) : null}
 
-      {tab === "listings" ? <BusinessListingsPanel businessId={id} /> : null}
+      {tab === "listings" ? (realty ? <PropertiesTab id={id} token={token} /> : <BusinessListingsPanel businessId={id} />) : null}
 
       {tab === "leads" ? (
-        <LeadsOverview token={token} scope={id} kind="business" openLeadId={sp.lead}
-          emptyText="When a buyer sends an enquiry from your business page or one of its listings, it lands here - only on this business's board."
-          emptyAction={<Link href={`/business/${id}`} className="btn btn-o">View your public page</Link>} />
+        <>
+          {realty ? (
+            <div className="row" style={{ gap: 8, marginBottom: 12, flexWrap: "wrap" }}>
+              <Link href="/my-business/real-estate/sources" className="btn btn-o sm">Connect lead sources (portals, website, WhatsApp)</Link>
+              <Link href="/customer-intelligence" className="btn btn-o sm">🎯 Customer Intelligence</Link>
+            </div>
+          ) : null}
+          <LeadsOverview token={token} scope={id} kind={kind} openLeadId={sp.lead}
+            emptyText={realty
+              ? "Enquiries on your properties, from your ads, portals and WhatsApp land here."
+              : "When a buyer sends an enquiry from your business page, one of its listings, or one of your ads, it lands here - only on this business's board."}
+            emptyAction={<Link href={`/my-business/${id}?tab=campaigns`} className="btn btn-o">Run a campaign</Link>} />
+        </>
       ) : null}
 
-      {tab === "requirements" ? <RequirementsTab sector={business.recommendations.industry.sector} label={business.recommendations.industry.label} /> : null}
+      {tab === "campaigns" ? <CampaignsTab business={business} token={token} realty={realty} /> : null}
+
+      {tab === "requirements" ? (realty
+        ? <Empty title="Buyer requirements for property" text="Buyers post what they want to buy or rent, and we match them to your properties automatically."
+            action={<Link href="/requirements?sector=realty" className="btn btn-ai">See property requirements</Link>} />
+        : <RequirementsTab sector={business.recommendations.industry.sector} label={business.recommendations.industry.label} />) : null}
       {tab === "jobs" ? <JobsTab id={id} token={token} /> : null}
 
       {tab === "analytics" ? (
@@ -130,11 +154,11 @@ export default async function BusinessDashboard({ params, searchParams }: {
             <h2 style={{ fontSize: 18, marginBottom: 10 }}>Leads by stage</h2>
             {totalLeads ? (
               <div className="col" style={{ gap: 8 }}>
-                {LEAD_STAGES.business.map((s) => {
+                {LEAD_STAGES[kind].map((s) => {
                   const n = summary?.leads?.[s] ?? 0;
                   return (
                     <div key={s} className="row" style={{ gap: 10 }}>
-                      <span className="small" style={{ width: 96, fontWeight: 700 }}>{stageLabel(s, "business")}</span>
+                      <span className="small" style={{ width: 96, fontWeight: 700 }}>{stageLabel(s, kind)}</span>
                       <span style={{ flex: 1, height: 10, borderRadius: 6, background: "var(--chip)", overflow: "hidden" }}>
                         <i style={{ display: "block", height: "100%", width: `${(n / totalLeads) * 100}%`, background: "var(--vio)" }} />
                       </span>
@@ -147,6 +171,15 @@ export default async function BusinessDashboard({ params, searchParams }: {
                 </p>
               </div>
             ) : <p className="small muted">No leads yet, so nothing to chart.</p>}
+          </div>
+          <div className="card pad">
+            <h2 style={{ fontSize: 18, marginBottom: 6 }}>Campaigns</h2>
+            {summary?.campaigns && Object.keys(summary.campaigns.byStatus).length ? (
+              <p className="small">
+                {summary.campaigns.byStatus.active ?? 0} running · ₹{summary.campaigns.spendInr.toLocaleString("en-IN")} spent · {summary.campaigns.leads} leads from ads
+                {summary.campaigns.leads ? ` · ₹${Math.round(summary.campaigns.spendInr / summary.campaigns.leads).toLocaleString("en-IN")} per lead` : ""}
+              </p>
+            ) : <p className="small muted">No ads yet. <Link href={`/my-business/${id}?tab=campaigns`}>Run your first campaign</Link>.</p>}
           </div>
           <div className="card pad">
             <h2 style={{ fontSize: 18, marginBottom: 6 }}>Listings</h2>
@@ -208,6 +241,113 @@ async function JobsTab({ id, token }: { id: string; token: string | null | undef
           </span>
         </div>
       )) : <Empty title="No jobs posted for this business" text="Post a role and it shows on the jobs board with this business as the employer." />}
+    </div>
+  );
+}
+
+/** A real estate business's listings are its properties and projects, managed with the full property form. */
+async function PropertiesTab({ id, token }: { id: string; token: string | null | undefined }) {
+  const [{ items }, projects] = await Promise.all([
+    api<{ items: MyListing[] }>(`/v1/listings/mine?business=${encodeURIComponent(id)}`, { token }).catch(() => ({ items: [] as MyListing[] })),
+    api<{ items: (Project & { businessId?: string | null })[] }>("/v1/ai/projects/mine", { token }).catch(() => ({ items: [] as (Project & { businessId?: string | null })[] })),
+  ]);
+  const mine = projects.items.filter((p) => p.businessId === id);
+  return (
+    <div className="col">
+      <div className="spread" style={{ flexWrap: "wrap", gap: 8 }}>
+        <h2 style={{ fontSize: 18 }}>Properties</h2>
+        <span className="row" style={{ gap: 6 }}>
+          <Link href={`/projects/new?business=${id}`} className="btn btn-o sm">+ Import a project</Link>
+          <Link href={`/listings/new?business=${id}`} className="btn btn-ai sm">+ Add a property</Link>
+        </span>
+      </div>
+      {items.length ? items.map((l) => (
+        <div key={l.id} className="card pad spread" style={{ gap: 10, flexWrap: "wrap" }}>
+          <div style={{ minWidth: 0 }}>
+            <Link href={`/listings/${l.id}`} style={{ fontWeight: 800 }}>{l.title}</Link>
+            <div className="small muted">
+              {l.priceInr ? `${inr(l.priceInr)} · ` : ""}{l.locality}, {l.city} · <b>{l.status}</b> · {l.viewCount} views · {l.leadCount} leads
+            </div>
+          </div>
+          <span className="row" style={{ gap: 6 }}>
+            <Link href={`/listings/${l.id}/edit`} className="btn btn-o sm">Edit</Link>
+            {l.status === "active" ? <Link href={`/campaigns/new?listing=${l.id}`} className="btn btn-o sm">📣 Promote</Link> : null}
+          </span>
+        </div>
+      )) : <Empty title="No properties yet" text="Add a flat, villa, plot or office - buyers find it in Business → Real Estate and in search." />}
+      {mine.length ? (
+        <>
+          <h2 style={{ fontSize: 18, marginTop: 12 }}>Projects</h2>
+          {mine.map((p) => (
+            <div key={p.id} className="card pad spread" style={{ gap: 10, flexWrap: "wrap" }}>
+              <div>
+                <Link href={`/projects/${p.id}`} style={{ fontWeight: 800 }}>{p.name}</Link>
+                <div className="small muted">{p.locality}, {p.city} · {p.published ? "published" : "draft"}</div>
+              </div>
+              <Link href={`/projects/${p.id}/edit`} className="btn btn-o sm">Edit</Link>
+            </div>
+          ))}
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+/** This business's ad campaigns (any industry, real estate included) and its draft marketing plans. */
+async function CampaignsTab({ business, token, realty }: { business: Business; token: string | null | undefined; realty: boolean }) {
+  const id = business.id;
+  const r = business.recommendations;
+  const [{ items }, plans] = await Promise.all([
+    api<{ items: Campaign[] }>(`/v1/campaigns?business=${encodeURIComponent(id)}`, { token }).catch(() => ({ items: [] as Campaign[] })),
+    api<{ items: Plan[] }>(`/v1/business/${id}/campaigns`, { token }).catch(() => ({ items: [] as Plan[] })),
+  ]);
+  const spend = items.reduce((a, c) => a + (c.spendInr ?? 0), 0);
+  const leads = items.reduce((a, c) => a + (c.leadsCount ?? 0), 0);
+  return (
+    <div className="col">
+      <div className="spread" style={{ flexWrap: "wrap", gap: 8 }}>
+        <div>
+          <h2 style={{ fontSize: 18 }}>Campaigns</h2>
+          <p className="small muted">
+            Ads on Facebook, Instagram and Google for {business.name}. Leads from them land on this business&apos;s Leads tab.
+            {items.length ? ` ₹${spend.toLocaleString("en-IN")} spent · ${leads} leads${leads ? ` · ₹${Math.round(spend / leads).toLocaleString("en-IN")} per lead` : ""}.` : ""}
+          </p>
+        </div>
+        <Link href={`/campaigns/new?business=${id}`} className="btn btn-ai">+ New campaign</Link>
+      </div>
+
+      {r.sensitive ? (
+        <div className="card pad" style={{ borderLeft: "4px solid #E08A00" }}>
+          <b>⚠️ Extra ad-policy restrictions apply</b>
+          <p className="small" style={{ marginTop: 4 }}>{r.complianceNote}</p>
+        </div>
+      ) : null}
+
+      {items.length ? (
+        <div className="col" style={{ gap: 8 }}>{items.map((c) => <CampaignCard key={c.id} c={c} />)}</div>
+      ) : (
+        <Empty title="No campaigns yet"
+          text={realty ? "Promote a property or project: we write the ads, target buyers around it, and send the leads here." : `Pick one of your listings: we write the ads from its photos and details, target people around ${business.city ?? "you"}, and send the leads here.`}
+          action={<Link href={`/campaigns/new?business=${id}`} className="btn btn-ai">Create a campaign</Link>} />
+      )}
+
+      <div className="card pad">
+        <b>What works for {r.industry.label.toLowerCase()}</b>
+        <p className="small" style={{ marginTop: 4 }}>
+          Goals: {r.objectives.join(", ")}. Track: {r.conversionEvents.join(", ")}.
+        </p>
+      </div>
+
+      <div className="spread" style={{ marginTop: 8 }}>
+        <h3 style={{ fontSize: 16 }}>Draft plans</h3>
+        <Link href={`/business/${id}/campaigns/new`} className="btn btn-o sm">+ Draft a plan</Link>
+      </div>
+      {plans.items.length ? plans.items.map((p) => (
+        <div key={p.id} className="card pad">
+          <b>{p.name}</b> <span className="pill" style={{ marginLeft: 8 }}>{p.status}</span>
+          <div className="small muted" style={{ marginTop: 4 }}>{p.objective} · tracking {p.conversionEvent} · ₹{p.budgetInr.toLocaleString("en-IN")} over {p.days} days</div>
+        </div>
+      )) : <p className="small muted">A plan is a goal, what to track and a budget, before you commit to running ads.</p>}
     </div>
   );
 }

@@ -12,11 +12,12 @@ import { CacheService } from "../redis/redis.module";
 import { MediaService } from "../media/media.service";
 import { QueueService, QUEUES } from "../queue/queue.module";
 import { newId, encodeCursor, decodeCursor } from "../common/ids";
+import { realtyBusinessFor } from "../business/realty-business";
 
 export type SearchQuery = {
   city?: string; locality?: string; purpose?: "sale" | "rent"; kind?: string;
   bhk?: number; minPrice?: number; maxPrice?: number; possession?: string;
-  ownerId?: string; cursor?: string; limit?: number;
+  ownerId?: string; businessId?: string; cursor?: string; limit?: number;
 };
 
 /** The listing fields an owner may edit after publishing. */
@@ -72,7 +73,7 @@ export class ListingsService {
   async search(q: SearchQuery) {
     // Identical searches are common (the same city and filters from many users),
     // so the whole result is cached for 30 seconds. The CDN caches it too.
-    const key = `search:${JSON.stringify([q.city, q.locality, q.purpose, q.kind, q.bhk, q.minPrice, q.maxPrice, q.possession, q.ownerId, q.cursor, q.limit])}`;
+    const key = `search:${JSON.stringify([q.city, q.locality, q.purpose, q.kind, q.bhk, q.minPrice, q.maxPrice, q.possession, q.ownerId, q.businessId, q.cursor, q.limit])}`;
     return this.cache.wrap(key, 30, () => this.searchUncached(q));
   }
 
@@ -90,6 +91,7 @@ export class ListingsService {
     if (q.maxPrice) where.push(lte(listings.priceInr, q.maxPrice));
     if (q.possession) where.push(eq(listings.possession, q.possession));
     if (q.ownerId) where.push(eq(listings.ownerId, q.ownerId));
+    if (q.businessId) where.push(eq(listings.businessId, q.businessId));
     if (cur) {
       where.push(or(
         lt(listings.publishedAt, new Date(cur.t)),
@@ -186,7 +188,7 @@ export class ListingsService {
     }
   }
 
-  async mine(userId: string) {
+  async mine(userId: string, businessId?: string) {
     const rows = await this.read.select({
       id: listings.id, title: listings.title, status: listings.status, purpose: listings.purpose,
       kind: listings.kind, bhk: listings.bhk, areaSqft: listings.areaSqft, priceInr: listings.priceInr,
@@ -194,7 +196,9 @@ export class ListingsService {
       viewCount: listings.viewCount, leadCount: listings.leadCount,
       possession: listings.possession, coverMediaId: listings.coverMediaId, ownerId: listings.ownerId,
       previousPriceInr: listings.previousPriceInr, priceDroppedAt: listings.priceDroppedAt, reviewDecision: listings.reviewDecision,
-    }).from(listings).where(eq(listings.ownerId, userId)).orderBy(desc(listings.createdAt)).limit(100);
+      businessId: listings.businessId,
+    }).from(listings).where(businessId ? and(eq(listings.ownerId, userId), eq(listings.businessId, businessId)) : eq(listings.ownerId, userId))
+      .orderBy(desc(listings.createdAt)).limit(100);
     const covers = await this.coversFor(rows.map((r) => r.coverMediaId).filter(Boolean) as string[]);
     return { items: rows.map((r) => ({ ...r, cover: r.coverMediaId ? covers.get(r.coverMediaId) ?? null : null })) };
   }
@@ -220,14 +224,16 @@ export class ListingsService {
 
   async create(userId: string, input: Partial<typeof listings.$inferInsert> & { mediaIds?: string[] }) {
     const id = newId();
-    const { mediaIds: requested = [], ...rest } = cleanLinks(input);
+    const { mediaIds: requested = [], businessId: askedBusiness, ...rest } = cleanLinks(input);
     const mediaIds = await this.ownMedia(userId, requested);
+    // Every property is listed under one of the member's real estate businesses.
+    const businessId = await realtyBusinessFor(this.db, userId, askedBusiness ?? null);
     // Unless it's a draft, a listing waits for an admin's approval when the review setting asks for it.
     const review = rest.status !== "draft" && await this.review.needsReview(userId);
     const status = review ? "pending" : rest.status ?? "active";
     const row = await this.db.transaction(async (tx) => {
       const [created] = await tx.insert(listings).values({
-        ...rest, id, ownerId: userId,
+        ...rest, id, ownerId: userId, businessId,
         status,
         publishedAt: status === "active" ? new Date() : null,
         ...(status === "active" ? { reviewDecision: "approved", reviewedAt: new Date() } : {}),

@@ -23,7 +23,7 @@ type Draft = {
 };
 
 const SECTOR_LABEL: Record<string, string> = {
-  property: "Property & infrastructure", ecommerce: "E-commerce & retail", education: "Education & training",
+  realty: "Real estate", property: "Property & infrastructure", ecommerce: "E-commerce & retail", education: "Education & training",
   healthcare: "Healthcare & wellness", finance: "Financial services", automotive: "Automotive & transportation",
   hospitality: "Hospitality, food & travel", technology: "Technology & digital services", b2b: "B2B & professional services",
   entertainment: "Entertainment & lifestyle", home_services: "Home & local services", other: "Other",

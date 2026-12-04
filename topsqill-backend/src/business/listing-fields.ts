@@ -18,6 +18,7 @@ export const FIELD_GROUPS = ["product", "project_service", "course", "appointmen
 export type FieldGroup = (typeof FIELD_GROUPS)[number];
 
 const SECTOR_FIELD_GROUP: Record<Sector, FieldGroup> = {
+  realty: "project_service",        // only for a buyer's business requirement; real estate listings use the property form
   ecommerce: "product",
   other: "product",
   property: "project_service",      // non-brokerage uses: construction, architecture, building materials

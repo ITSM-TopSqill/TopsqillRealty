@@ -6,8 +6,8 @@ import { ImportProject } from "@/components/ImportProject";
 export const metadata = { title: "Import a project" };
 export const dynamic = "force-dynamic";
 
-export default async function ImportProjectPage({ searchParams }: { searchParams: Promise<{ url?: string }> }) {
-  const [user, { url }] = await Promise.all([getUser(), searchParams]);
+export default async function ImportProjectPage({ searchParams }: { searchParams: Promise<{ url?: string; business?: string }> }) {
+  const [user, { url, business }] = await Promise.all([getUser(), searchParams]);
   if (!user) redirect("/signin?next=/projects/new");
   return (
     <Shell user={user} current="/listings">
@@ -16,7 +16,7 @@ export default async function ImportProjectPage({ searchParams }: { searchParams
         Paste the link to the builder’s project page (or its brochure text). AI pulls out the configurations, prices, amenities and
         nearby places, checks the price against the locality and builds a full project page. You review it before anything goes live.
       </p>
-      <ImportProject initialUrl={typeof url === "string" && /^https?:\/\//.test(url) ? url : ""} />
+      <ImportProject initialUrl={typeof url === "string" && /^https?:\/\//.test(url) ? url : ""} businessId={business} />
     </Shell>
   );
 }

@@ -146,7 +146,7 @@ export function RunAds({ campaignId, budgetInr, days, listingId, listingMediaIds
           </div>
         ) : null}
         <p className="small muted" style={{ margin: "10px 0 0" }}>
-          Leads from these ads arrive in <Link href="/my-business/real-estate">My Business</Link> straight away. Spend is charged from your wallet as it happens{info.feePct ? `, plus a ${info.feePct}% service fee` : ""}; results update every 15 minutes.
+          Leads from these ads arrive on the business&apos;s Leads tab in <Link href="/my-business">My Business</Link> straight away. Spend is charged from your wallet as it happens{info.feePct ? `, plus a ${info.feePct}% service fee` : ""}; results update every 15 minutes.
         </p>
         {error ? <p className="error small" role="alert">{error}</p> : null}
       </section>

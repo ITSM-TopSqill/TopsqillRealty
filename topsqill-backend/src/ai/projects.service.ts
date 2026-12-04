@@ -3,6 +3,7 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { DB, DB_READ, type Database } from "../db/db.module";
 import { projects, projectMedia, listings, users, leads, savedItems } from "../db/schema";
 import { removePostsAbout } from "../feed/remove-posts";
+import { realtyBusinessFor } from "../business/realty-business";
 import { ClaudeService } from "./claude.service";
 import { SearchService } from "../search/search.service";
 import { ListingsService } from "../listings/listings.service";
@@ -67,7 +68,7 @@ export class ProjectsService {
    * The rule-based extractor always runs; Claude refines it when available.
    * Both paths produce the same shape, so the app behaves the same either way.
    */
-  async importFromUrl(userId: string, input: { url?: string; text?: string }) {
+  async importFromUrl(userId: string, input: { url?: string; text?: string; businessId?: string }) {
     if (!input.url && !input.text) throw new BadRequestException("Paste a link or the page text first.");
     // With only a link, read the page ourselves (safely). Pasted text still
     // wins: some sites block robots or build the page in the browser.
@@ -115,8 +116,9 @@ Text: """${input.text.slice(0, 12000)}"""`;
     const insights = await this.insights(userId, merged, configs, rate, risk);
 
     const id = newId();
+    const businessId = await realtyBusinessFor(this.db, userId, input.businessId ?? null);
     const [row] = await this.db.insert(projects).values({
-      id, ownerId: userId, sourceUrl: input.url ?? null,
+      id, ownerId: userId, businessId, sourceUrl: input.url ?? null,
       name: merged.name, builder: merged.builder || null, city: merged.city || "Unknown", locality: merged.locality || merged.city || "Unknown",
       reraNumber: merged.reraNumber || null, status: merged.status, possession: merged.possession || null,
       acres: merged.acres ? String(merged.acres) : null, towers: merged.towers || null, floors: merged.floors || null,
@@ -259,7 +261,7 @@ Never promise returns. Use only these facts: ${JSON.stringify({ name: p.name, bu
           description: p.summary ?? undefined, amenities: p.amenities, usps: p.usps,
           // Imported from text the member pasted, so nothing here is verified:
           // only an admin sets `verified`.
-          reraNumber: p.reraNumber ?? undefined, verified: false, projectSourceId: p.id, status: "active",
+          reraNumber: p.reraNumber ?? undefined, verified: false, projectSourceId: p.id, status: "active", businessId: p.businessId ?? undefined,
         } as never);
         created.push(listing.id);
       }

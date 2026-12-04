@@ -64,12 +64,23 @@ describe("deleting a business", () => {
   it("removes its listings, jobs, applications, leads and the business itself", async () => {
     const { db, deleted } = fakeDb([
       [{ id: "b1", ownerId: "u1" }],          // owned()
+      [], [], [],                              // no property listings, projects or ad campaigns
       [{ id: "l1" }], [{ id: "j1" }], [{ id: "ld1" }], // listings, jobs, leads
       [], [],                                  // no wall posts about them
     ]);
     await svc(db).remove("u1", "b1");
     expect(deleted).toEqual(expect.arrayContaining(["job_applications", "jobs", "lead_activities", "leads", "business_listings", "businesses"]));
     expect(deleted.at(-1)).toBe("businesses");
+  });
+});
+
+describe("deleting a business that still has properties", () => {
+  it("is refused until its property listings are deleted", async () => {
+    const { db, deleted } = fakeDb([[{ id: "b1", ownerId: "u1" }], [{ id: "p1" }], [], []]);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const svc = new BusinessService(db as any, db as any, {} as any, {} as any, {} as any);
+    await expect(svc.remove("u1", "b1")).rejects.toThrow(/still has property listings/);
+    expect(deleted).toEqual([]);
   });
 });
 

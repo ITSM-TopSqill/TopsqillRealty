@@ -1,7 +1,7 @@
 /**
- * Universal industry taxonomy for non-real-estate businesses (Universal
- * Multi-Industry Support, Section 2). Real estate keeps its own dedicated
- * flow in src/campaigns - this file never touches it.
+ * Universal industry taxonomy (Universal Multi-Industry Support, Section 2).
+ * Real estate is one sector here like any other ("realty"): a dealer or
+ * builder is a business whose listings happen to be property listings.
  *
  * Deliberately data, not AI: which objectives/conversion events/dashboard
  * KPIs matter for an industry is a lookup, not something to ask a model and
@@ -10,7 +10,7 @@
  */
 
 export type Sector =
-  | "property" | "ecommerce" | "education" | "healthcare" | "finance" | "automotive"
+  | "realty" | "property" | "ecommerce" | "education" | "healthcare" | "finance" | "automotive"
   | "hospitality" | "technology" | "b2b" | "entertainment" | "home_services" | "other";
 
 export type Industry = {
@@ -31,6 +31,10 @@ export type Industry = {
 const SENSITIVE_NOTE = "This category carries extra restrictions on most ad platforms (special ad category rules, consent requirements, or outright prohibitions). Topsqill does not launch ads for sensitive categories automatically - check each platform's current policy before running anything.";
 
 export const INDUSTRIES: Industry[] = [
+  // Real estate: agencies, builders and owners. Their listings are property listings (BHK, area, RERA…).
+  { id: "real_estate_agency", label: "Real estate agency / dealer", sector: "realty", objectives: ["Lead generation", "Messages", "Traffic"], conversionEvents: ["Property enquiries", "Site visit requests", "WhatsApp chats"], dashboardKpis: ["Enquiries", "Site visits", "Cost per qualified lead"] },
+  { id: "real_estate_developer", label: "Builder / developer", sector: "realty", objectives: ["Lead generation", "Website conversions", "Reach"], conversionEvents: ["Project enquiries", "Site visit requests", "Brochure downloads"], dashboardKpis: ["Enquiries", "Site visits", "Bookings", "Cost per qualified lead"] },
+  { id: "real_estate_owner", label: "Property owner / landlord", sector: "realty", objectives: ["Lead generation", "Messages"], conversionEvents: ["Property enquiries", "Viewing requests"], dashboardKpis: ["Enquiries", "Viewings"] },
   // A. Property & Infrastructure (non-residential-brokerage uses; residential/commercial brokerage uses the dedicated Campaigns flow)
   { id: "construction", label: "Construction", sector: "property", objectives: ["Lead generation", "Website conversions", "Reach"], conversionEvents: ["Project enquiries", "Site visit requests"], dashboardKpis: ["Enquiries", "Site visit requests", "Cost per enquiry"] },
   { id: "architecture_interiors", label: "Architecture & interior design", sector: "property", objectives: ["Lead generation", "Website conversions", "Engagement"], conversionEvents: ["Consultation requests", "Portfolio views"], dashboardKpis: ["Consultation requests", "Cost per consultation"] },
@@ -150,6 +154,7 @@ export function recommendationsFor(industryId: string) {
  * examples are written at that grain.
  */
 const SECTOR_MESSAGING_ANGLES: Record<Sector, string[]> = {
+  realty: ["verified pricing and RERA/compliance status", "location, connectivity and amenities", "possession timeline and site visits", "builder or agent track record"],
   property: ["verified pricing and RERA/compliance status", "amenities and location", "possession timeline and site visits", "trust and builder track record"],
   ecommerce: ["product positioning and price", "offers and bundles", "shipping and delivery promise", "product reviews and repeat-purchase value"],
   education: ["course/programme outcomes", "teaching methods and faculty", "admissions process and deadlines", "verified credentials and placement record"],
@@ -179,4 +184,9 @@ export function industryContextText(industryId: string): string {
   ];
   if (ind.sensitive) lines.push(`Note: this industry carries extra ad-policy restrictions on most platforms - don't suggest anything that would need special ad category approval or isn't normally allowed for this category.`);
   return lines.join("\n");
+}
+
+/** Real estate businesses list property listings (the full property form), not generic business listings. */
+export function isRealtyIndustry(industryId: string | null | undefined): boolean {
+  return !!industryId && industryById(industryId)?.sector === "realty";
 }
