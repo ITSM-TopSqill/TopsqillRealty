@@ -6,7 +6,7 @@ import { LeadsService } from "../leads/leads.service";
 import { inTx, queryOn, type Q } from "./db";
 import { ledger, InsufficientFunds, rupees } from "./ledger";
 import { loadAds, forgetAds, normaliseAds, type AdsSettings } from "./settings";
-import { adsSecret, clearAdsSecrets, ADS_SECRET_NAMES, secretId } from "./secrets";
+import { adsSecret, clearAdsSecrets, ADS_SECRET_NAMES, secretLabel } from "./secrets";
 import { createOrder, checkoutSignatureOk, webhookSignatureOk, checkKeys } from "./razorpay";
 import { launchCampaign, setLive, syncCampaign, endCampaign, readyPlatforms, metaCtx, googleCtx, type Notify } from "./runner";
 import { metaCheck, metaLead } from "./meta";
@@ -337,7 +337,7 @@ export class AdsService {
 
   async adminSettings() {
     const s = await loadAds(this.q);
-    const secrets = Object.fromEntries(await Promise.all(ADS_SECRET_NAMES.map(async (n) => [n, { set: !!(await adsSecret(n)), id: secretId(n) }])));
+    const secrets = Object.fromEntries(await Promise.all(ADS_SECRET_NAMES.map(async (n) => [n, { set: !!(await adsSecret(n)), id: secretLabel(n) }])));
     return { settings: s, secrets };
   }
 

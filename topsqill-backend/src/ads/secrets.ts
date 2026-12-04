@@ -27,13 +27,17 @@ export function secretPrefix() {
   return process.env.SECRET_PREFIX || (env.GCS_BUCKET_UPLOADS ?? "").replace(/-uploads$/, "") || "topsqill";
 }
 export const secretId = (name: AdsSecretName) => `${secretPrefix()}-${name}`;
+/** The environment variable a key is read from when the server doesn't use Google Cloud. */
+export const secretEnvName = (name: AdsSecretName) => `ADS_${name.toUpperCase().replace(/-/g, "_")}`;
+/** What Admin → Ads tells the admin to set: the Secret Manager id, or the .env variable on a plain server. */
+export const secretLabel = (name: AdsSecretName) => (env.GCP_PROJECT_ID ? secretId(name) : secretEnvName(name));
 
 export async function adsSecret(name: AdsSecretName): Promise<string | null> {
   const hit = cache.get(name);
   if (hit && Date.now() - hit.at < TTL) return hit.v;
   let v: string | null = null;
   if (!env.GCP_PROJECT_ID) {
-    v = process.env[`ADS_${name.toUpperCase().replace(/-/g, "_")}`] || null;
+    v = process.env[secretEnvName(name)] || null;
   } else {
     try {
       client ??= new SecretManagerServiceClient();

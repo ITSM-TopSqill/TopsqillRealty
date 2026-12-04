@@ -120,7 +120,7 @@ export function AdsSettingsForm({ initial, apiBase }: { initial: AdsAdmin; apiBa
       </div>
 
       <div style={box}>
-        <b>Keys and tokens (Secret Manager)</b>
+        <b>Keys and tokens (set on the server)</b>
         <ul className="small" style={{ margin: 0, paddingLeft: 0, listStyle: "none", display: "grid", gap: 4 }}>
           {Object.entries(secrets).map(([k, v]) => (
             <li key={k}><b style={{ color: v.set ? "#12B76A" : "#E5484D" }}>{v.set ? "✓ Set" : "✕ Missing"}</b> <code>{v.id}</code> <span className="muted">· {SECRET_HELP[k]}</span></li>

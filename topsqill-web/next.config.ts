@@ -16,7 +16,13 @@ const config: NextConfig = {
   // (the API's API_PUBLIC_URL points here).
   async rewrites() {
     const api = (process.env.API_URL ?? process.env.NEXT_PUBLIC_API_URL ?? "").replace(/\/$/, "");
-    return api ? [{ source: "/v1/media/:path*", destination: `${api}/v1/media/:path*` }] : [];
+    // Meta's lead webhook and Razorpay's payment webhook also need an https address; they come in here
+    // and go straight on to the API untouched (headers and body), so their signatures still check out.
+    return api ? [
+      { source: "/v1/media/:path*", destination: `${api}/v1/media/:path*` },
+      { source: "/v1/ads/meta/webhook", destination: `${api}/v1/ads/meta/webhook` },
+      { source: "/v1/payments/razorpay/webhook", destination: `${api}/v1/payments/razorpay/webhook` },
+    ] : [];
   },
   async headers() {
     return [{
