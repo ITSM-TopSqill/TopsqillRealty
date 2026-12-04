@@ -61,6 +61,7 @@ export const FIELD_GROUP_SCHEMAS: Record<FieldGroup, FieldDef[]> = {
     { key: "category", label: "Category", type: "text" },
     { key: "keyFeatures", label: "Key features", type: "textarea" },
     { key: "shippingNote", label: "Shipping / delivery note", type: "text" },
+    { key: "warranty", label: "Warranty / returns", type: "text", placeholder: "e.g. 7-day returns, 1-year warranty" },
   ],
   project_service: [
     { key: "priceType", label: "Pricing", type: "select", options: ["fixed", "starting_from", "quote_on_request"], required: true },
@@ -69,6 +70,7 @@ export const FIELD_GROUP_SCHEMAS: Record<FieldGroup, FieldDef[]> = {
     { key: "serviceArea", label: "Service area / geography", type: "text" },
     { key: "credentials", label: "Certifications / credentials", type: "text" },
     { key: "whatIsIncluded", label: "What's included", type: "textarea" },
+    { key: "experience", label: "Experience / past clients", type: "text" },
   ],
   course: [
     { key: "feeInr", label: "Fee (INR)", type: "number", required: true },
@@ -77,6 +79,7 @@ export const FIELD_GROUP_SCHEMAS: Record<FieldGroup, FieldDef[]> = {
     { key: "level", label: "Level / eligibility", type: "text" },
     { key: "startDate", label: "Next start date", type: "date" },
     { key: "certificationOffered", label: "Certification offered", type: "text" },
+    { key: "location", label: "Where it's held", type: "text", placeholder: "Centre address, or Online" },
   ],
   appointment: [
     { key: "priceInr", label: "Price (INR, optional)", type: "number" },
@@ -84,6 +87,8 @@ export const FIELD_GROUP_SCHEMAS: Record<FieldGroup, FieldDef[]> = {
     { key: "practitionerOrFacility", label: "Practitioner / facility name", type: "text" },
     { key: "credentials", label: "Credentials / registration", type: "text" },
     { key: "bookingMode", label: "Booking", type: "select", options: ["walk_in", "appointment_only", "both"], required: true },
+    { key: "location", label: "Location", type: "text" },
+    { key: "timings", label: "Timings", type: "text", placeholder: "e.g. Mon-Sat, 10am-7pm" },
   ],
   vehicle: [
     { key: "priceInr", label: "Price (INR)", type: "number", required: true },
@@ -92,6 +97,7 @@ export const FIELD_GROUP_SCHEMAS: Record<FieldGroup, FieldDef[]> = {
     { key: "fuelType", label: "Fuel / powertrain", type: "select", options: ["petrol", "diesel", "electric", "hybrid", "cng"] },
     { key: "mileageOrRangeKm", label: "Mileage (used) or range (EV), in km", type: "number" },
     { key: "variant", label: "Variant / trim", type: "text" },
+    { key: "location", label: "Where to see it", type: "text" },
   ],
   booking: [
     { key: "priceInr", label: "Price (INR)", type: "number", required: true },
@@ -99,6 +105,9 @@ export const FIELD_GROUP_SCHEMAS: Record<FieldGroup, FieldDef[]> = {
     { key: "durationOrDates", label: "Duration / dates", type: "text" },
     { key: "cancellationTerms", label: "Cancellation terms", type: "text" },
     { key: "highlights", label: "Highlights", type: "textarea" },
+    { key: "whatIsIncluded", label: "What's included", type: "textarea" },
+    { key: "location", label: "Location / delivery area", type: "text" },
+    { key: "availability", label: "Availability", type: "text", placeholder: "e.g. Order 24 hours ahead" },
   ],
 };
 

@@ -32,6 +32,23 @@ export function BusinessListingsPanel({ businessId }: { businessId: string }) {
   const [media, setMedia] = useState<UploadedItem[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  /** Set while editing an existing listing (to add photos, a description or details it was saved without). */
+  const [editingId, setEditingId] = useState<string | null>(null);
+
+  function resetForm() {
+    setName(""); setDescription(""); setValues({}); setMedia([]); setAdding(false); setEditingId(null); setError("");
+  }
+
+  async function startEdit(id: string) {
+    setError("");
+    try {
+      const l = await clientApi<{ name: string; description: string | null; fields: Record<string, unknown>; media: Media[] }>(`/v1/business/public-listings/${id}`);
+      setName(l.name); setDescription(l.description ?? "");
+      setValues(Object.fromEntries(Object.entries(l.fields ?? {}).map(([k, v]) => [k, v == null ? "" : String(v)])));
+      setMedia(l.media.map((m) => ({ mediaId: m.id, name: m.label ?? "photo", progress: 100, status: "ready", media: m })));
+      setEditingId(id); setAdding(true);
+    } catch (e) { setError((e as Error).message); }
+  }
 
   function refresh() {
     clientApi<{ items: BusinessListing[] }>(`/v1/business/${businessId}/listings`).then((r) => setItems(r.items)).catch(() => {});
@@ -46,11 +63,19 @@ export function BusinessListingsPanel({ businessId }: { businessId: string }) {
 
   async function create() {
     if (!name.trim()) { setError("Give it a name."); return; }
+    if (!media.some((m) => m.status === "ready" && (m.media?.kind === "image" || /\.(jpe?g|png|webp|heic|avif|gif)$/i.test(m.name)))) {
+      setError(media.some((m) => m.status !== "ready") ? "Wait for your photos to finish uploading." : "Add at least one photo - buyers skip listings without one.");
+      return;
+    }
     setBusy(true); setError("");
     try {
       const mediaIds = media.filter((m) => m.status === "ready").map((m) => m.mediaId);
-      await clientApi("/v1/business/listings", { method: "POST", body: { businessId, name, description: description || undefined, fields: values, mediaIds } });
-      setName(""); setDescription(""); setValues({}); setMedia([]); setAdding(false);
+      if (editingId) {
+        await clientApi(`/v1/business/listings/${editingId}`, { method: "PATCH", body: { name, description, fields: values, mediaIds } });
+      } else {
+        await clientApi("/v1/business/listings", { method: "POST", body: { businessId, name, description: description || undefined, fields: values, mediaIds } });
+      }
+      resetForm();
       refresh();
     } catch (e) { setError((e as Error).message || "Something went wrong."); }
     finally { setBusy(false); }
@@ -76,7 +101,7 @@ export function BusinessListingsPanel({ businessId }: { businessId: string }) {
             specific offering instead of just the whole business profile.
           </p>
         </div>
-        <button type="button" className="btn btn-o sm" onClick={() => setAdding((a) => !a)}>{adding ? "Cancel" : "+ Add listing"}</button>
+        <button type="button" className="btn btn-o sm" onClick={() => (adding ? resetForm() : setAdding(true))}>{adding ? "Cancel" : "+ Add listing"}</button>
       </div>
 
       {adding ? (
@@ -105,14 +130,16 @@ export function BusinessListingsPanel({ businessId }: { businessId: string }) {
             </div>
           ))}
           <div className="field" style={{ margin: 0 }}>
-            <label htmlFor="bl-desc">Description (optional)</label>
-            <textarea id="bl-desc" value={description} onChange={(e) => setDescription(e.target.value)} rows={2} />
+            <label htmlFor="bl-desc">Description</label>
+            <textarea id="bl-desc" value={description} onChange={(e) => setDescription(e.target.value)} rows={4} maxLength={2000}
+              placeholder="What it is, what makes it good, sizes or options, how ordering and delivery work. Listings with a real description get far more enquiries." />
           </div>
           <div>
-            <label className="small muted" style={{ display: "block", marginBottom: 4 }}>Photos / video</label>
-            <MediaUploader items={media} onChange={setMedia} max={10} coverFirst title="Add photos or a video" hint="The first photo becomes the cover, shown in search and on the wall." compact />
+            <label className="small" style={{ display: "block", marginBottom: 4, fontWeight: 700 }}>Photos and video *</label>
+            <MediaUploader items={media} onChange={setMedia} max={10} coverFirst accept="image/*,video/*" title="Add photos (at least one) and a video"
+              hint="Several clear photos from different angles work best. The first photo is the cover, shown in search and on the wall." compact />
           </div>
-          <button type="button" className="btn btn-ai sm" disabled={busy} onClick={create} style={{ alignSelf: "flex-start" }}>{busy ? "Saving…" : "Save listing"}</button>
+          <button type="button" className="btn btn-ai sm" disabled={busy} onClick={create} style={{ alignSelf: "flex-start" }}>{busy ? "Saving…" : editingId ? "Save changes" : "Save listing"}</button>
           {error ? <p className="error small">{error}</p> : null}
         </div>
       ) : null}
@@ -131,6 +158,7 @@ export function BusinessListingsPanel({ businessId }: { businessId: string }) {
                 </div>
               </div>
               <span className="row" style={{ gap: 6 }}>
+                <button type="button" className="btn btn-o sm" onClick={() => startEdit(l.id)}>Edit</button>
                 {l.status === "active"
                   ? <button type="button" className="btn btn-o sm" onClick={() => setStatus(l.id, "paused")}>Unpublish</button>
                   : <button type="button" className="btn btn-o sm" onClick={() => setStatus(l.id, "active")}>Publish</button>}

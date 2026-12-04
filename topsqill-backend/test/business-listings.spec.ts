@@ -229,15 +229,15 @@ describe("BusinessListingsService.create", () => {
   });
 
   it("saves a well-formed listing with the derived field group", async () => {
-    const { svc } = makeService({ business: { id: "b1", ownerId: "u1", industryId: "coaching_edtech" } });
-    const row = await svc.create("u1", { businessId: "b1", name: "Spoken English Bootcamp", fields: { feeInr: 4999, mode: "online" } });
+    const { svc } = makeService({ business: { id: "b1", ownerId: "u1", industryId: "coaching_edtech" }, media: [{ id: "p1", ownerId: "u1", groupName: null, kind: "image" }] });
+    const row = await svc.create("u1", { businessId: "b1", name: "Spoken English Bootcamp", fields: { feeInr: 4999, mode: "online" }, mediaIds: ["p1"] });
     expect(row.fieldGroup).toBe("course");
     expect((row.fields as Record<string, unknown>).feeInr).toBe(4999);
   });
 
   it("puts a well-formed listing on the wall as a post, once", async () => {
-    const { svc, inserted } = makeService({ business: { id: "b1", ownerId: "u1", name: "StrideWell Footwear Co", industryId: "ecommerce_general" } });
-    await svc.create("u1", { businessId: "b1", name: "Air Max Trainer", fields: { priceInr: 4999, stockStatus: "in_stock" } });
+    const { svc, inserted } = makeService({ business: { id: "b1", ownerId: "u1", name: "StrideWell Footwear Co", industryId: "ecommerce_general" }, media: [{ id: "p1", ownerId: "u1", groupName: null, kind: "image" }] });
+    await svc.create("u1", { businessId: "b1", name: "Air Max Trainer", fields: { priceInr: 4999, stockStatus: "in_stock" }, mediaIds: ["p1"] });
     expect(inserted).toHaveLength(2);
     const post = inserted[1];
     expect(post.kind).toBe("business_listing");
@@ -249,12 +249,18 @@ describe("BusinessListingsService.create", () => {
 
   it("only keeps media this owner actually has, dropping anything not theirs or marked private", async () => {
     const media = [
-      { id: "m1", ownerId: "u1", groupName: "product" },
+      { id: "m1", ownerId: "u1", groupName: "product", kind: "image" },
       { id: "m2", ownerId: "someone-else", groupName: "product" },
       { id: "m3", ownerId: "u1", groupName: "private" },
     ];
     const { svc } = makeService({ business: { id: "b1", ownerId: "u1", industryId: "ecommerce_general" }, media });
     const row = await svc.create("u1", { businessId: "b1", name: "Air Max Trainer", fields: { priceInr: 4999, stockStatus: "in_stock" }, mediaIds: ["m1", "m2", "m3"] });
     expect(row.mediaIds).toEqual(["m1"]);
+  });
+
+  it("refuses a listing without a photo - a video alone isn't enough", async () => {
+    const { svc } = makeService({ business: { id: "b1", ownerId: "u1", industryId: "ecommerce_general" }, media: [{ id: "v1", ownerId: "u1", groupName: null, kind: "video" }] });
+    await expect(svc.create("u1", { businessId: "b1", name: "Air Max Trainer", fields: { priceInr: 4999, stockStatus: "in_stock" } })).rejects.toThrow(/at least one photo/);
+    await expect(svc.create("u1", { businessId: "b1", name: "Air Max Trainer", fields: { priceInr: 4999, stockStatus: "in_stock" }, mediaIds: ["v1"] })).rejects.toThrow(/at least one photo/);
   });
 });

@@ -31,6 +31,12 @@ export class BusinessListingsService {
     return [...new Set(requested.filter((m) => allowed.has(m)))].slice(0, 10);
   }
 
+  /** Buyers judge a listing by its photos: a listing needs at least one (a video alone isn't enough). */
+  private async assertHasPhoto(mediaIds: string[]) {
+    const kinds = mediaIds.length ? await this.read.select({ kind: media.kind }).from(media).where(inArray(media.id, mediaIds)) : [];
+    if (!kinds.some((k) => k.kind === "image")) throw new BadRequestException("Add at least one photo - buyers skip listings without one.");
+  }
+
   private async coversFor(ids: string[]) {
     const map = new Map<string, unknown>();
     if (!ids.length) return map;
@@ -60,6 +66,7 @@ export class BusinessListingsService {
     const group = fieldGroupForIndustry(biz.industryId);
     const clean = validateListingFields(group, input.fields ?? {});
     const mediaIds = await this.ownMedia(userId, input.mediaIds ?? []);
+    await this.assertHasPhoto(mediaIds);
 
     const [row] = await this.db.insert(businessListings).values({
       id: newId(), businessId: biz.id, ownerId: userId, name: input.name.trim().slice(0, 160),
@@ -99,18 +106,32 @@ export class BusinessListingsService {
     const details = schema
       .filter((f) => l.fields?.[f.key] !== undefined && l.fields?.[f.key] !== null && l.fields?.[f.key] !== "")
       .map((f) => ({ key: f.key, label: f.label.replace(/\s*\(.*\)\s*$/, ""), type: f.type, value: l.fields[f.key] }));
-    const mediaIds = [...new Set([...(l.mediaIds ?? []), ...(b.mediaIds ?? []).slice(0, 1)])];
+    // The business's other live listings, for "More from this business".
+    const others = await this.read.select().from(businessListings)
+      .where(and(eq(businessListings.businessId, b.id), eq(businessListings.status, "active")))
+      .orderBy(desc(businessListings.createdAt)).limit(7);
+    const more = others.filter((o) => o.id !== l.id).slice(0, 6);
+
+    const mediaIds = [...new Set([...(l.mediaIds ?? []), ...(b.mediaIds ?? []), ...more.map((o) => o.mediaIds?.[0]).filter(Boolean) as string[]])];
     const mediaRows = mediaIds.length ? await this.read.select().from(media).where(inArray(media.id, mediaIds)) : [];
     const byId = new Map(mediaRows.map((m) => [m.id, this.mediaSvc.publicView(m)]));
-    const gallery = (l.mediaIds ?? []).map((m) => byId.get(m)).filter(Boolean);
+    const pick = (ids: string[] | null | undefined) => (ids ?? []).map((m) => byId.get(m)).filter(Boolean);
     const industry = INDUSTRIES.find((i) => i.id === b.industryId);
     return {
       id: l.id, name: l.name, description: l.description, fieldGroup: l.fieldGroup, status: l.status, createdAt: l.createdAt,
-      summary: businessListingSummaryLine(l), details, media: gallery, isOwner,
+      summary: businessListingSummaryLine(l), details, fields: l.fields, media: pick(l.mediaIds), isOwner,
       business: {
-        id: b.id, name: b.name, city: b.city, industryLabel: industry?.label ?? null, status: b.status,
-        cover: b.mediaIds?.[0] ? byId.get(b.mediaIds[0]) ?? null : null,
+        id: b.id, name: b.name, city: b.city, address: b.address, description: b.description, products: b.products,
+        website: b.website, foundedYear: b.foundedYear, registrationNo: b.registrationNo,
+        industryLabel: industry?.label ?? null, status: b.status,
+        // The business's own photos stand in when a listing has none of its own (older listings).
+        media: pick(b.mediaIds), cover: b.mediaIds?.[0] ? byId.get(b.mediaIds[0]) ?? null : null,
       },
+      more: more.map((o) => ({
+        id: o.id, name: o.name, fieldGroup: o.fieldGroup, fields: o.fields, description: o.description, createdAt: o.createdAt,
+        businessId: b.id, businessName: b.name, industryId: b.industryId, summary: businessListingSummaryLine(o),
+        cover: o.mediaIds?.[0] ? byId.get(o.mediaIds[0]) ?? null : null,
+      })),
     };
   }
 
@@ -124,7 +145,10 @@ export class BusinessListingsService {
     if (input.description !== undefined) patch.description = input.description?.trim().slice(0, 2000) || null;
     if (input.status !== undefined) patch.status = input.status;
     if (input.fields !== undefined) patch.fields = validateListingFields(row.fieldGroup as never, input.fields);
-    if (input.mediaIds !== undefined) patch.mediaIds = await this.ownMedia(userId, input.mediaIds);
+    if (input.mediaIds !== undefined) {
+      patch.mediaIds = await this.ownMedia(userId, input.mediaIds);
+      await this.assertHasPhoto(patch.mediaIds as string[]);
+    }
     const [updated] = await this.db.update(businessListings).set(patch).where(eq(businessListings.id, id)).returning();
     return updated;
   }
