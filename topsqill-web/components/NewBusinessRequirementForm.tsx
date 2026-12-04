@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { clientApi } from "@/lib/api";
 import { CITIES } from "@/lib/options";
+import type { PublicBusinessRequirement } from "@/lib/types";
 
 type FieldDef = { key: string; label: string; type: "text" | "textarea" | "number" | "select" | "date"; required?: boolean; options?: string[]; placeholder?: string };
 type RequirementFields = { fieldGroup: string; fields: FieldDef[] };
@@ -11,15 +12,21 @@ type RequirementFields = { fieldGroup: string; fields: FieldDef[] };
 const TIMELINES = ["Immediately", "Within 1 month", "1 to 3 months", "3 to 6 months", "Just exploring"];
 
 /** "A caterer for a 200-guest wedding in Pune by March" becomes a requirement the sector's own top businesses get notified about. */
-export function NewBusinessRequirementForm({ sector, sectorLabel }: { sector: string; sectorLabel: string }) {
+export function NewBusinessRequirementForm({ sector, sectorLabel, existing }: {
+  sector: string; sectorLabel: string;
+  /** Editing this requirement instead of posting a new one. */
+  existing?: PublicBusinessRequirement;
+}) {
   const router = useRouter();
   const [schema, setSchema] = useState<RequirementFields | null>(null);
-  const [values, setValues] = useState<Record<string, string>>({});
-  const [city, setCity] = useState("");
-  const [minBudgetInr, setMinBudgetInr] = useState("");
-  const [maxBudgetInr, setMaxBudgetInr] = useState("");
-  const [timeline, setTimeline] = useState("1 to 3 months");
-  const [note, setNote] = useState("");
+  const [values, setValues] = useState<Record<string, string>>(
+    Object.fromEntries(Object.entries(existing?.fields ?? {}).map(([k, v]) => [k, v == null ? "" : String(v)])),
+  );
+  const [city, setCity] = useState(existing?.city ?? "");
+  const [minBudgetInr, setMinBudgetInr] = useState(existing?.minBudgetInr ? String(existing.minBudgetInr) : "");
+  const [maxBudgetInr, setMaxBudgetInr] = useState(existing?.maxBudgetInr ? String(existing.maxBudgetInr) : "");
+  const [timeline, setTimeline] = useState(existing?.timeline ?? "1 to 3 months");
+  const [note, setNote] = useState(existing?.note ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -34,14 +41,22 @@ export function NewBusinessRequirementForm({ sector, sectorLabel }: { sector: st
     }
     setBusy(true); setError("");
     try {
-      await clientApi("/v1/business/requirements", {
-        method: "POST",
-        body: {
-          sector, fields: values, city: city || undefined,
-          minBudgetInr: Number(minBudgetInr) || undefined, maxBudgetInr: Number(maxBudgetInr) || undefined,
-          timeline, note: note.trim() || undefined,
-        },
-      });
+      if (existing) {
+        // Sent as-is, blanks included, so clearing a field clears it.
+        await clientApi(`/v1/business/requirements/${existing.id}`, {
+          method: "PATCH",
+          body: { fields: values, city, minBudgetInr: Number(minBudgetInr) || 0, maxBudgetInr: Number(maxBudgetInr) || 0, timeline, note },
+        });
+      } else {
+        await clientApi("/v1/business/requirements", {
+          method: "POST",
+          body: {
+            sector, fields: values, city: city || undefined,
+            minBudgetInr: Number(minBudgetInr) || undefined, maxBudgetInr: Number(maxBudgetInr) || undefined,
+            timeline, note: note.trim() || undefined,
+          },
+        });
+      }
       router.push(`/requirements?sector=${sector}`);
       router.refresh();
     } catch (err) { setError((err as Error).message); setBusy(false); }
@@ -51,7 +66,9 @@ export function NewBusinessRequirementForm({ sector, sectorLabel }: { sector: st
 
   return (
     <form className="card pad" onSubmit={submit}>
-      <p className="small muted" style={{ marginBottom: 12 }}>Posting in <b>{sectorLabel}</b>. The sector's own top businesses will be notified.</p>
+      <p className="small muted" style={{ marginBottom: 12 }}>
+        {existing ? <>Editing your <b>{sectorLabel}</b> requirement.</> : <>Posting in <b>{sectorLabel}</b>. The sector&apos;s own top businesses will be notified.</>}
+      </p>
       <div className="col" style={{ gap: 12 }}>
         {schema.fields.map((f) => (
           <div className="field" key={f.key}>
@@ -91,7 +108,7 @@ export function NewBusinessRequirementForm({ sector, sectorLabel }: { sector: st
       </div>
       {error ? <p className="error" style={{ marginTop: 12 }}>{error}</p> : null}
       <div className="row" style={{ justifyContent: "flex-end", marginTop: 14 }}>
-        <button className="btn btn-ai" disabled={busy}>{busy ? "Posting…" : "Post requirement"}</button>
+        <button className="btn btn-ai" disabled={busy}>{busy ? "Saving…" : existing ? "Save changes" : "Post requirement"}</button>
       </div>
     </form>
   );

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, Query, Header, Res, ForbiddenException } from "@nestjs/common";
+import { Body, Controller, Get, Param, Patch, Post, Query, Header, Res, ForbiddenException, Delete } from "@nestjs/common";
 import type { FastifyReply } from "fastify";
 import { ApiTags, ApiOperation } from "@nestjs/swagger";
 import { IsOptional, IsString, IsInt, IsIn, Min, Max, IsArray, MaxLength, IsNumber } from "class-validator";
@@ -124,6 +124,9 @@ export class ListingsController {
   update(@CurrentUser() user: AuthUser, @Param("id") id: string, @Body() dto: UpdateListingDto) {
     return this.svc.update(user.id, id, dto);
   }
+
+  @Delete(":id")
+  remove(@CurrentUser() user: AuthUser, @Param("id") id: string) { return this.svc.remove(user.id, id); }
 
   @Public() @Post(":id/view")
   view(@Param("id") id: string) { return this.svc.recordView(id); }

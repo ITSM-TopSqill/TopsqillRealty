@@ -366,6 +366,18 @@ export class FeedService {
     return { ok: true };
   }
 
+  /** Only whoever wrote a comment can change its text. */
+  async editComment(userId: string, postId: string, commentId: string, body: string) {
+    const text = body.trim();
+    if (!text) throw new BadRequestException("A comment can’t be empty.");
+    const [c] = await this.read.select({ authorId: postComments.authorId }).from(postComments)
+      .where(and(eq(postComments.id, commentId), eq(postComments.postId, postId))).limit(1);
+    if (!c) throw new NotFoundException("That comment is gone.");
+    if (c.authorId !== userId) throw new ForbiddenException("You can only edit your own comments.");
+    await this.db.update(postComments).set({ body: text }).where(eq(postComments.id, commentId));
+    return { ok: true, body: text };
+  }
+
   /** A comment can be removed by whoever wrote it, or by the author of the post (as on LinkedIn). */
   async deleteComment(userId: string, postId: string, commentId: string) {
     const post = await this.postOrFail(postId);

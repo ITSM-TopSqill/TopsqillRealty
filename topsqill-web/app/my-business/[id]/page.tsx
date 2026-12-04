@@ -7,6 +7,7 @@ import { Empty } from "@/components/ui";
 import { BusinessListingsPanel } from "@/components/BusinessListingsPanel";
 import { LeadsOverview } from "@/components/LeadsOverview";
 import { StatusToggle } from "@/components/StatusToggle";
+import { DeleteButton } from "@/components/DeleteButton";
 import { imageUrl, inr, timeAgo, stageLabel, LEAD_STAGES } from "@/lib/format";
 import { isSeller } from "@/lib/roles";
 import type { Media, Job, Paged, PublicBusinessRequirement } from "@/lib/types";
@@ -69,6 +70,8 @@ export default async function BusinessDashboard({ params, searchParams }: {
               { value: "paused", label: "Pause", confirm: "Pause this business? It disappears from public browsing and stops getting buyer-requirement alerts until you reactivate it." },
               { value: "active", label: "Reactivate" },
             ]} />
+            <DeleteButton path={`/v1/business/${id}`} what={business.name} redirectTo="/my-business"
+              warning="Its listings, jobs (with their applications), leads and wall posts are deleted too. To hide it for a while instead, use Pause." />
           </div>
         </div>
         <nav className="row" style={{ gap: 4, padding: "0 12px", borderTop: "1px solid var(--line)", overflowX: "auto" }} aria-label="Business sections">
@@ -201,6 +204,7 @@ async function JobsTab({ id, token }: { id: string; token: string | null | undef
                 { value: "closed", label: "Close", confirm: "Close this job? It leaves the jobs board for good; applicants keep their applications." },
               ]} />
             ) : null}
+            <DeleteButton path={`/v1/jobs/${j.id}`} what={`the job "${j.title}"`} warning="Its applications are deleted too." refresh={["/jobs"]} />
           </span>
         </div>
       )) : <Empty title="No jobs posted for this business" text="Post a role and it shows on the jobs board with this business as the employer." />}

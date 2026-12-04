@@ -1,7 +1,8 @@
 import { Injectable, Inject, NotFoundException, BadRequestException, ConflictException } from "@nestjs/common";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { DB, DB_READ, type Database } from "../db/db.module";
-import { projects, listings, users, leads } from "../db/schema";
+import { projects, projectMedia, listings, users, leads, savedItems } from "../db/schema";
+import { removePostsAbout } from "../feed/remove-posts";
 import { ClaudeService } from "./claude.service";
 import { SearchService } from "../search/search.service";
 import { ListingsService } from "../listings/listings.service";
@@ -204,6 +205,36 @@ Never promise returns. Use only these facts: ${JSON.stringify({ name: p.name, bu
   async mine(userId: string) {
     const rows = await this.read.select().from(projects).where(eq(projects.ownerId, userId)).orderBy(desc(projects.createdAt)).limit(50);
     return { items: rows };
+  }
+
+  /** The builder corrects what the import got wrong: only these text fields, only the ones sent. */
+  async update(userId: string, id: string, patch: Partial<Record<"name" | "builder" | "city" | "locality" | "reraNumber" | "status" | "possession" | "summary", string>> & { amenities?: string[]; usps?: string[] }) {
+    const p = await this.get(id);
+    if (p.ownerId !== userId) throw new NotFoundException("That project could not be found.");
+    const limits = { name: 160, builder: 160, city: 80, locality: 120, reraNumber: 64, status: 24, possession: 32, summary: 4000 } as const;
+    const data: Record<string, unknown> = { updatedAt: new Date() };
+    for (const [k, max] of Object.entries(limits)) {
+      const v = (patch as Record<string, unknown>)[k];
+      if (typeof v === "string") data[k] = v.trim().slice(0, max) || null;
+    }
+    for (const k of ["name", "city", "locality", "status"]) if (k in data && !data[k]) throw new BadRequestException(`The project's ${k} can't be empty.`);
+    for (const k of ["amenities", "usps"] as const) if (Array.isArray(patch[k])) data[k] = patch[k]!.map((x) => String(x).trim()).filter(Boolean).slice(0, 40);
+    const [row] = await this.db.update(projects).set(data as Partial<typeof projects.$inferInsert>).where(eq(projects.id, id)).returning();
+    const { sourceUrl: _source, ...pub } = row;
+    return pub;
+  }
+
+  /** Deletes the project page. Listings already published from it stay; the builder deletes those one by one. */
+  async remove(userId: string, id: string) {
+    const p = await this.get(id);
+    if (p.ownerId !== userId) throw new NotFoundException("That project could not be found.");
+    await this.db.transaction(async (tx) => {
+      await removePostsAbout(tx, "project", [id]);
+      await tx.delete(projectMedia).where(eq(projectMedia.projectId, id));
+      await tx.delete(savedItems).where(and(eq(savedItems.itemType, "project"), eq(savedItems.itemId, id)));
+      await tx.delete(projects).where(eq(projects.id, id));
+    });
+    return { ok: true };
   }
 
   /** Publishing creates one live listing per configuration, linked back to the project. */

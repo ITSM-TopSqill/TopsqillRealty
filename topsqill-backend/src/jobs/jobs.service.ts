@@ -1,8 +1,9 @@
 import { postActivity, jobActivityText } from "../feed/activity";
+import { removePostsAbout } from "../feed/remove-posts";
 import { Injectable, Inject, NotFoundException, ForbiddenException, ConflictException, BadRequestException } from "@nestjs/common";
 import { and, desc, eq, lt, or, sql, inArray } from "drizzle-orm";
 import { DB, DB_READ, type Database } from "../db/db.module";
-import { jobs, jobApplications, users, businesses, media } from "../db/schema";
+import { jobs, jobApplications, users, businesses, media, savedItems } from "../db/schema";
 import { isRealEstateSeller } from "../auth/roles";
 import type { AuthUser } from "../auth/public.decorator";
 import { ClaudeService } from "../ai/claude.service";
@@ -103,6 +104,19 @@ Use realistic Indian salary ranges. Company: ${company}. City: ${city}. Request:
     for (const k of ["salaryMin", "salaryMax"]) if (k in data) data[k] = data[k] == null ? null : String(data[k]);
     const [row] = await this.db.update(jobs).set(data as Partial<typeof jobs.$inferInsert>).where(eq(jobs.id, id)).returning();
     return row;
+  }
+
+  /** The poster deletes the job for good, with its applications, saves and wall post. */
+  async remove(userId: string, id: string) {
+    const job = await this.get(id);
+    if (job.ownerId !== userId) throw new ForbiddenException("You can only delete your own job posts.");
+    await this.db.transaction(async (tx) => {
+      await removePostsAbout(tx, "job", [id]);
+      await tx.delete(jobApplications).where(eq(jobApplications.jobId, id));
+      await tx.delete(savedItems).where(and(eq(savedItems.itemType, "job"), eq(savedItems.itemId, id)));
+      await tx.delete(jobs).where(eq(jobs.id, id));
+    });
+    return { ok: true };
   }
 
   async list(q: { city?: string; category?: string; search?: string; cursor?: string; limit?: number; businessId?: string }) {

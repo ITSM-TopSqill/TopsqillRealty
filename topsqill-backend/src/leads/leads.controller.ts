@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Query } from "@nestjs/common";
+import { Body, Controller, Get, Param, Post, Query, Delete } from "@nestjs/common";
 import { ApiTags, ApiOperation } from "@nestjs/swagger";
 import { IsIn, IsOptional, IsString, IsInt, MaxLength, IsBoolean, IsEmail } from "class-validator";
 import { LeadsService, Stage } from "./leads.service";
@@ -33,6 +33,7 @@ class NoteDto {
 }
 class AssignDto { @IsString() assigneeId: string; }
 class ContactDto {
+  @IsOptional() @IsString() @MaxLength(120) name?: string;
   @IsOptional() @IsString() @MaxLength(16) phone?: string;
   @IsOptional() @IsEmail() @MaxLength(160) email?: string;
 }
@@ -78,7 +79,10 @@ export class LeadsController {
     return this.svc.note(user.id, id, dto.body, dto.kind);
   }
 
-  @Post(":id/contact") @ApiOperation({ summary: "Add or correct this lead's phone/email" })
+  @Delete(":id") @ApiOperation({ summary: "Delete this lead and its history" })
+  remove(@CurrentUser() user: AuthUser, @Param("id") id: string) { return this.svc.remove(user.id, id); }
+
+  @Post(":id/contact") @ApiOperation({ summary: "Add or correct this lead's name, phone or email" })
   contact(@CurrentUser() user: AuthUser, @Param("id") id: string, @Body() dto: ContactDto) {
     return this.svc.setContact(user.id, id, dto);
   }

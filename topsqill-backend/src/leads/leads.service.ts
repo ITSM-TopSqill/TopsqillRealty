@@ -275,16 +275,29 @@ export class LeadsService {
     return this.addActivity(id, userId, kind, body);
   }
 
-  async setContact(userId: string, id: string, contact: { phone?: string; email?: string }) {
+  async setContact(userId: string, id: string, contact: { name?: string; phone?: string; email?: string }) {
     const lead = await this.get(userId, id);
+    const name = contact.name?.trim().slice(0, 120) || undefined;
     const phone = contact.phone?.trim() || undefined;
     const email = contact.email?.trim().toLowerCase() || undefined;
-    if (!phone && !email) return { ok: true };
+    if (!name && !phone && !email) return { ok: true };
     await this.db.update(leads)
-      .set({ ...(phone ? { phone } : {}), ...(email ? { email } : {}), updatedAt: new Date() })
+      .set({ ...(name ? { name } : {}), ...(phone ? { phone } : {}), ...(email ? { email } : {}), updatedAt: new Date() })
       .where(eq(leads.id, id));
     const added = [phone && !lead.phone ? "phone" : null, email && !lead.email ? "email" : null].filter(Boolean);
     if (added.length) await this.addActivity(id, userId, "system", `Added ${added.join(" and ")}`);
+    return { ok: true };
+  }
+
+  /** Only the lead's owner can delete it (an assignee can't), with its whole history. */
+  async remove(userId: string, id: string) {
+    const [row] = await this.read.select({ ownerId: leads.ownerId }).from(leads).where(eq(leads.id, id)).limit(1);
+    if (!row) throw new NotFoundException("That lead could not be found.");
+    if (row.ownerId !== userId) throw new ForbiddenException("Only the lead's owner can delete it.");
+    await this.db.transaction(async (tx) => {
+      await tx.delete(leadActivities).where(eq(leadActivities.leadId, id));
+      await tx.delete(leads).where(eq(leads.id, id));
+    });
     return { ok: true };
   }
 }

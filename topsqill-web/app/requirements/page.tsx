@@ -5,6 +5,8 @@ import { Shell } from "@/components/Shell";
 import { Avatar, TypePill, Empty } from "@/components/ui";
 import { MatchesButton } from "@/components/MatchesButton";
 import { RequirementActions } from "@/components/RequirementActions";
+import { DeleteButton } from "@/components/DeleteButton";
+import { StatusToggle } from "@/components/StatusToggle";
 import { HaveAMatch } from "@/components/HaveAMatch";
 import { inr, timeAgo } from "@/lib/format";
 import { SECTORS, REALTY_SECTOR } from "@/lib/sectors";
@@ -166,9 +168,19 @@ export default async function RequirementsPage({ searchParams }: { searchParams:
           <h2 style={{ fontSize: 18, marginBottom: 8 }}>Your requirements</h2>
           <div className="col" style={{ gap: 0 }}>
             {mineInSector.map((r) => (
-              <div key={r.id} style={{ padding: "10px 0", borderTop: "1px solid var(--line)", opacity: r.status === "closed" ? 0.65 : 1 }}>
-                <b>{r.summary || chosen.label}</b>
-                <div className="small muted">{r.city ? `${r.city} · ` : ""}{r.status === "closed" ? "closed" : "active"}</div>
+              <div key={r.id} className="spread" style={{ padding: "10px 0", borderTop: "1px solid var(--line)", gap: 10, flexWrap: "wrap" }}>
+                <div style={{ opacity: r.status === "closed" ? 0.65 : 1 }}>
+                  <b>{r.summary || chosen.label}</b>
+                  <div className="small muted">{r.city ? `${r.city} · ` : ""}{r.status === "closed" ? "closed" : "active"}</div>
+                </div>
+                <span className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+                  <Link href={`/requirements/business/${r.id}/edit`} className="btn btn-o sm">✏️ Edit</Link>
+                  <StatusToggle path={`/v1/business/requirements/${r.id}`} method="PATCH" current={r.status} options={[
+                    { value: "closed", label: "Close", confirm: "Close this requirement? It leaves the board. You can reopen it later." },
+                    { value: "active", label: "Reopen" },
+                  ]} />
+                  <DeleteButton path={`/v1/business/requirements/${r.id}`} what="this requirement" warning="Its wall post goes too." />
+                </span>
               </div>
             ))}
           </div>

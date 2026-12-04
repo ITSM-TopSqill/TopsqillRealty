@@ -1,7 +1,8 @@
 import { Injectable, Inject, NotFoundException, BadRequestException } from "@nestjs/common";
 import { and, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
 import { DB, DB_READ, type Database } from "../db/db.module";
-import { businesses, businessListings, businessRequirements, jobs, leads, media, users } from "../db/schema";
+import { businesses, businessListings, businessRequirements, jobs, jobApplications, leads, leadActivities, media, users } from "../db/schema";
+import { removePostsAbout } from "../feed/remove-posts";
 import { LeadsService } from "../leads/leads.service";
 import { ClaudeService } from "../ai/claude.service";
 import { MediaService } from "../media/media.service";
@@ -123,6 +124,32 @@ export class BusinessService {
     await this.owned(userId, id);
     const [row] = await this.db.update(businesses).set({ status, updatedAt: new Date() }).where(eq(businesses.id, id)).returning();
     return { id: row.id, status: row.status };
+  }
+
+  /**
+   * Deletes the business for good, with everything that only makes sense inside it: its listings,
+   * its jobs (and their applications), its leads (and their history), and the wall posts about them.
+   */
+  async remove(userId: string, id: string) {
+    await this.owned(userId, id);
+    await this.db.transaction(async (tx) => {
+      const listingIds = (await tx.select({ id: businessListings.id }).from(businessListings).where(eq(businessListings.businessId, id))).map((r) => r.id);
+      const jobIds = (await tx.select({ id: jobs.id }).from(jobs).where(eq(jobs.businessId, id))).map((r) => r.id);
+      const leadIds = (await tx.select({ id: leads.id }).from(leads).where(and(eq(leads.ownerId, userId), eq(leads.businessId, id)))).map((r) => r.id);
+      await removePostsAbout(tx, "business_listing", listingIds);
+      await removePostsAbout(tx, "job", jobIds);
+      if (jobIds.length) {
+        await tx.delete(jobApplications).where(inArray(jobApplications.jobId, jobIds));
+        await tx.delete(jobs).where(inArray(jobs.id, jobIds));
+      }
+      if (leadIds.length) {
+        await tx.delete(leadActivities).where(inArray(leadActivities.leadId, leadIds));
+        await tx.delete(leads).where(inArray(leads.id, leadIds));
+      }
+      await tx.delete(businessListings).where(eq(businessListings.businessId, id));
+      await tx.delete(businesses).where(eq(businesses.id, id));
+    });
+    return { ok: true };
   }
 
   /**

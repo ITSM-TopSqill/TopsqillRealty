@@ -5,6 +5,7 @@ import { businesses, businessListings, media } from "../db/schema";
 import { newId, encodeCursor, decodeCursor } from "../common/ids";
 import { fieldGroupForIndustry, fieldGroupForSector, filterableFieldsFor, validateListingFields, FIELD_GROUP_SCHEMAS, businessListingSummaryLine } from "./listing-fields";
 import { postActivity, businessListingActivityText } from "../feed/activity";
+import { removePostsAbout } from "../feed/remove-posts";
 import { INDUSTRIES, type Sector } from "./industries";
 import { MediaService } from "../media/media.service";
 
@@ -155,7 +156,10 @@ export class BusinessListingsService {
 
   async remove(userId: string, id: string) {
     await this.get(userId, id);
-    await this.db.delete(businessListings).where(eq(businessListings.id, id));
+    await this.db.transaction(async (tx) => {
+      await removePostsAbout(tx, "business_listing", [id]);
+      await tx.delete(businessListings).where(eq(businessListings.id, id));
+    });
     return { ok: true };
   }
 

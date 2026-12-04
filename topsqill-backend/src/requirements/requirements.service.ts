@@ -1,4 +1,5 @@
 import { postActivity, requirementActivityText } from "../feed/activity";
+import { removePostsAbout } from "../feed/remove-posts";
 import { Injectable, Inject, NotFoundException, BadRequestException } from "@nestjs/common";
 import { and, desc, eq, gte, lte, sql, lt, or, isNull } from "drizzle-orm";
 import { DB, DB_READ, type Database } from "../db/db.module";
@@ -206,5 +207,17 @@ export class RequirementsService {
       .where(and(eq(requirements.id, id), eq(requirements.userId, userId))).returning();
     if (!row) throw new NotFoundException("That requirement could not be found.");
     return row;
+  }
+
+  async remove(userId: string, id: string) {
+    const [row] = await this.read.select({ id: requirements.id }).from(requirements)
+      .where(and(eq(requirements.id, id), eq(requirements.userId, userId))).limit(1);
+    if (!row) throw new NotFoundException("That requirement could not be found.");
+    await this.db.transaction(async (tx) => {
+      await removePostsAbout(tx, "requirement", [id]);
+      await tx.delete(requirementMatches).where(eq(requirementMatches.requirementId, id));
+      await tx.delete(requirements).where(eq(requirements.id, id));
+    });
+    return { ok: true };
   }
 }

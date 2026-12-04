@@ -75,6 +75,9 @@ export class RequirementsController {
   @Patch(":id") @ApiOperation({ summary: "Edit my requirement (matches are found again)" })
   update(@CurrentUser() user: AuthUser, @Param("id") id: string, @Body() dto: UpdateRequirementDto) { return this.svc.update(user.id, id, dto as Record<string, unknown>); }
 
-  @Delete(":id")
+  @Post(":id/close") @ApiOperation({ summary: "Close my requirement (it can be reopened)" })
   close(@CurrentUser() user: AuthUser, @Param("id") id: string) { return this.svc.close(user.id, id); }
+
+  @Delete(":id") @ApiOperation({ summary: "Delete my requirement for good, with its matches and wall post" })
+  remove(@CurrentUser() user: AuthUser, @Param("id") id: string) { return this.svc.remove(user.id, id); }
 }

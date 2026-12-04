@@ -6,12 +6,13 @@ import { api } from "@/lib/api";
 import { getUser } from "@/lib/session";
 import { Shell } from "@/components/Shell";
 import { PublishProject } from "@/components/PublishProject";
+import { DeleteButton } from "@/components/DeleteButton";
 import { inr, sqft } from "@/lib/format";
 import type { Project } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
-const getProject = (id: string) => api<Project>(`/v1/ai/projects/${id}`, { revalidate: 60 }).catch(() => null);
+const getProject = (id: string) => api<Project>(`/v1/ai/projects/${id}`).catch(() => null);
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const p = await getProject((await params).id);
@@ -40,6 +41,16 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
 
   return (
     <Shell user={user} current="/listings">
+      {mine ? (
+        <div className="card pad spread" style={{ marginBottom: 12, gap: 10, flexWrap: "wrap" }}>
+          <span className="small">This is your project{p.published ? "" : " (draft - only you can see it)"}.</span>
+          <span className="row" style={{ gap: 6 }}>
+            <Link href={`/projects/${p.id}/edit`} className="btn btn-o sm">✏️ Edit project</Link>
+            <DeleteButton path={`/v1/ai/projects/${p.id}`} what={`the project "${p.name}"`} redirectTo={`/profile/${p.ownerId}`}
+              warning={p.published ? "Listings already published from it stay live; delete those separately if you want them gone." : undefined} />
+          </span>
+        </div>
+      ) : null}
       {mine && !p.published ? <PublishProject id={p.id} count={p.configs.length} /> : null}
 
       <section className="card" style={{ overflow: "hidden", display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(300px,1fr))" }}>

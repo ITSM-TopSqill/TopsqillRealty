@@ -5,8 +5,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { clientApi } from "@/lib/api";
 import { refreshPages } from "@/lib/refresh";
+import { DeleteButton } from "@/components/DeleteButton";
 
-/** Edit, close (role filled) or reopen your own job post. */
+/** Edit, close (role filled), reopen or delete your own job post. */
 export function JobOwnerActions({ id, open }: { id: string; open: boolean }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -28,6 +29,7 @@ export function JobOwnerActions({ id, open }: { id: string; open: boolean }) {
       <span className="small">This is your job post{open ? ". Applicants are listed below." : ", and it is closed."}</span>
       <Link href={`/jobs/${id}/edit`} className="btn btn-ai sm">✏️ Edit job</Link>
       <button className="btn btn-o sm" onClick={toggle} disabled={busy}>{busy ? "Saving…" : open ? "Close job" : "Reopen job"}</button>
+      <DeleteButton path={`/v1/jobs/${id}`} what="this job" warning="Its applications are deleted too." redirectTo="/jobs" refresh={["/jobs"]} />
       {error ? <span className="error small" role="alert">{error}</span> : null}
     </div>
   );

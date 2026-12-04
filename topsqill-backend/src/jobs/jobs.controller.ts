@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Query, Patch } from "@nestjs/common";
+import { Body, Controller, Get, Param, Post, Query, Patch, Delete } from "@nestjs/common";
 import { ApiTags, ApiOperation } from "@nestjs/swagger";
 import { IsIn, IsInt, IsOptional, IsString, IsArray, IsBoolean, MaxLength, Min, Max } from "class-validator";
 import { Type } from "class-transformer";
@@ -99,6 +99,9 @@ export class JobsController {
 
   @Patch(":id") @ApiOperation({ summary: "Edit, close or reopen my job post" })
   update(@CurrentUser() user: AuthUser, @Param("id") id: string, @Body() dto: UpdateJobDto) { return this.svc.update(user, id, dto as Record<string, unknown>); }
+
+  @Delete(":id") @ApiOperation({ summary: "Delete my job post, with its applications" })
+  remove(@CurrentUser() user: AuthUser, @Param("id") id: string) { return this.svc.remove(user.id, id); }
 
   @Get(":id/fit") @ApiOperation({ summary: "How well I match this role" })
   fit(@CurrentUser() user: AuthUser, @Param("id") id: string) { return this.svc.fit(user.id, id); }

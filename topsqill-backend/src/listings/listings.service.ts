@@ -1,9 +1,10 @@
 import { postActivity, listingActivityText } from "../feed/activity";
+import { removePostsAbout } from "../feed/remove-posts";
 import { Injectable, Inject, NotFoundException, ForbiddenException, BadRequestException } from "@nestjs/common";
 import { videoEmbed, tourEmbed } from "../common/embeds";
 import { and, eq, lt, or, gte, lte, desc, sql, inArray } from "drizzle-orm";
 import { DB, DB_READ, type Database } from "../db/db.module";
-import { listings, listingMedia, media, users, savedItems } from "../db/schema";
+import { listings, listingMedia, media, users, savedItems, requirementMatches, listingReviews, campaigns } from "../db/schema";
 import { NotificationsService } from "../notifications/notifications.service";
 import { ListingReviewService } from "./review.service";
 import { inr } from "../ai/query";
@@ -357,6 +358,30 @@ export class ListingsService {
   }
 
   /** View counts are buffered in Redis and written to Postgres in batches by a worker. */
+  /**
+   * The owner deletes a listing for good: its photos list, matches, reviews, saves and wall posts go
+   * with it. Refused while an ad campaign is promoting it - end the campaign first.
+   */
+  async remove(userId: string, id: string) {
+    const [existing] = await this.db.select({ ownerId: listings.ownerId }).from(listings).where(eq(listings.id, id)).limit(1);
+    if (!existing) throw new NotFoundException("That listing is no longer available.");
+    if (existing.ownerId !== userId) throw new ForbiddenException("You can only delete your own listings.");
+    const [live] = await this.db.select({ id: campaigns.id }).from(campaigns)
+      .where(and(eq(campaigns.listingId, id), inArray(campaigns.status, ["scheduled", "active", "paused", "review"]))).limit(1);
+    if (live) throw new BadRequestException("An ad campaign is promoting this listing. End the campaign first, then delete the listing.");
+    await this.db.transaction(async (tx) => {
+      await removePostsAbout(tx, "listing", [id]);
+      await tx.delete(listingMedia).where(eq(listingMedia.listingId, id));
+      await tx.delete(requirementMatches).where(eq(requirementMatches.listingId, id));
+      await tx.delete(listingReviews).where(eq(listingReviews.listingId, id));
+      await tx.delete(savedItems).where(and(eq(savedItems.itemType, "listing"), eq(savedItems.itemId, id)));
+      await tx.delete(listings).where(eq(listings.id, id));
+    });
+    await this.cache.invalidate(`listing:${id}`);
+    await this.cache.invalidate("search:");
+    return { ok: true };
+  }
+
   async recordView(id: string) {
     await this.cache.redis.hincrby("listing:views", id, 1).catch(() => {});
     return { ok: true };

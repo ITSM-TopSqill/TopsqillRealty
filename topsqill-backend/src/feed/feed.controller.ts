@@ -42,6 +42,11 @@ export class FeedController {
   @Delete("posts/:id")
   remove(@CurrentUser() user: AuthUser, @Param("id") id: string) { return this.svc.deletePost(user.id, id); }
 
+  @Patch("posts/:id/comments/:commentId")
+  editComment(@CurrentUser() user: AuthUser, @Param("id") id: string, @Param("commentId") commentId: string, @Body() dto: CommentDto) {
+    return this.svc.editComment(user.id, id, commentId, dto.body);
+  }
+
   @Delete("posts/:id/comments/:commentId")
   removeComment(@CurrentUser() user: AuthUser, @Param("id") id: string, @Param("commentId") commentId: string) {
     return this.svc.deleteComment(user.id, id, commentId);

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post } from "@nestjs/common";
+import { Body, Controller, Get, Param, Post, Patch, Delete } from "@nestjs/common";
 import { ApiTags, ApiOperation } from "@nestjs/swagger";
 import { IsIn, IsOptional, IsString, MaxLength, IsObject, IsArray, IsInt } from "class-validator";
 import { WriterService } from "./writer.service";
@@ -19,6 +19,18 @@ class ListingImportDto {
   @IsString() @MaxLength(2000) url: string;
   /** The page text, pasted, for sites that block robots or build the page in the browser. */
   @IsOptional() @IsString() @MaxLength(60000) text?: string;
+}
+class UpdateProjectDto {
+  @IsOptional() @IsString() @MaxLength(160) name?: string;
+  @IsOptional() @IsString() @MaxLength(160) builder?: string;
+  @IsOptional() @IsString() @MaxLength(80) city?: string;
+  @IsOptional() @IsString() @MaxLength(120) locality?: string;
+  @IsOptional() @IsString() @MaxLength(64) reraNumber?: string;
+  @IsOptional() @IsString() @MaxLength(24) status?: string;
+  @IsOptional() @IsString() @MaxLength(32) possession?: string;
+  @IsOptional() @IsString() @MaxLength(4000) summary?: string;
+  @IsOptional() @IsArray() @ArrayMaxSize(40) @IsString({ each: true }) amenities?: string[];
+  @IsOptional() @IsArray() @ArrayMaxSize(40) @IsString({ each: true }) usps?: string[];
 }
 class PartnerDto { @IsOptional() @IsString() @MaxLength(600) message?: string; }
 class ProfileDto {
@@ -81,6 +93,12 @@ export class AiController {
 
   @Get("projects/mine")
   mine(@CurrentUser() user: AuthUser) { return this.projects.mine(user.id); }
+
+  @Patch("projects/:id") @ApiOperation({ summary: "Edit my project's details" })
+  updateProject(@CurrentUser() user: AuthUser, @Param("id") id: string, @Body() dto: UpdateProjectDto) { return this.projects.update(user.id, id, dto); }
+
+  @Delete("projects/:id") @ApiOperation({ summary: "Delete my project page" })
+  removeProject(@CurrentUser() user: AuthUser, @Param("id") id: string) { return this.projects.remove(user.id, id); }
 
   @Post("projects/:id/partner") @ApiOperation({ summary: "Ask the builder to become a channel partner for this project" })
   partner(@CurrentUser() user: AuthUser, @Param("id") id: string, @Body() dto: PartnerDto) { return this.projects.requestPartnership(user.id, id, dto.message); }

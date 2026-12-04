@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { clientApi } from "@/lib/api";
 import { refreshPages } from "@/lib/refresh";
+import { DeleteButton } from "@/components/DeleteButton";
 
 type Status = "active" | "sold" | "archived" | "pending" | "rejected" | "draft";
 
@@ -38,6 +39,8 @@ export function ListingOwnerBar({ id, ownerId, status, rent }: { id: string; own
         ) : status === "pending" || status === "rejected" || status === "draft" ? null : (
           <button className="btn btn-o" onClick={() => set("active")} disabled={!!busy}>{busy === "active" ? "Saving…" : "Relist"}</button>
         )}
+        <DeleteButton path={`/v1/listings/${id}`} what="this listing" small={false} redirectTo={`/profile/${ownerId}`} refresh={["/listings"]}
+          warning="Its photos, buyer matches, reviews and wall post go too. To take it off the market for now, use Unlist instead." />
       </div>
       <span className="small muted">This is your listing{status === "active" ? "" : status === "sold" ? ` (marked ${closed})` : status === "pending" ? " (in review)" : status === "rejected" ? " (not live yet)" : status === "draft" ? " (draft)" : " (unlisted)"}.</span>
       {error ? <p className="error small" role="alert">{error}</p> : null}
