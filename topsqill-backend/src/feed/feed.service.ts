@@ -236,11 +236,12 @@ export class FeedService {
         localities: requirements.localities, minPrice: requirements.minPrice, maxPrice: requirements.maxPrice, timeline: requirements.timeline, status: requirements.status,
         matchCount: requirements.matchCount }).from(requirements).where(inArray(requirements.id, rIds)) : Promise.resolve([]),
       jIds.length ? src.select({ id: jobs.id, title: jobs.title, company: jobs.company, city: jobs.city, locality: jobs.locality, status: jobs.status,
+        businessPaused: sql<boolean>`exists (select 1 from businesses b where b.id = ${jobs.businessId} and b.status <> 'active')`,
         employment: jobs.employment, workMode: jobs.workMode, salaryMin: jobs.salaryMin, salaryMax: jobs.salaryMax, expMin: jobs.expMin, expMax: jobs.expMax })
         .from(jobs).where(inArray(jobs.id, jIds)) : Promise.resolve([]),
       blIds.length ? src.select({
         id: businessListings.id, name: businessListings.name, fieldGroup: businessListings.fieldGroup, fields: businessListings.fields,
-        status: businessListings.status, businessId: businessListings.businessId, businessName: businesses.name,
+        status: businessListings.status, businessId: businessListings.businessId, businessName: businesses.name, businessStatus: businesses.status,
       }).from(businessListings).innerJoin(businesses, eq(businesses.id, businessListings.businessId)).where(inArray(businessListings.id, blIds)) : Promise.resolve([]),
       brIds.length ? src.select({
         id: businessRequirements.id, sector: businessRequirements.sector, fieldGroup: businessRequirements.fieldGroup, fields: businessRequirements.fields,
@@ -253,8 +254,10 @@ export class FeedService {
     const coverById = new Map(covers.map((m) => [m.id, this.mediaSvc.publicView(m)]));
     const L = new Map(ls.map(({ hidden, coverMediaId, ...l }) => [l.id, { type: "listing" as const, ...l, hidden, cover: coverMediaId ? coverById.get(coverMediaId) ?? null : null }]));
     const R = new Map(rs.map((r) => [r.id, { type: "requirement" as const, ...r }]));
-    const J = new Map(js.map((j) => [j.id, { type: "job" as const, ...j }]));
-    const BL = new Map(bls.map((b) => [b.id, { type: "business_listing" as const, id: b.id, name: b.name, fieldGroup: b.fieldGroup, status: b.status,
+    // A paused job, or any job of a paused business, is off the public board - so it's off the wall too.
+    const J = new Map(js.map(({ businessPaused, ...j }) => [j.id, { type: "job" as const, ...j, hiddenFromWall: businessPaused || j.status === "paused" }]));
+    const BL = new Map(bls.map((b) => [b.id, { type: "business_listing" as const, id: b.id, name: b.name, fieldGroup: b.fieldGroup,
+      status: b.businessStatus === "active" ? b.status : "paused",
       businessId: b.businessId, businessName: b.businessName, summary: businessListingSummaryLine(b) }]));
     const BR = new Map(brs.map((b) => [b.id, { type: "business_requirement" as const, id: b.id, sector: b.sector, city: b.city,
       minBudgetInr: b.minBudgetInr, maxBudgetInr: b.maxBudgetInr, timeline: b.timeline, status: b.status, summary: requirementSummaryLine(b) }]));
@@ -273,8 +276,8 @@ export class FeedService {
         else if (q) byPost.set(r.id, q);
       } else if (r.kind === "job") {
         const j = J.get(r.refId);
-        if (j && j.status === "draft") missing.add(r.id);
-        else if (j) byPost.set(r.id, j);
+        if (j && (j.status === "draft" || j.hiddenFromWall)) missing.add(r.id);
+        else if (j) { const { hiddenFromWall: _h, ...card } = j; byPost.set(r.id, card); }
       } else if (r.kind === "business_listing") {
         const bl = BL.get(r.refId);
         if (bl && bl.status !== "active") missing.add(r.id);

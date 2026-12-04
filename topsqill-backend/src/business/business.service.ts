@@ -135,16 +135,18 @@ export class BusinessService {
     if (biz.ownerId === userId) throw new BadRequestException("You can't send an enquiry to your own business.");
     if (!input.message?.trim()) throw new BadRequestException("Write a short message for the business.");
     let businessListingId: string | undefined;
+    let about = `${biz.name} (business page)`;
     if (input.businessListingId) {
-      const [bl] = await this.read.select({ id: businessListings.id }).from(businessListings)
+      const [bl] = await this.read.select({ id: businessListings.id, name: businessListings.name }).from(businessListings)
         .where(and(eq(businessListings.id, input.businessListingId), eq(businessListings.businessId, id))).limit(1);
       if (!bl) throw new BadRequestException("That listing isn't part of this business.");
       businessListingId = bl.id;
+      about = bl.name;
     }
     const [me] = await this.read.select({ name: users.name, phone: users.phone, email: users.email, city: users.city }).from(users).where(eq(users.id, userId)).limit(1);
     const { lead, duplicate } = await this.leads.capture(biz.ownerId, {
       name: me?.name, phone: input.phone || me?.phone || undefined, email: me?.email ?? undefined, city: me?.city ?? undefined,
-      source: "topsqill", sourceDetail: "Business page enquiry", note: input.message.trim().slice(0, 2000),
+      source: "topsqill", sourceDetail: `Enquiry about ${about}`.slice(0, 120), note: input.message.trim().slice(0, 2000),
       businessId: id, businessListingId,
     });
     return { ok: true, leadId: lead.id, duplicate };

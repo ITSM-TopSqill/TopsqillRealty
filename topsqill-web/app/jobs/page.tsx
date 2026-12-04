@@ -8,8 +8,8 @@ import { timeAgo } from "@/lib/format";
 import type { Job, Paged } from "@/lib/types";
 
 export const metadata = {
-  title: "Real estate jobs",
-  description: "Sales, pre-sales, channel partner, marketing and site roles from builders and agencies across India.",
+  title: "Jobs",
+  description: "Openings from businesses, builders and agencies across India.",
 };
 export const revalidate = 60;
 
@@ -31,8 +31,8 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
     <Shell user={user} current="/jobs">
       <div className="spread" style={{ marginBottom: 14 }}>
         <div>
-          <h1 style={{ fontSize: 26 }}>Real estate jobs</h1>
-          <p className="muted small">Openings from builders and agencies. Apply with your Topsqill.ai profile.</p>
+          <h1 style={{ fontSize: 26 }}>Jobs</h1>
+          <p className="muted small">Openings from businesses, builders and agencies. Apply with your Topsqill.ai profile.</p>
         </div>
         {isSeller(user) ? <Link href="/jobs/new" className="btn btn-ai">+ Post a job</Link> : null}
       </div>

@@ -6,7 +6,7 @@ import { PersonRow, since } from "./PersonRow";
 import { MessageButton, ConnectionMenu } from "./NetworkActions";
 import type { NetPage, NetPerson } from "./types";
 
-const TYPES = [["", "Everyone"], ["dealer", "Dealers"], ["builder", "Builders"], ["buyer", "Buyers"], ["seller", "Owners"]] as const;
+const TYPES = [["", "Everyone"], ["dealer", "Dealers"], ["builder", "Builders"], ["buyer", "Buyers"], ["seller", "Sellers"]] as const;
 
 /** My connections: search, filter by kind, sort, message, remove, and load more. */
 export function ConnectionList({ initial }: { initial: NetPage }) {

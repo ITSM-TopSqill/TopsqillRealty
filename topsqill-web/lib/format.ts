@@ -52,7 +52,7 @@ export function cleanLabel(label?: string | null): string | null {
 export const initials = (name?: string | null) =>
   (name ?? "?").trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
 
-export const TYPE_LABEL: Record<string, string> = { buyer: "Buyer", seller: "Owner", dealer: "Dealer", builder: "Builder" };
+export const TYPE_LABEL: Record<string, string> = { buyer: "Buyer", seller: "Seller", dealer: "Dealer", builder: "Builder" };
 export const TYPE_COLOR: Record<string, string> = { buyer: "#4A86D4", seller: "#2E9E90", dealer: "#D9668C", builder: "#D9A441" };
 export const STAGE_LABEL: Record<string, string> = {
   new: "New", contacted: "Contacted", site_visit: "Site visit",

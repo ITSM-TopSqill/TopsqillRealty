@@ -116,7 +116,9 @@ export class LeadsService {
     await this.notifs.create({
       userId: input.assigneeId ?? ownerId, kind: "lead",
       title: scored.qualified ? `Qualified lead: ${row.name}` : `New lead: ${row.name}`,
-      body: `${input.source ?? "Enquiry"}${input.locality ? " | " + input.locality : ""} | score ${scored.score}`,
+      body: input.businessId
+        ? `${input.sourceDetail ?? "Business enquiry"}${input.note ? `: "${input.note.slice(0, 120)}"` : ""}`
+        : `${input.source ?? "Enquiry"}${input.locality ? " | " + input.locality : ""} | score ${scored.score}`,
       targetType: "lead", targetId: id,
     });
     return { lead: row, duplicate: false };

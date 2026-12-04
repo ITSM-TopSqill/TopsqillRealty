@@ -87,14 +87,14 @@ describe("BusinessService - My Business management", () => {
 });
 
 describe("BusinessService.enquire", () => {
-  const active = { id: "b1", ownerId: "owner", status: "active" };
+  const active = { id: "b1", name: "Pastry Co", ownerId: "owner", status: "active" };
 
   it("files the enquiry as a lead on that business, owned by the business owner", async () => {
     const capture = vi.fn().mockResolvedValue({ lead: { id: "lead1" }, duplicate: false });
     const { svc } = businessSvc([[active], [{ name: "Asha", phone: "+919800000000", email: "a@x.in", city: "Pune" }]], { capture });
     const res = await svc.enquire("buyer", "b1", { message: "Do you deliver to Pune?" });
     expect(res.leadId).toBe("lead1");
-    expect(capture).toHaveBeenCalledWith("owner", expect.objectContaining({ businessId: "b1", source: "topsqill", name: "Asha", note: "Do you deliver to Pune?" }));
+    expect(capture).toHaveBeenCalledWith("owner", expect.objectContaining({ businessId: "b1", source: "topsqill", sourceDetail: "Enquiry about Pastry Co (business page)", name: "Asha", note: "Do you deliver to Pune?" }));
   });
 
   it("refuses an enquiry to your own business", async () => {

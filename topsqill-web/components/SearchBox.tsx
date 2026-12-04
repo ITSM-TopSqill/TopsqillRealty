@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import { clientApi } from "@/lib/api";
-import { inr, imageUrl } from "@/lib/format";
+import { inr, imageUrl, TYPE_LABEL } from "@/lib/format";
 import { EMPTY, type SearchResults } from "@/lib/search";
 import { Avatar } from "./ui";
 
@@ -50,7 +50,7 @@ export function SearchBox() {
 
   const items: Item[] = [
     ...res.people.map((p) => ({ key: `p${p.id}`, href: `/profile/${p.id}`, node: (
-      <><Avatar person={p} size={32} /><span className="sr-text"><b>{p.name}</b><small>{[p.type === "seller" ? "Owner" : p.type[0].toUpperCase() + p.type.slice(1), p.agency, p.city].filter(Boolean).join(" · ")}</small></span></>) })),
+      <><Avatar person={p} size={32} /><span className="sr-text"><b>{p.name}</b><small>{[TYPE_LABEL[p.type] ?? p.type, p.agency, p.city].filter(Boolean).join(" · ")}</small></span></>) })),
     ...res.listings.map((l) => ({ key: `l${l.id}`, href: `/listings/${l.id}`, node: (
       <>{imageUrl(l.cover, "thumb") ? <img className="sr-thumb" src={imageUrl(l.cover, "thumb")!} alt="" /> : <span className="sr-thumb" aria-hidden>🏠</span>}
         <span className="sr-text"><b>{l.title}</b><small>{inr(l.priceInr, l.purpose === "rent")} · {l.locality}, {l.city}</small></span></>) })),

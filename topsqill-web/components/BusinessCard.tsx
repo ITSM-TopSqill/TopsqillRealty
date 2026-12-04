@@ -13,8 +13,8 @@ export function BusinessCard({ business: b }: { business: PublicBusiness }) {
           : <div style={{ width: "100%", height: "100%", background: "var(--brand)", opacity: 0.15 }} />}
       </div>
       <div className="lb">
-        <div className="lp">{b.industryLabel}</div>
-        <div className="lt">{b.name}</div>
+        <div className="lp">{b.name}</div>
+        <div className="small muted">{b.industryLabel}</div>
         <div className="lf">
           <span style={{ flex: 1, minWidth: 0, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
             View business →
