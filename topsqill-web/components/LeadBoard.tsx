@@ -26,6 +26,12 @@ export function LeadBoard({ columns, openLeadId, kind = "realestate" }: { column
   const [open, setOpen] = useState<Lead | null>(() =>
     (openLeadId && Object.values(columns).flat().find((l) => l.id === openLeadId)) || null);
 
+  /** After a rename or delete in the drawer, the card on the board follows. */
+  function changed(id: string, next: Lead | null) {
+    setBoard((b) => Object.fromEntries(Object.entries(b).map(([st, ls]) => [st, next ? ls.map((l) => (l.id === id ? next : l)) : ls.filter((l) => l.id !== id)])));
+    if (!next) setOpen(null);
+  }
+
   async function move(lead: Lead, stage: string) {
     const from = lead.stage;
     if (from === stage) return;
@@ -76,14 +82,35 @@ export function LeadBoard({ columns, openLeadId, kind = "realestate" }: { column
         })}
       </div>
 
-      {open ? <LeadDrawer lead={open} kind={kind} onClose={() => setOpen(null)} onMove={move} /> : null}
+      {open ? <LeadDrawer lead={open} kind={kind} onClose={() => setOpen(null)} onMove={move} onChange={changed} /> : null}
     </>
   );
 }
 
-function LeadDrawer({ lead: initialLead, kind, onClose, onMove }: { lead: Lead; kind: LeadKind; onClose: () => void; onMove: (l: Lead, s: string) => void }) {
+function LeadDrawer({ lead: initialLead, kind, onClose, onMove, onChange }: {
+  lead: Lead; kind: LeadKind; onClose: () => void; onMove: (l: Lead, s: string) => void; onChange: (id: string, next: Lead | null) => void;
+}) {
   const STAGES = LEAD_STAGES[kind];
   const [lead, setLead] = useState(initialLead);
+  const [renaming, setRenaming] = useState<string | null>(null);
+
+  async function rename() {
+    const name = (renaming ?? "").trim();
+    if (!name || name === lead.name) { setRenaming(null); return; }
+    try {
+      await clientApi(`/v1/leads/${lead.id}/contact`, { method: "POST", body: { name } });
+      const next = { ...lead, name };
+      setLead(next); onChange(lead.id, next); setRenaming(null);
+    } catch (e) { alert((e as Error).message); }
+  }
+
+  async function remove() {
+    if (!confirm(`Delete the lead "${lead.name}"? Its notes and history go too. This can't be undone.`)) return;
+    try {
+      await clientApi(`/v1/leads/${lead.id}`, { method: "DELETE" });
+      onChange(lead.id, null);
+    } catch (e) { alert((e as Error).message); }
+  }
   const stale = isStale(lead);
   const [draft, setDraft] = useState(() => (stale ? lead.followupDraft ?? "" : ""));
   const [busy, setBusy] = useState(false);
@@ -163,8 +190,20 @@ function LeadDrawer({ lead: initialLead, kind, onClose, onMove }: { lead: Lead; 
       <div onClick={onClose} style={{ position: "absolute", inset: 0, background: "rgba(14,11,34,.5)" }} />
       <div className="card" style={{ position: "absolute", right: 0, top: 0, bottom: 0, width: "min(460px,100%)", borderRadius: "18px 0 0 18px", overflow: "auto" }}>
         <div className="pad spread" style={{ borderBottom: "1px solid var(--line)", position: "sticky", top: 0, background: "var(--card)" }}>
-          <h2 style={{ fontSize: 20 }}>{lead.name}</h2>
-          <button className="btn btn-g sm" onClick={onClose}>Close</button>
+          {renaming !== null ? (
+            <span className="row" style={{ gap: 6, flex: 1 }}>
+              <input value={renaming} onChange={(e) => setRenaming(e.target.value)} maxLength={120} aria-label="Lead name" autoFocus
+                onKeyDown={(e) => { if (e.key === "Enter") rename(); if (e.key === "Escape") setRenaming(null); }} style={{ flex: 1, minWidth: 0 }} />
+              <button className="btn btn-p sm" onClick={rename}>Save</button>
+            </span>
+          ) : (
+            <h2 style={{ fontSize: 20 }}>{lead.name}</h2>
+          )}
+          <span className="row" style={{ gap: 4 }}>
+            {renaming === null ? <button className="btn btn-g sm" onClick={() => setRenaming(lead.name)} title="Rename">✏️</button> : null}
+            <button className="btn btn-g sm" onClick={remove} title="Delete lead" style={{ color: "#C0362C" }}>🗑️</button>
+            <button className="btn btn-g sm" onClick={onClose}>Close</button>
+          </span>
         </div>
         <div className="pad col">
           {stale ? (

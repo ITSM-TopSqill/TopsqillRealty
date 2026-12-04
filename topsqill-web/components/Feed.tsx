@@ -407,6 +407,19 @@ function Comments({ postId, postBody, meId, postAuthorId, onAdded, onCount }: {
     finally { setBusy(false); }
   }
 
+  const [editingComment, setEditingComment] = useState<{ id: string; body: string } | null>(null);
+  /** Only your own comments can be edited. */
+  async function saveComment() {
+    if (!editingComment) return;
+    const text = editingComment.body.trim();
+    if (!text) return;
+    try {
+      await clientApi(`/v1/posts/${postId}/comments/${editingComment.id}`, { method: "PATCH", body: { body: text } });
+      setItems((xs) => (xs ?? []).map((c) => (c.id === editingComment.id ? { ...c, body: text } : c)));
+      setEditingComment(null);
+    } catch (e) { setError((e as Error).message); }
+  }
+
   /** Your own comments, and any comment on your own post, can be removed. */
   async function removeComment(id: string) {
     if (!confirm("Delete this comment?")) return;
@@ -437,10 +450,21 @@ function Comments({ postId, postBody, meId, postAuthorId, onAdded, onCount }: {
             <div style={{ flex: 1, background: "var(--soft)", borderRadius: "0 12px 12px 12px", padding: "8px 12px" }}>
               {c.authorId && c.authorName !== "You" ? <Link href={`/profile/${c.authorId}`} className="small" style={{ fontWeight: 800 }}>{c.authorName}</Link> : <b className="small">{c.authorName}</b>}
               <span className="small muted"> · {timeAgo(c.createdAt)}</span>
+              {meId && (c.authorId === meId || c.authorName === "You") && editingComment?.id !== c.id ? (
+                <button className="linklike small" style={{ marginLeft: 8, color: "var(--ink3)" }} onClick={() => setEditingComment({ id: c.id, body: c.body })} aria-label="Edit comment">Edit</button>
+              ) : null}
               {meId && (c.authorId === meId || postAuthorId === meId) ? (
                 <button className="linklike small" style={{ marginLeft: 8, color: "var(--ink3)" }} onClick={() => removeComment(c.id)} aria-label="Delete comment">Delete</button>
               ) : null}
-              <div className="small">{c.body}</div>
+              {editingComment?.id === c.id ? (
+                <div className="row" style={{ gap: 6, marginTop: 4 }}>
+                  <input value={editingComment.body} maxLength={1000} aria-label="Edit your comment" autoFocus style={{ flex: 1, minWidth: 0 }}
+                    onChange={(e) => setEditingComment({ id: c.id, body: e.target.value })}
+                    onKeyDown={(e) => { if (e.key === "Enter") saveComment(); if (e.key === "Escape") setEditingComment(null); }} />
+                  <button className="btn btn-g sm" onClick={() => setEditingComment(null)}>Cancel</button>
+                  <button className="btn btn-p sm" onClick={saveComment} disabled={!editingComment.body.trim()}>Save</button>
+                </div>
+              ) : <div className="small">{c.body}</div>}
             </div>
           </div>
         ))}
