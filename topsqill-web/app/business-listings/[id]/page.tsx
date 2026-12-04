@@ -58,7 +58,7 @@ export default async function BusinessListingPage({ params }: { params: Promise<
         </div>
       ) : null}
 
-      <div className="g2" style={{ gridTemplateColumns: "minmax(0,1fr) 320px", gap: 16, marginTop: 10, alignItems: "start" }}>
+      <div className="detail2" style={{ marginTop: 10 }}>
         <div className="col" style={{ gap: 16, minWidth: 0 }}>
           <div className="card" style={{ overflow: "hidden" }}>
             {listing.media.length ? <Gallery media={listing.media} title={listing.name} /> : null}

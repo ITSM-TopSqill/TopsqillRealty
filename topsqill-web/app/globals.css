@@ -150,7 +150,10 @@ img{max-width:100%}
   .g3{grid-template-columns:minmax(0,1fr) 300px}
   .g3 .left{display:none}
 }
+/* A detail page: main column plus a side panel, stacked on phones. */
+.detail2{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px;align-items:start}
 @media (max-width:860px){
+  .detail2{grid-template-columns:minmax(0,1fr)}
   .g3,.g2{grid-template-columns:minmax(0,1fr)}
   .g3 .right,.g2 .left{display:none}
   .tabs{display:none}
