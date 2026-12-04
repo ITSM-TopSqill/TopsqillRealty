@@ -91,7 +91,10 @@ export async function launchCampaign(pool: Pool, campaignId: string) {
     await q("insert into campaign_deliveries (id, campaign_id, platform, budget_inr, status) values ($1,$2,$3,$4,'pending')", [deliveryId, campaignId, platform, Math.round((budgetPaise * share(platform)) / 100)]);
     const link = l
       ? `${webUrl()}/listings/${l.id}?ad=${campaignId}&utm_source=${platform}&utm_medium=paid&utm_campaign=tsq_${campaignId}`
-      : `${c.link || webUrl()}${c.link?.includes("?") ? "&" : "?"}ad=${campaignId}&utm_source=${platform}&utm_medium=paid&utm_campaign=tsq_${campaignId}`;
+      : c.business_listing_id
+        // Built at launch, so it always follows the site's current address.
+        ? `${webUrl()}/business-listings/${c.business_listing_id}?ad=${campaignId}&utm_source=${platform}&utm_medium=paid&utm_campaign=tsq_${campaignId}`
+        : `${c.link || webUrl()}${c.link?.includes("?") ? "&" : "?"}ad=${campaignId}&utm_source=${platform}&utm_medium=paid&utm_campaign=tsq_${campaignId}`;
     try {
       if (platform === "meta") {
         const ctx = await metaCtx(s);
