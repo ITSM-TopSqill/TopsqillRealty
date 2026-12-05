@@ -93,6 +93,9 @@ export type MetaAd = {
   purpose: "sale" | "rent";
   /** The member's Advanced settings (objective, audience, placements, bidding); none = the defaults. */
   advanced?: Advanced | null;
+  /** This platform's share of the whole budget - used instead of the daily budget with a lifetime budget. */
+  totalBudgetPaise?: number;
+
   /** False for any business other than real estate: no housing category, no buying-timeline question. */
   property?: boolean;
   businessName?: string;
@@ -116,6 +119,36 @@ const CTA_TYPES: Record<string, string> = {
   "Book now": "BOOK_TRAVEL",
 };
 
+/** The form's questions: name, phone and email always; then the member's choices. Question keys are what the lead webhook reads back. */
+function leadQuestions(ad: MetaAd) {
+  const f = ad.advanced?.form ?? {};
+  const qs: Record<string, unknown>[] = [{ type: "FULL_NAME" }, { type: "PHONE" }, { type: "EMAIL" }];
+  for (const t of f.extraFields ?? []) qs.push({ type: t });
+  if (f.askTimeline !== false) {
+    qs.push(ad.property === false
+      ? { type: "CUSTOM", key: "timeline", label: "When do you need it?",
+          options: [{ key: "now", value: "This week" }, { key: "3m", value: "This month" }, { key: "later", value: "Later, just exploring" }] }
+      : { type: "CUSTOM", key: "timeline", label: ad.purpose === "rent" ? "When do you want to move in?" : "When are you planning to buy?",
+          options: [{ key: "now", value: "Within a month" }, { key: "3m", value: "In 1 to 3 months" }, { key: "later", value: "Later, just exploring" }] });
+  }
+  (f.questions ?? []).forEach((q, i) => {
+    qs.push({ type: "CUSTOM", key: `q${i + 1}`, label: q.label,
+      ...(q.options?.length ? { options: q.options.map((o, j) => ({ key: `q${i + 1}_${j + 1}`, value: o })) } : {}) });
+  });
+  return qs;
+}
+
+function thankYouPage(ad: MetaAd) {
+  const f = ad.advanced?.form ?? {};
+  const base = ad.property === false
+    ? { title: "Thanks! We'll be in touch shortly.", body: `${ad.businessName ?? "The business"} will contact you on the number you shared.`.slice(0, 160), button_text: "See the details" }
+    : { title: "Thanks! We'll call you shortly.", body: "The property expert will contact you on the number you shared.", button_text: "See the property" };
+  const title = f.thanksTitle ?? base.title, body = f.thanksBody ?? base.body;
+  return f.thanksButton === "call" && f.phone
+    ? { title, body, button_type: "CALL_BUSINESS", button_text: "Call now", business_phone_number: f.phone }
+    : { title, body, button_type: "VIEW_WEBSITE", button_text: base.button_text, website_url: ad.link };
+}
+
 /** Creates the whole campaign, switched on. Returns Meta's ids for everything made. */
 export async function metaLaunch(ctx: MetaCtx, ad: MetaAd, onStep?: (ids: Record<string, string>) => Promise<void>) {
   const ids: Record<string, string> = {};
@@ -128,30 +161,26 @@ export async function metaLaunch(ctx: MetaCtx, ad: MetaAd, onStep?: (ids: Record
 
   // 1. Lead form on Topsqill's Page: name and phone are filled in from the person's profile.
   //    Only lead campaigns have one; visits and reach campaigns send people to the page itself.
+  const form = ad.advanced?.form ?? {};
   if (leadsObjective) {
     const pToken = await pageToken(ctx);
     // Without this the Page never tells Meta to send us leadgen webhooks, so a filled-in form never reaches Topsqill.
     await graph({ token: pToken, version: ctx.version }, `${ctx.pageId}/subscribed_apps`, { body: { subscribed_fields: "leadgen" } }).catch(() => {});
-    const form = await graph<{ id: string }>({ token: pToken, version: ctx.version }, `${ctx.pageId}/leadgen_forms`, { body: {
+    const made = await graph<{ id: string }>({ token: pToken, version: ctx.version }, `${ctx.pageId}/leadgen_forms`, { body: {
       name: `${ad.name} · ${new Date().toISOString().slice(0, 10)}`.slice(0, 100),
       locale: "EN_US",
       // "Higher intent": Meta adds a review-and-confirm step before the form is sent.
       ...(adv.leadFormIntent ? { is_optimized_for_quality: true } : {}),
-      questions: [
-        { type: "FULL_NAME" }, { type: "PHONE" }, { type: "EMAIL" },
-        ad.property === false
-          ? { type: "CUSTOM", key: "timeline", label: "When do you need it?",
-              options: [{ key: "now", value: "This week" }, { key: "3m", value: "This month" }, { key: "later", value: "Later, just exploring" }] }
-          : { type: "CUSTOM", key: "timeline", label: ad.purpose === "rent" ? "When do you want to move in?" : "When are you planning to buy?",
-              options: [{ key: "now", value: "Within a month" }, { key: "3m", value: "In 1 to 3 months" }, { key: "later", value: "Later, just exploring" }] },
-      ],
+      questions: leadQuestions(ad),
+      ...(form.introTitle || form.introText ? { context_card: {
+        title: (form.introTitle ?? ad.headline).slice(0, 60), style: "PARAGRAPH_STYLE",
+        content: [form.introText ?? ad.description].filter(Boolean), button_text: "Continue",
+      } } : {}),
       privacy_policy: { url: ad.privacyUrl, link_text: "Privacy policy" },
       follow_up_action_url: ad.link,
-      thank_you_page: ad.property === false
-        ? { title: "Thanks! We'll be in touch shortly.", body: `${ad.businessName ?? "The business"} will contact you on the number you shared.`.slice(0, 160), button_type: "VIEW_WEBSITE", button_text: "See the details", website_url: ad.link }
-        : { title: "Thanks! We'll call you shortly.", body: "The property expert will contact you on the number you shared.", button_type: "VIEW_WEBSITE", button_text: "See the property", website_url: ad.link },
+      thank_you_page: thankYouPage(ad),
     } });
-    ids.formId = form.id; await save();
+    ids.formId = made.id; await save();
   }
 
   // 2. Campaign (lead generation). Property ads may need Meta's housing category; it's a setting.
@@ -186,7 +215,10 @@ export async function metaLaunch(ctx: MetaCtx, ad: MetaAd, onStep?: (ids: Record
     : undefined;
   const adset = await graph<{ id: string }>(ctx, `${act}/adsets`, { body: {
     name: `${ad.name} · audience`.slice(0, 100), campaign_id: campaign.id, status: "PAUSED",
-    daily_budget: Math.max(ad.dailyBudgetPaise, 10000), ...adv.adset,
+    ...(adv.lifetime && ad.totalBudgetPaise
+      ? { lifetime_budget: Math.max(ad.totalBudgetPaise, 10000) }
+      : { daily_budget: Math.max(ad.dailyBudgetPaise, 10000) }),
+    ...adv.adset,
     ...(leadsObjective ? { promoted_object: { page_id: ctx.pageId } } : {}),
     start_time: new Date().toISOString(), end_time: ad.endsAt.toISOString(),
     targeting: {
@@ -300,11 +332,19 @@ export async function metaInterestSearch(ctx: Pick<MetaCtx, "token" | "version">
     audience: x.audience_size_upper_bound ?? null }));
 }
 
+/** Facebook languages matching a word (e.g. "hindi"), for language targeting. */
+export async function metaLocaleSearch(ctx: Pick<MetaCtx, "token" | "version">, q: string) {
+  const r = await graph<{ data?: { key: number; name: string }[] }>(ctx, "search", { query: { type: "adlocale", q: q.slice(0, 40), limit: "10" } });
+  return (r.data ?? []).map((x) => ({ key: Number(x.key), name: x.name }));
+}
+
 /** A lead someone submitted on one of our forms (from the Page webhook). */
 export async function metaLead(ctx: Pick<MetaCtx, "token" | "version">, leadgenId: string) {
   const r = await graph<{ id: string; created_time: string; form_id?: string; campaign_id?: string; ad_id?: string; field_data?: { name: string; values: string[] }[] }>(ctx, leadgenId, {
     query: { fields: "id,created_time,form_id,campaign_id,ad_id,field_data" },
   });
   const f = Object.fromEntries((r.field_data ?? []).map((x) => [x.name.toLowerCase(), x.values?.[0] ?? ""]));
-  return { id: r.id, formId: r.form_id ?? null, campaignId: r.campaign_id ?? null, name: f.full_name || f.name || "", phone: f.phone_number || f.phone || "", email: f.email || "", timeline: f.timeline || "" };
+  const known = new Set(["full_name", "name", "phone_number", "phone", "email", "timeline"]);
+  const answers = Object.fromEntries(Object.entries(f).filter(([k, v]) => !known.has(k) && v));
+  return { id: r.id, formId: r.form_id ?? null, campaignId: r.campaign_id ?? null, name: f.full_name || f.name || "", phone: f.phone_number || f.phone || "", email: f.email || "", timeline: f.timeline || "", answers };
 }

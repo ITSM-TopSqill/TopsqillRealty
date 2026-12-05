@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { metaLaunch, setMetaRetryDelays } from "../src/ads/meta";
 import { sanitizeAdvanced, metaFields, describeAdvanced } from "../src/campaigns/advanced";
+import { formAnswersNote } from "../src/ads/ads.service";
 
 type Call = { url: string; body: any };
 let calls: Call[] = [];
@@ -98,5 +99,71 @@ describe("describeAdvanced", () => {
   it("summarises in plain words", () => {
     expect(describeAdvanced({ objective: "traffic", ageMin: 25, ageMax: 65, bidStrategy: "cost_cap", costCapInr: 90 }))
       .toEqual(["Goal: visits to the listing page", "Ages 25–65+", "Cost cap ₹90 per result"]);
+  });
+});
+
+describe("budget, schedule, languages, frequency", () => {
+  it("a schedule needs a lifetime budget and sensible hours", () => {
+    expect(() => sanitizeAdvanced({ schedule: { days: [1], fromHour: 9, toHour: 18 } })).toThrow(/lifetime/);
+    expect(() => sanitizeAdvanced({ budgetType: "lifetime", schedule: { days: [1], fromHour: 18, toHour: 9 } })).toThrow(/end after/);
+    expect(() => sanitizeAdvanced({ budgetType: "lifetime", schedule: { days: [], fromHour: 9, toHour: 18 } })).toThrow(/at least one day/);
+  });
+  it("a start date in the past means start now; too far ahead is refused", () => {
+    expect(sanitizeAdvanced({ startDate: "2020-01-01" }).startDate).toBeUndefined();
+    expect(() => sanitizeAdvanced({ startDate: "2099-01-01" })).toThrow(/next year/);
+  });
+
+  it("lifetime budget with hours becomes lifetime_budget + day parting", async () => {
+    await metaLaunch(ctx, { ...ad, totalBudgetPaise: 500000, advanced: { budgetType: "lifetime", schedule: { days: [1, 2], fromHour: 9, toHour: 21 }, languages: [{ key: 46, name: "Hindi" }] } });
+    const a = find("act_111/adsets").body;
+    expect(a.lifetime_budget).toBe(500000);
+    expect(a.daily_budget).toBeUndefined();
+    expect(a.pacing_type).toEqual(["day_parting"]);
+    expect(a.adset_schedule).toEqual([{ start_minute: 540, end_minute: 1260, days: [1, 2], timezone_type: "ADVERTISER" }]);
+    expect(a.targeting.locales).toEqual([46]);
+  });
+
+  it("frequency cap only on reach campaigns", () => {
+    expect(metaFields({ objective: "awareness", frequencyCap: { times: 2, days: 7 } }, false).adset.frequency_control_specs)
+      .toEqual([{ event: "IMPRESSIONS", interval_days: 7, max_frequency: 2 }]);
+    expect(metaFields({ objective: "leads", frequencyCap: { times: 2, days: 7 } }, false).adset.frequency_control_specs).toBeUndefined();
+  });
+});
+
+describe("the member's own lead form", () => {
+  it("validates questions and the call button", () => {
+    expect(() => sanitizeAdvanced({ form: { questions: [{ label: "Flavour?", options: ["Chocolate"] }] } })).toThrow(/two choices/);
+    expect(() => sanitizeAdvanced({ form: { thanksButton: "call", phone: "12" } })).toThrow(/phone number/);
+    expect(sanitizeAdvanced({ form: { thanksButton: "call", phone: "98765 43210" } }).form).toEqual({ thanksButton: "call", phone: "+919876543210" });
+  });
+
+  it("builds intro, extra fields, own questions and the thank-you screen", async () => {
+    await metaLaunch(ctx, { ...ad, advanced: { form: {
+      introTitle: "Fresh cakes", introText: "We bake to order.", askTimeline: false, extraFields: ["CITY", "WHATSAPP_NUMBER"],
+      questions: [{ label: "Which flavour?", options: ["Chocolate", "Vanilla"] }, { label: "Any message on the cake?" }],
+      thanksTitle: "Got it!", thanksButton: "call", phone: "+919876543210",
+    } } });
+    const f = find("222/leadgen_forms").body;
+    expect(f.questions).toEqual([
+      { type: "FULL_NAME" }, { type: "PHONE" }, { type: "EMAIL" }, { type: "CITY" }, { type: "WHATSAPP_NUMBER" },
+      { type: "CUSTOM", key: "q1", label: "Which flavour?", options: [{ key: "q1_1", value: "Chocolate" }, { key: "q1_2", value: "Vanilla" }] },
+      { type: "CUSTOM", key: "q2", label: "Any message on the cake?" },
+    ]);
+    expect(f.context_card).toMatchObject({ title: "Fresh cakes", content: ["We bake to order."], style: "PARAGRAPH_STYLE" });
+    expect(f.thank_you_page).toMatchObject({ title: "Got it!", button_type: "CALL_BUSINESS", business_phone_number: "+919876543210" });
+  });
+
+  it("keeps the old form when nothing is set", async () => {
+    await metaLaunch(ctx, ad);
+    const f = find("222/leadgen_forms").body;
+    expect(f.questions.map((q: any) => q.key ?? q.type)).toEqual(["FULL_NAME", "PHONE", "EMAIL", "timeline"]);
+    expect(f.context_card).toBeUndefined();
+    expect(f.thank_you_page.button_type).toBe("VIEW_WEBSITE");
+  });
+
+  it("turns answers into a readable note on the lead", () => {
+    const note = formAnswersNote({ q1: "q1_2", q2: "Happy birthday Asha", whatsapp_number: "+919876543210" },
+      { form: { questions: [{ label: "Which flavour?", options: ["Chocolate", "Vanilla"] }, { label: "Message on the cake?" }] } });
+    expect(note).toBe("From the ad form:\nWhich flavour?: Vanilla\nMessage on the cake?: Happy birthday Asha\nWhatsApp: +919876543210");
   });
 });

@@ -70,6 +70,9 @@ export class WalletController {
 export class CampaignAdsController {
   constructor(private readonly ads: AdsService) {}
 
+  @Get("targeting/languages") @ApiOperation({ summary: "Facebook languages matching a word, for language targeting" })
+  languages(@Query("q") q: string) { return this.ads.languages(q); }
+
   @Get("targeting/interests") @ApiOperation({ summary: "Facebook/Instagram targeting interests matching a word" })
   interests(@Query("q") q: string) { return this.ads.interests(q); }
 

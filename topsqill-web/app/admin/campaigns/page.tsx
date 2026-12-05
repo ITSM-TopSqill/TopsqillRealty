@@ -6,7 +6,7 @@ import { CampaignReviewCard, type AdminCampaign } from "@/components/admin/Campa
 
 export const metadata = { title: "Campaign reviews" };
 
-const TABS = [["review", "Waiting"], ["active", "Live"], ["paused", "Paused"], ["completed", "Finished"], ["rejected", "Not approved"]] as const;
+const TABS = [["review", "Waiting"], ["scheduled", "Starting later"], ["active", "Live"], ["paused", "Paused"], ["completed", "Finished"], ["rejected", "Not approved"]] as const;
 
 /** Ad campaigns members want to run on Topsqill's ad accounts: check, approve (goes live) or reject (money goes back). */
 export default async function CampaignReviews({ searchParams }: { searchParams: Promise<{ status?: string }> }) {

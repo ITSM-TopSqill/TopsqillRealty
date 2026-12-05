@@ -15,7 +15,72 @@ export type Advanced = {
   placements?: "automatic" | { facebook: string[]; instagram: string[] };
   bidStrategy?: "lowest_cost" | "cost_cap";
   costCapInr?: number;
+  budgetType?: "daily" | "lifetime";
+  startDate?: string;
+  schedule?: { days: number[]; fromHour: number; toHour: number };
+  languages?: { key: number; name: string }[];
+  frequencyCap?: { times: number; days: number };
+  form?: {
+    introTitle?: string; introText?: string; askTimeline?: boolean;
+    extraFields?: string[];
+    questions?: { label: string; options?: string[] }[];
+    thanksTitle?: string; thanksBody?: string; thanksButton?: "website" | "call"; phone?: string;
+  };
 };
+
+const EXTRA: [string, string][] = [["CITY", "City"], ["POST_CODE", "PIN code"], ["WHATSAPP_NUMBER", "WhatsApp number"], ["COMPANY_NAME", "Company name"], ["JOB_TITLE", "Job title"]];
+const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const HOURS = Array.from({ length: 25 }, (_, h) => h);
+const hourLabel = (h: number) => (h === 0 || h === 24 ? "midnight" : h === 12 ? "noon" : h < 12 ? `${h} am` : `${h - 12} pm`);
+
+/** A search box that asks Topsqill's server (which asks Meta) and adds what's picked as a chip. */
+function MetaSearch<T extends { name: string }>({ id, label, path, placeholder, picked, max, keyOf, onChange, describe }: {
+  id: string; label: string; path: string; placeholder: string; picked: T[]; max: number;
+  keyOf: (x: T) => string; onChange: (v: T[]) => void; describe?: (x: any) => string;
+}) {
+  const [q, setQ] = useState("");
+  const [hits, setHits] = useState<any[]>([]);
+  const [note, setNote] = useState("");
+  useEffect(() => {
+    if (q.trim().length < 2) { setHits([]); return; }
+    const ctrl = new AbortController();
+    const t = setTimeout(async () => {
+      try {
+        const r = await clientApi<{ items: any[]; note?: string }>(`${path}?q=${encodeURIComponent(q.trim())}`, { signal: ctrl.signal });
+        setHits(r.items); setNote(r.note ?? "");
+      } catch { /* typing on */ }
+    }, 300);
+    return () => { clearTimeout(t); ctrl.abort(); };
+  }, [q, path]);
+  return (
+    <div className="field" style={{ marginTop: 12 }}>
+      <label htmlFor={id}>{label}</label>
+      {picked.length ? (
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 6 }}>
+          {picked.map((i) => (
+            <span key={keyOf(i)} className="chip on" style={{ height: 30 }}>
+              {i.name}
+              <button type="button" aria-label={`Remove ${i.name}`} onClick={() => onChange(picked.filter((x) => keyOf(x) !== keyOf(i)))} style={{ background: "none", border: 0, color: "inherit", cursor: "pointer" }}>×</button>
+            </span>
+          ))}
+        </div>
+      ) : null}
+      <input id={id} value={q} onChange={(e) => setQ(e.target.value)} placeholder={placeholder} autoComplete="off" />
+      {note ? <p className="muted small" style={{ marginTop: 4 }}>{note}</p> : null}
+      {hits.length ? (
+        <div className="card" style={{ marginTop: 4, padding: 4, maxHeight: 220, overflow: "auto" }}>
+          {hits.map((h) => (
+            <button key={keyOf(h)} type="button" className="small" style={{ display: "block", width: "100%", textAlign: "left", padding: "6px 8px", background: "none", border: 0, cursor: "pointer" }}
+              disabled={picked.length >= max || picked.some((x) => keyOf(x) === keyOf(h))}
+              onClick={() => { onChange([...picked, h]); setQ(""); setHits([]); }}>
+              <b>{h.name}</b>{describe ? <span className="muted"> {describe(h)}</span> : null}
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
 
 const FB: [string, string][] = [["feed", "Feed"], ["story", "Stories"], ["facebook_reels", "Reels"], ["marketplace", "Marketplace"], ["video_feeds", "Video feeds"], ["search", "Search results"], ["right_hand_column", "Right column"], ["instream_video", "In-stream videos"]];
 const IG: [string, string][] = [["stream", "Feed"], ["story", "Stories"], ["reels", "Reels"], ["profile_feed", "Profile feed"], ["ig_search", "Search results"]];
@@ -34,6 +99,83 @@ function Choice<T extends string>({ value, options, onChange, name }: { value: T
   );
 }
 
+type Form = NonNullable<Advanced["form"]>;
+
+/** The enquiry form people fill in on Facebook/Instagram: intro, questions, thank-you screen. */
+function LeadFormEditor({ form, onChange }: { form: Form; onChange: (f: Form) => void }) {
+  const f = form;
+  const up = (p: Partial<Form>) => onChange({ ...f, ...p });
+  const qs = f.questions ?? [];
+  const setQ = (i: number, p: Partial<{ label: string; options?: string[] }>) => up({ questions: qs.map((q, j) => (j === i ? { ...q, ...p } : q)) });
+  return (
+    <div>
+      <h3 style={{ fontSize: 14, marginBottom: 8 }}>Enquiry form</h3>
+      <p className="muted small" style={{ marginBottom: 8 }}>Name, phone and email are always asked (Facebook fills them in). Everything else is up to you.</p>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: 12 }}>
+        <div className="field" style={{ margin: 0 }}>
+          <label htmlFor="introTitle">Intro heading (optional)</label>
+          <input id="introTitle" maxLength={60} value={f.introTitle ?? ""} onChange={(e) => up({ introTitle: e.target.value || undefined })} placeholder="e.g. Fresh cakes, made to order" />
+        </div>
+        <div className="field" style={{ margin: 0 }}>
+          <label htmlFor="introText">Intro text (optional)</label>
+          <input id="introText" maxLength={300} value={f.introText ?? ""} onChange={(e) => up({ introText: e.target.value || undefined })} placeholder="One or two lines on what happens next" />
+        </div>
+      </div>
+
+      <div className="small" style={{ marginTop: 10, display: "flex", gap: 12, flexWrap: "wrap" }}>
+        <label style={{ display: "flex", gap: 6, fontWeight: 400 }}>
+          <input type="checkbox" checked={f.askTimeline !== false} onChange={(e) => up({ askTimeline: e.target.checked ? undefined : false })} /> When they need it
+        </label>
+        {EXTRA.map(([k, label]) => {
+          const on = !!f.extraFields?.includes(k);
+          return (
+            <label key={k} style={{ display: "flex", gap: 6, fontWeight: 400 }}>
+              <input type="checkbox" checked={on} onChange={() => up({ extraFields: on ? f.extraFields!.filter((x) => x !== k) : [...(f.extraFields ?? []), k] })} /> {label}
+            </label>
+          );
+        })}
+      </div>
+
+      <div style={{ marginTop: 10, display: "grid", gap: 8 }}>
+        {qs.map((q, i) => (
+          <div key={i} className="card field" style={{ padding: 10, display: "grid", gap: 6, margin: 0 }}>
+            <div className="spread"><b className="small">Your question {i + 1}</b>
+              <button type="button" className="btn btn-g sm" onClick={() => up({ questions: qs.filter((_, j) => j !== i) })}>Remove</button></div>
+            <input aria-label={`Question ${i + 1}`} maxLength={80} value={q.label} onChange={(e) => setQ(i, { label: e.target.value })} placeholder="e.g. Which flavour would you like?" />
+            <input aria-label={`Choices for question ${i + 1}`} value={(q.options ?? []).join(", ")}
+              onChange={(e) => setQ(i, { options: e.target.value.split(",").map((x) => x.trimStart()).filter((x, j, all) => x || j === all.length - 1) })}
+              placeholder="Choices, separated by commas (leave empty for a written answer)" />
+          </div>
+        ))}
+        {qs.length < 3 ? <button type="button" className="btn btn-o sm" style={{ justifySelf: "start" }} onClick={() => up({ questions: [...qs, { label: "" }] })}>+ Add your own question</button> : null}
+      </div>
+
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: 12, marginTop: 12 }}>
+        <div className="field" style={{ margin: 0 }}>
+          <label htmlFor="thanksTitle">Thank-you heading (optional)</label>
+          <input id="thanksTitle" maxLength={60} value={f.thanksTitle ?? ""} onChange={(e) => up({ thanksTitle: e.target.value || undefined })} placeholder="Thanks! We'll be in touch shortly." />
+        </div>
+        <div className="field" style={{ margin: 0 }}>
+          <label htmlFor="thanksBody">Thank-you message (optional)</label>
+          <input id="thanksBody" maxLength={160} value={f.thanksBody ?? ""} onChange={(e) => up({ thanksBody: e.target.value || undefined })} placeholder="We'll call you within the hour." />
+        </div>
+      </div>
+      <div style={{ marginTop: 10 }}>
+        <Choice name="thanksButton" value={f.thanksButton ?? "website"} onChange={(v) => up({ thanksButton: v })} options={[
+          ["website", "Button opens your listing page"],
+          ["call", "Button calls you"],
+        ]} />
+        {f.thanksButton === "call" ? (
+          <div className="field" style={{ marginTop: 6, maxWidth: 260 }}>
+            <label htmlFor="callPhone">Phone number to call</label>
+            <input id="callPhone" type="tel" value={f.phone ?? ""} onChange={(e) => up({ phone: e.target.value })} placeholder="98XXXXXXXX" />
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 /**
  * Ads Manager style settings for Facebook and Instagram. Optional: left alone, a campaign runs
  * with the defaults (lead form, Advantage+ audience, automatic placements, lowest cost).
@@ -46,26 +188,12 @@ export function AdvancedSettings({ campaignId, initial, editable, property }: {
   const [a, setA] = useState<Advanced>(initial ?? {});
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const [q, setQ] = useState("");
-  const [hits, setHits] = useState<{ id: string; name: string; path: string[]; audience: number | null }[]>([]);
-  const [note, setNote] = useState("");
   const set = (p: Partial<Advanced>) => { setA((x) => ({ ...x, ...p })); setMsg(null); };
 
   const objective = a.objective ?? "leads";
   const manual = a.placements && a.placements !== "automatic" ? a.placements : null;
   const narrowed = useMemo(() => (a.ageMin != null && a.ageMin !== 18 && a.ageMin !== 25) || (a.ageMax != null && a.ageMax < 65) || (a.genders != null && a.genders !== "all") || !!a.interests?.length, [a]);
 
-  useEffect(() => {
-    if (!editable || q.trim().length < 2) { setHits([]); return; }
-    const ctrl = new AbortController();
-    const t = setTimeout(async () => {
-      try {
-        const r = await clientApi<{ items: typeof hits; note?: string }>(`/v1/campaigns/targeting/interests?q=${encodeURIComponent(q.trim())}`, { signal: ctrl.signal });
-        setHits(r.items); setNote(r.note ?? "");
-      } catch { /* typing on */ }
-    }, 300);
-    return () => { clearTimeout(t); ctrl.abort(); };
-  }, [q, editable]);
 
   async function save(next: Advanced) {
     setBusy(true); setMsg(null);
@@ -101,6 +229,22 @@ export function AdvancedSettings({ campaignId, initial, editable, property }: {
             ["awareness", "Get seen", "show the ad to as many people nearby as possible"],
           ]} />
           {objective !== "leads" ? <p className="muted small" style={{ marginTop: 6 }}>Enquiries still reach you when visitors message you from the listing page, credited to this campaign.</p> : null}
+          {objective === "awareness" ? (
+            <div style={{ marginTop: 10, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }} className="small">
+              <label style={{ display: "flex", gap: 6, alignItems: "center", fontWeight: 400 }}>
+                <input type="checkbox" checked={!!a.frequencyCap} onChange={(e) => set({ frequencyCap: e.target.checked ? { times: 2, days: 7 } : undefined })} />
+                Show it to each person at most
+              </label>
+              {a.frequencyCap ? (
+                <>
+                  <input type="number" min={1} max={90} value={a.frequencyCap.times} aria-label="Times" style={{ width: 60 }} onChange={(e) => set({ frequencyCap: { ...a.frequencyCap!, times: Number(e.target.value) || 1 } })} />
+                  times every
+                  <input type="number" min={1} max={90} value={a.frequencyCap.days} aria-label="Days" style={{ width: 60 }} onChange={(e) => set({ frequencyCap: { ...a.frequencyCap!, days: Number(e.target.value) || 1 } })} />
+                  days
+                </>
+              ) : null}
+            </div>
+          ) : null}
         </div>
 
         {objective === "leads" ? (
@@ -146,37 +290,17 @@ export function AdvancedSettings({ campaignId, initial, editable, property }: {
             </div>
           </div>
 
-          <div className="field" style={{ marginTop: 12 }}>
-            <label htmlFor="interest">Interests (optional, up to 10)</label>
-            {a.interests?.length ? (
-              <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 6 }}>
-                {a.interests.map((i) => (
-                  <span key={i.id} className="chip on" style={{ height: 30 }}>
-                    {i.name}
-                    {editable ? <button type="button" aria-label={`Remove ${i.name}`} onClick={() => set({ interests: a.interests!.filter((x) => x.id !== i.id) })} style={{ background: "none", border: 0, color: "inherit", cursor: "pointer" }}>×</button> : null}
-                  </span>
-                ))}
-              </div>
-            ) : null}
-            {editable ? (
-              <>
-                <input id="interest" value={q} onChange={(e) => setQ(e.target.value)} placeholder="e.g. baking, home loans, weddings" autoComplete="off" />
-                {note ? <p className="muted small" style={{ marginTop: 4 }}>{note}</p> : null}
-                {hits.length ? (
-                  <div className="card" style={{ marginTop: 4, padding: 4, maxHeight: 220, overflow: "auto" }}>
-                    {hits.map((h) => (
-                      <button key={h.id} type="button" className="small" style={{ display: "block", width: "100%", textAlign: "left", padding: "6px 8px", background: "none", border: 0, cursor: "pointer" }}
-                        disabled={(a.interests?.length ?? 0) >= 10 || !!a.interests?.some((x) => x.id === h.id)}
-                        onClick={() => { set({ interests: [...(a.interests ?? []), { id: h.id, name: h.name }] }); setQ(""); setHits([]); }}>
-                        <b>{h.name}</b>
-                        <span className="muted"> {h.path.slice(0, -1).join(" › ")}{h.audience ? ` · up to ${h.audience.toLocaleString("en-IN")} people` : ""}</span>
-                      </button>
-                    ))}
-                  </div>
-                ) : null}
-              </>
-            ) : null}
-          </div>
+          {editable ? (
+            <MetaSearch id="interest" label="Interests (optional, up to 10)" path="/v1/campaigns/targeting/interests" placeholder="e.g. baking, home loans, weddings"
+              picked={a.interests ?? []} max={10} keyOf={(x) => String((x as { id: string }).id)}
+              onChange={(v) => set({ interests: v.map((x: any) => ({ id: String(x.id), name: x.name })) })}
+              describe={(h) => `${(h.path ?? []).slice(0, -1).join(" › ")}${h.audience ? ` · up to ${h.audience.toLocaleString("en-IN")} people` : ""}`} />
+          ) : a.interests?.length ? <p className="small" style={{ marginTop: 10 }}><b>Interests:</b> {a.interests.map((i) => i.name).join(", ")}</p> : null}
+          {editable ? (
+            <MetaSearch id="language" label="Languages (optional)" path="/v1/campaigns/targeting/languages" placeholder="e.g. Hindi, Marathi, English"
+              picked={a.languages ?? []} max={8} keyOf={(x) => String((x as { key: number }).key)}
+              onChange={(v) => set({ languages: v.map((x: any) => ({ key: Number(x.key), name: x.name })) })} />
+          ) : a.languages?.length ? <p className="small" style={{ marginTop: 6 }}><b>Languages:</b> {a.languages.map((l) => l.name).join(", ")}</p> : null}
 
           <label style={{ display: "flex", gap: 8, alignItems: "flex-start", marginTop: 8, fontWeight: 400 }}>
             <input type="checkbox" checked={!narrowed && (a.advantageAudience ?? true)} disabled={narrowed} onChange={(e) => set({ advantageAudience: e.target.checked })} style={{ marginTop: 3 }} />
@@ -219,12 +343,57 @@ export function AdvancedSettings({ campaignId, initial, editable, property }: {
             </div>
           ) : null}
         </div> : null}
+
+        {objective === "leads" ? <LeadFormEditor form={a.form ?? {}} onChange={(form) => set({ form })} /> : null}
+
+        <div>
+          <h3 style={{ fontSize: 14, marginBottom: 8 }}>Budget and schedule</h3>
+          <Choice name="budgetType" value={a.budgetType ?? "daily"} onChange={(v) => set({ budgetType: v, ...(v === "daily" ? { schedule: undefined } : {}) })} options={[
+            ["daily", "Daily budget", "the same amount every day (recommended)"],
+            ["lifetime", "Total budget", "Meta spends more on days that work better; lets you pick hours"],
+          ]} />
+          <div className="field" style={{ marginTop: 10, maxWidth: 220 }}>
+            <label htmlFor="startDate">Start on (optional)</label>
+            <input id="startDate" type="date" min={new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10)} value={a.startDate ?? ""} onChange={(e) => set({ startDate: e.target.value || undefined })} />
+            <span className="muted small">Empty: starts as soon as it&apos;s approved.</span>
+          </div>
+          {a.budgetType === "lifetime" ? (
+            <div style={{ marginTop: 10 }}>
+              <label style={{ display: "flex", gap: 8, fontWeight: 400 }} className="small">
+                <input type="checkbox" checked={!!a.schedule} onChange={(e) => set({ schedule: e.target.checked ? { days: [1, 2, 3, 4, 5, 6, 0], fromHour: 9, toHour: 21 } : undefined })} />
+                Only show the ads on certain days and hours
+              </label>
+              {a.schedule ? (
+                <div style={{ marginTop: 8, display: "grid", gap: 8 }}>
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                    {DAYS.map((d, i) => {
+                      const on = a.schedule!.days.includes(i);
+                      return <button key={d} type="button" className={on ? "chip on" : "chip"} style={{ height: 30 }} aria-pressed={on}
+                        onClick={() => set({ schedule: { ...a.schedule!, days: on ? a.schedule!.days.filter((x) => x !== i) : [...a.schedule!.days, i] } })}>{d}</button>;
+                    })}
+                  </div>
+                  <div className="small" style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+                    From
+                    <select aria-label="From" value={a.schedule.fromHour} onChange={(e) => set({ schedule: { ...a.schedule!, fromHour: Number(e.target.value) } })}>
+                      {HOURS.slice(0, 24).map((h) => <option key={h} value={h}>{hourLabel(h)}</option>)}
+                    </select>
+                    to
+                    <select aria-label="To" value={a.schedule.toHour} onChange={(e) => set({ schedule: { ...a.schedule!, toHour: Number(e.target.value) } })}>
+                      {HOURS.slice(1).map((h) => <option key={h} value={h}>{hourLabel(h)}</option>)}
+                    </select>
+                    <span className="muted">India time</span>
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
       </fieldset>
 
       {editable ? (
         <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 16 }}>
           <button className="btn btn-ai" disabled={busy} onClick={() => save(a)}>{busy ? "Saving…" : "Save settings"}</button>
-          <button className="btn btn-o" disabled={busy} onClick={() => { setQ(""); save({}); }}>Use recommended defaults</button>
+          <button className="btn btn-o" disabled={busy} onClick={() => save({})}>Use recommended defaults</button>
           {msg ? <span className={msg.ok ? "small" : "error"} role="status">{msg.text}</span> : null}
         </div>
       ) : null}

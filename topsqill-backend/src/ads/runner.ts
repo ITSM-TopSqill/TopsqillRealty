@@ -106,6 +106,7 @@ export async function launchCampaign(pool: Pool, campaignId: string) {
           description: (l ? `${l.locality}, ${l.city}` : c.city || "").slice(0, 60),
           pictures, video: videoRow ? { url: url(videoRow.variants.mp4)!, thumbnail: pictures[0] ?? "" } : null,
           place: { ...place, radiusKm: s.meta.radiusKm }, extraPlaces, excludePlaces, dailyBudgetPaise: daily, endsAt, ctaLabel: cr.cta, advanced: c.advanced ?? null,
+          totalBudgetPaise: Math.round(budgetPaise * share(platform)),
         }, async (partial) => { await q("update campaign_deliveries set external = $2 where id = $1", [deliveryId, JSON.stringify(partial)]); });
         await q("update campaign_deliveries set status = 'live', external = $2, external_campaign_id = $3, daily_budget_paise = $4, synced_at = now(), error = null where id = $1", [deliveryId, JSON.stringify(ids), ids.campaignId, daily]);
       } else {
@@ -291,6 +292,7 @@ async function maybeOptimizeBudget(pool: Pool, campaignId: string, s: AdsSetting
   const q = queryOn(pool);
   const [c] = await q<CampaignRow>("select * from campaigns where id = $1", [campaignId]);
   if (!c?.auto_optimize || c.status !== "active") return;
+  if (c.advanced?.budgetType === "lifetime") return;      // Meta paces a lifetime budget itself; daily shifts don't apply
   if (c.optimized_at && Date.now() - new Date(c.optimized_at).getTime() < 20 * 3600_000) return;
 
   const deliveries = await q<CampaignRow>("select * from campaign_deliveries where campaign_id = $1 and status = 'live'", [campaignId]);
@@ -355,12 +357,37 @@ export async function endCampaign(pool: Pool, campaignId: string, reason: string
   return result;
 }
 
+/** Today's date in India as YYYY-MM-DD. */
+export const indiaToday = () => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
+
+/**
+ * Approved campaigns with a start date wait as "scheduled"; on that day (India time) the worker
+ * creates the ads. If no platform takes it, it goes back to review so an admin can look again.
+ */
+export async function launchDue(pool: Pool, notify?: Notify) {
+  const q = queryOn(pool);
+  const due = await q<{ id: string; owner_id: string; name: string }>(
+    `select id, owner_id, name from campaigns where status = 'scheduled' and coalesce(advanced->>'startDate', '') <= $1`, [indiaToday()]);
+  for (const c of due) {
+    const results = await launchCampaign(pool, c.id).catch((e) => [{ platform: "meta" as Platform, status: "failed" as const, error: (e as Error).message }]);
+    if (results.some((r) => r.status === "live")) {
+      if (notify) await notify({ userId: c.owner_id, title: "Your ads are live", body: `${String(c.name).slice(0, 80)} started today, as scheduled.`, targetType: "campaign", targetId: c.id }).catch(() => null);
+    } else {
+      await q("update campaigns set status = 'review', review_note = $2, updated_at = now() where id = $1 and status = 'scheduled'",
+        [c.id, `Couldn't start on the scheduled day: ${results.map((r) => r.error).filter(Boolean).join("; ").slice(0, 400) || "unknown error"}`]);
+      if (notify) await notify({ userId: c.owner_id, title: "Your ads didn't start yet", body: "Something went wrong on the start day. Our team is checking it; your money is still set aside.", targetType: "campaign", targetId: c.id }).catch(() => null);
+    }
+  }
+  return { launched: due.length };
+}
+
 /**
  * The worker's regular run: every live or paused campaign, plus ones that
  * ended in the last three days (platforms report the last spend late).
  */
 export async function syncAll(pool: Pool, notify?: Notify) {
   const q = queryOn(pool);
+  await launchDue(pool, notify).catch(() => null);
   const rows = await q<{ id: string }>(`select id from campaigns
      where status in ('active','paused') or (status = 'completed' and launched_at is not null and ends_at > now() - interval '3 days')`);
   let done = 0;

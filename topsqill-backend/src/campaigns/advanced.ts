@@ -20,7 +20,61 @@ export type Advanced = {
   bidStrategy?: "lowest_cost" | "cost_cap";
   /** Cost cap: the most to pay per result, in rupees. */
   costCapInr?: number;
+  /** "daily" spreads the budget evenly per day; "lifetime" lets Meta spend the total when it works best. */
+  budgetType?: "daily" | "lifetime";
+  /** First day the ads run (YYYY-MM-DD, India time); empty = as soon as approved. */
+  startDate?: string;
+  /** Only show the ads on these days (0 = Sunday) between these hours. Needs a lifetime budget. */
+  schedule?: { days: number[]; fromHour: number; toHour: number };
+  /** Languages people use Facebook in (Meta locale keys). */
+  languages?: { key: number; name: string }[];
+  /** Reach campaigns: show the ad to one person at most this many times in this many days. */
+  frequencyCap?: { times: number; days: number };
+  /** The lead form people fill in (enquiry campaigns). */
+  form?: LeadFormSpec;
 };
+
+export const EXTRA_FIELDS = ["CITY", "POST_CODE", "WHATSAPP_NUMBER", "COMPANY_NAME", "JOB_TITLE"] as const;
+export type LeadFormSpec = {
+  introTitle?: string;
+  introText?: string;
+  /** The built-in "when do you need it / plan to buy" question (on by default). */
+  askTimeline?: boolean;
+  extraFields?: (typeof EXTRA_FIELDS)[number][];
+  /** The member's own questions: free text, or multiple choice when options are given. */
+  questions?: { label: string; options?: string[] }[];
+  thanksTitle?: string;
+  thanksBody?: string;
+  thanksButton?: "website" | "call";
+  /** Number the "Call" button rings (the member's business). */
+  phone?: string;
+};
+
+const text = (v: unknown, max: number) => (typeof v === "string" && v.trim() ? v.trim().replace(/\s+/g, " ").slice(0, max) : undefined);
+
+function sanitizeForm(f: Record<string, any>): LeadFormSpec {
+  const out: LeadFormSpec = {};
+  const t = (k: keyof LeadFormSpec, max: number) => { const v = text(f[k], max); if (v) (out as any)[k] = v; };
+  t("introTitle", 60); t("introText", 300); t("thanksTitle", 60); t("thanksBody", 160);
+  if (typeof f.askTimeline === "boolean") out.askTimeline = f.askTimeline;
+  if (Array.isArray(f.extraFields)) out.extraFields = [...new Set(f.extraFields.filter((x: string) => (EXTRA_FIELDS as readonly string[]).includes(x)))] as LeadFormSpec["extraFields"];
+  if (Array.isArray(f.questions)) {
+    out.questions = f.questions.map((q: any) => {
+      const label = text(q?.label, 80);
+      if (!label) return null;
+      const options = Array.isArray(q.options) ? [...new Set(q.options.map((o: unknown) => text(o, 40)).filter(Boolean) as string[])].slice(0, 6) : [];
+      if (options.length === 1) throw new Error(`"${label}" needs at least two choices, or none for a written answer.`);
+      return options.length ? { label, options } : { label };
+    }).filter(Boolean).slice(0, 3) as LeadFormSpec["questions"];
+  }
+  if (f.thanksButton === "website" || f.thanksButton === "call") out.thanksButton = f.thanksButton;
+  if (out.thanksButton === "call") {
+    const digits = String(f.phone ?? "").replace(/[^\d+]/g, "");
+    if (!/^\+?\d{10,13}$/.test(digits)) throw new Error("Add the phone number the Call button should ring.");
+    out.phone = digits.startsWith("+") ? digits : `+91${digits.slice(-10)}`;
+  }
+  return out;
+}
 
 export const FACEBOOK_POSITIONS = ["feed", "story", "facebook_reels", "marketplace", "video_feeds", "search", "right_hand_column", "instream_video"] as const;
 // Explore is left out: Meta's changelog says it's gone from v26, its placement page still lists it.
@@ -58,6 +112,32 @@ export function sanitizeAdvanced(input: unknown): Advanced {
   if (["lowest_cost", "cost_cap"].includes(a.bidStrategy)) out.bidStrategy = a.bidStrategy;
   if (a.costCapInr != null) out.costCapInr = int(a.costCapInr, 1, 1_000_000);
   if (out.bidStrategy === "cost_cap" && !out.costCapInr) throw new Error("Set the most you'll pay per result for a cost cap.");
+  if (a.budgetType === "daily" || a.budgetType === "lifetime") out.budgetType = a.budgetType;
+  if (typeof a.startDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(a.startDate)) {
+    const day = new Date(`${a.startDate}T00:00:00+05:30`).getTime();
+    if (Number.isFinite(day) && day > Date.now() + 365 * 86_400_000) throw new Error("Start within the next year.");
+    if (Number.isFinite(day) && day >= Date.now() - 86_400_000) out.startDate = a.startDate;   // a date in the past just means "start now"
+  }
+  if (a.schedule && typeof a.schedule === "object") {
+    const days = [...new Set((Array.isArray(a.schedule.days) ? a.schedule.days : []).map(Number).filter((d: number) => Number.isInteger(d) && d >= 0 && d <= 6))].sort() as number[];
+    const fromHour = int(a.schedule.fromHour, 0, 23) ?? 0, toHour = int(a.schedule.toHour, 1, 24) ?? 24;
+    if (!days.length) throw new Error("Pick at least one day for the ad schedule.");
+    if (toHour <= fromHour) throw new Error("The schedule has to end after it starts.");
+    if (out.budgetType !== "lifetime") throw new Error("Showing ads only at certain times needs a total (lifetime) budget.");
+    out.schedule = { days, fromHour, toHour };
+  }
+  if (Array.isArray(a.languages)) {
+    out.languages = a.languages.filter((l: any) => l && Number.isInteger(Number(l.key)) && typeof l.name === "string")
+      .slice(0, 8).map((l: any) => ({ key: Number(l.key), name: String(l.name).slice(0, 60) }));
+    if (!out.languages.length) delete out.languages;
+  }
+  if (a.frequencyCap && typeof a.frequencyCap === "object") {
+    out.frequencyCap = { times: int(a.frequencyCap.times, 1, 90) ?? 2, days: int(a.frequencyCap.days, 1, 90) ?? 7 };
+  }
+  if (a.form && typeof a.form === "object") {
+    const f = sanitizeForm(a.form);
+    if (Object.keys(f).length) out.form = f;
+  }
   return out;
 }
 
@@ -86,6 +166,7 @@ export function metaFields(a: Advanced | null | undefined, housing: boolean) {
       targeting.age_min = 25;                                   // the long-standing default
     }
   }
+  if (adv.languages?.length) targeting.locales = adv.languages.map((l) => l.key);
   if (adv.interests?.length) targeting.flexible_spec = [{ interests: adv.interests.map((i) => ({ id: i.id, name: i.name })) }];
   if (adv.placements && adv.placements !== "automatic") {
     const pubs = [...(adv.placements.facebook.length ? ["facebook"] : []), ...(adv.placements.instagram.length ? ["instagram"] : [])];
@@ -108,8 +189,17 @@ export function metaFields(a: Advanced | null | undefined, housing: boolean) {
   // Cost caps for enquiries and visits only: how they behave on reach (billed per 1,000) isn't documented clearly enough.
   if (adv.bidStrategy === "cost_cap" && adv.costCapInr && objective !== "awareness") { adset.bid_strategy = "COST_CAP"; adset.bid_amount = adv.costCapInr * 100; }
   else adset.bid_strategy = "LOWEST_COST_WITHOUT_CAP";
+  // Frequency caps are accepted only on reach-optimised ad sets.
+  if (objective === "awareness" && adv.frequencyCap) {
+    adset.frequency_control_specs = [{ event: "IMPRESSIONS", interval_days: adv.frequencyCap.days, max_frequency: adv.frequencyCap.times }];
+  }
+  const lifetime = adv.budgetType === "lifetime";
+  if (lifetime && adv.schedule) {
+    adset.pacing_type = ["day_parting"];
+    adset.adset_schedule = [{ start_minute: adv.schedule.fromHour * 60, end_minute: adv.schedule.toHour * 60, days: adv.schedule.days, timezone_type: "ADVERTISER" }];
+  }
 
-  return { objective, campaignObjective, adset, targeting, leadFormIntent: objective === "leads" && adv.leadForm === "intent" };
+  return { objective, campaignObjective, adset, targeting, lifetime, leadFormIntent: objective === "leads" && adv.leadForm === "intent" };
 }
 
 /** A short plain-English summary for the campaign page and the admin review queue. */
@@ -127,5 +217,20 @@ export function describeAdvanced(a: Advanced | null | undefined): string[] {
   if (a.placements && a.placements !== "automatic") out.push(`Placements: ${[...a.placements.facebook.map((p) => `Facebook ${p}`), ...a.placements.instagram.map((p) => `Instagram ${p}`)].join(", ")}`);
   if (a.bidStrategy === "cost_cap" && a.costCapInr && a.objective !== "awareness") out.push(`Cost cap ₹${a.costCapInr} per result`);
   if (a.advantageAudience === false) out.push("Advantage+ audience off");
+  if (a.budgetType === "lifetime") out.push("Lifetime budget");
+  if (a.startDate) out.push(`Starts ${a.startDate}`);
+  if (a.schedule) {
+    const names = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    out.push(`Runs ${a.schedule.days.length === 7 ? "every day" : a.schedule.days.map((d) => names[d]).join(", ")} ${a.schedule.fromHour}:00–${a.schedule.toHour}:00`);
+  }
+  if (a.languages?.length) out.push(`Languages: ${a.languages.map((l) => l.name).join(", ")}`);
+  if (a.objective === "awareness" && a.frequencyCap) out.push(`At most ${a.frequencyCap.times}× per person every ${a.frequencyCap.days} days`);
+  if (a.form) {
+    const f = a.form;
+    const bits = [f.introTitle ? "custom intro" : "", f.extraFields?.length ? `asks ${f.extraFields.map((x) => x.toLowerCase().replace(/_/g, " ")).join(", ")}` : "",
+      f.questions?.length ? `${f.questions.length} own question${f.questions.length > 1 ? "s" : ""}` : "", f.askTimeline === false ? "no timeline question" : "",
+      f.thanksButton === "call" ? "Call button after sending" : ""].filter(Boolean);
+    if (bits.length) out.push(`Lead form: ${bits.join(", ")}`);
+  }
   return out;
 }

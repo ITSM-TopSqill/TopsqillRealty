@@ -10,6 +10,7 @@ import { MediaUploader, type UploadedItem } from "./MediaUploader";
 type Info = {
   status: string; enabled: boolean; platforms: { meta: boolean; google: boolean }; chosen: string[]; mediaIds: string[];
   feePct: number; minBudgetInr: number; wallet: { balancePaise: number; heldPaise: number }; holdPaise: number; chargedPaise: number;
+  advanced?: { startDate?: string } | null;
   reviewNote?: string | null; submittedAt?: string | null; launchedAt?: string | null; endsAt?: string | null; endReason?: string | null;
   autoOptimize: boolean; optimizedAt?: string | null; optimizeNote?: string | null;
   results: { spendInr: number; clicks: number; impressions: number; leads: number; qualifiedLeads: number; costPerQualifiedLeadInr: number | null };
@@ -148,6 +149,20 @@ export function RunAds({ campaignId, budgetInr, days, listingId, listingMediaIds
         <p className="small muted" style={{ margin: "10px 0 0" }}>
           Leads from these ads arrive on the business&apos;s Leads tab in <Link href="/my-business">My Business</Link> straight away. Spend is charged from your wallet as it happens{info.feePct ? `, plus a ${info.feePct}% service fee` : ""}; results update every 15 minutes.
         </p>
+        {error ? <p className="error small" role="alert">{error}</p> : null}
+      </section>
+    );
+  }
+
+  /* ---------------- approved, waiting for its start date ---------------- */
+  if (s === "scheduled") {
+    return (
+      <section className="card pad" style={{ marginBottom: 16, borderLeft: "4px solid #2F7FE6" }}>
+        <h2 style={{ fontSize: 18 }}>📅 Approved · starts {info.advanced?.startDate ? new Date(`${info.advanced.startDate}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "long" }) : "soon"}</h2>
+        <p className="small" style={{ margin: "4px 0 8px" }}>
+          The ads are created automatically on the start day. {rs(info.holdPaise)} stays set aside from your wallet until then.
+        </p>
+        <button className="btn btn-g sm" disabled={!!busy} onClick={() => act("withdraw", undefined, "Cancel this campaign before it starts? The money set aside returns to your wallet.")}>{busy ? "…" : "Cancel before it starts"}</button>
         {error ? <p className="error small" role="alert">{error}</p> : null}
       </section>
     );

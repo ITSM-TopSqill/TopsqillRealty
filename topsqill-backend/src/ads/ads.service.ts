@@ -8,8 +8,8 @@ import { ledger, InsufficientFunds, rupees } from "./ledger";
 import { loadAds, forgetAds, normaliseAds, type AdsSettings } from "./settings";
 import { adsSecret, clearAdsSecrets, ADS_SECRET_NAMES, secretLabel } from "./secrets";
 import { createOrder, checkoutSignatureOk, webhookSignatureOk, checkKeys } from "./razorpay";
-import { launchCampaign, setLive, syncCampaign, endCampaign, readyPlatforms, metaCtx, googleCtx, type Notify } from "./runner";
-import { metaCheck, metaLead, metaInterestSearch } from "./meta";
+import { launchCampaign, indiaToday, setLive, syncCampaign, endCampaign, readyPlatforms, metaCtx, googleCtx, type Notify } from "./runner";
+import { metaCheck, metaLead, metaInterestSearch, metaLocaleSearch } from "./meta";
 import { sanitizeAdvanced, describeAdvanced } from "../campaigns/advanced";
 import { googleCheck } from "./google";
 
@@ -211,6 +211,16 @@ export class AdsService {
     return { advanced: empty ? null : adv, summary: describeAdvanced(adv) };
   }
 
+  /** Facebook languages matching a word, from Meta. */
+  async languages(q: string) {
+    const word = (q ?? "").trim();
+    if (word.length < 2) return { items: [] };
+    const ctx = await metaCtx(await loadAds(this.q));
+    if (!ctx) return { items: [], note: "Language search works once Topsqill's Facebook ads connection is set up." };
+    try { return { items: await metaLocaleSearch(ctx, word) }; }
+    catch (e) { this.log.warn(`locale search: ${(e as Error).message}`); return { items: [], note: "Couldn't search languages right now. Try again shortly." }; }
+  }
+
   /** Targeting interests matching a word, from Meta (needs Topsqill's Meta connection). */
   async interests(q: string) {
     const word = (q ?? "").trim();
@@ -258,7 +268,7 @@ export class AdsService {
   /** Taken back before review: the set-aside money returns to the wallet. */
   async withdraw(userId: string, id: string) {
     const c = await this.campaign(userId, id);
-    if (c.status !== "review") throw new BadRequestException("Only a campaign waiting for review can be taken back.");
+    if (c.status !== "review" && c.status !== "scheduled") throw new BadRequestException("Only a campaign that hasn't started can be taken back.");
     await inTx(this.pool, async (q) => {
       await ledger.release(q, userId, id, Number(c.hold_paise), `release:${id}:withdraw:${c.submitted_at?.valueOf?.() ?? Date.now()}`, "Campaign taken back before review");
       await q("update campaigns set status = 'draft', hold_paise = 0, updated_at = now() where id = $1", [id]);
@@ -303,7 +313,7 @@ export class AdsService {
   /* --------------------------------- admin ---------------------------------- */
 
   async adminQueue(status: string) {
-    const st = ["review", "active", "paused", "completed", "rejected"].includes(status) ? status : "review";
+    const st = ["review", "scheduled", "active", "paused", "completed", "rejected"].includes(status) ? status : "review";
     const rows = await this.q(`
       select c.id, c.name, c.status, c.goal, c.budget_inr as "budgetInr", c.days, c.platforms, c.media_ids as "mediaIds", c.hold_paise as "holdPaise",
              c.charged_paise as "chargedPaise", c.fee_pct as "feePct", c.submitted_at as "submittedAt", c.reviewed_at as "reviewedAt", c.review_note as "reviewNote",
@@ -315,7 +325,7 @@ export class AdsService {
     const ids = rows.map((r) => r.id);
     const [ds, counts, media] = await Promise.all([
       ids.length ? this.q(`select campaign_id as "campaignId", platform, status, error, spend_paise as "spendPaise", stats from campaign_deliveries where campaign_id = any($1) order by created_at`, [ids]) : [],
-      this.q(`select status, count(*)::int as n from campaigns where status in ('review','active','paused','completed','rejected') group by status`),
+      this.q(`select status, count(*)::int as n from campaigns where status in ('review','scheduled','active','paused','completed','rejected') group by status`),
       ids.length ? this.q(`select id, variants from media where id in (select jsonb_array_elements_text(media_ids) from campaigns where id = any($1))`, [ids]) : [],
     ]);
     const mediaById = new Map(media.map((m) => [m.id, m.variants?.card_jpeg ?? m.variants?.thumb_jpeg ?? null]));
@@ -348,6 +358,14 @@ export class AdsService {
       return { ok: true, status: "rejected" };
     }
     await this.q("update campaigns set review_note = $2, reviewed_at = now(), reviewed_by = $3, updated_at = now() where id = $1", [id, text, adminId]);
+    // A chosen start date in the future: approved now, the worker creates the ads on that day.
+    const startDate = (c.advanced as { startDate?: string } | null)?.startDate;
+    if (startDate && startDate > indiaToday()) {
+      await this.q("update campaigns set status = 'scheduled', updated_at = now() where id = $1", [id]);
+      await this.q("insert into audit_log (id, actor_id, action, target_type, target_id, meta) values ($1,$2,'campaign.approved','campaign',$3,$4)", [randomUUID(), adminId, id, JSON.stringify({ scheduled: startDate })]).catch(() => null);
+      await this.notify({ userId: c.owner_id, title: "Campaign approved", body: `${String(c.name).slice(0, 80)} starts on ${startDate}.${text ? ` Note: ${text}` : ""}`, targetType: "campaign", targetId: id });
+      return { ok: true, status: "scheduled", results: [] };
+    }
     const results = await launchCampaign(this.pool, id);
     const live = results.filter((r) => r.status === "live");
     await this.q("insert into audit_log (id, actor_id, action, target_type, target_id, meta) values ($1,$2,'campaign.approved','campaign',$3,$4)", [randomUUID(), adminId, id, JSON.stringify({ results })]).catch(() => null);
@@ -446,14 +464,15 @@ export class AdsService {
         try {
           const lead = await metaLead(ctx, String(v.leadgen_id));
           const formId = lead.formId ?? v.form_id;
-          const [d] = await this.q(`select d.campaign_id, c.owner_id, c.listing_id, c.business_id, c.business_listing_id from campaign_deliveries d join campaigns c on c.id = d.campaign_id
+          const [d] = await this.q(`select d.campaign_id, c.owner_id, c.listing_id, c.business_id, c.business_listing_id, c.advanced from campaign_deliveries d join campaigns c on c.id = d.campaign_id
                                      where d.platform = 'meta' and (d.external->>'formId' = $1 or d.external_campaign_id = $2) limit 1`, [String(formId ?? ""), String(lead.campaignId ?? "")]);
           if (!d) { this.log.warn(`lead ${lead.id}: no campaign for form ${formId}`); continue; }
           const [l] = await this.q("select city, locality from listings where id = $1", [d.listing_id]);
           const timeline = { now: "Within a month", "3m": "1 to 3 months", later: "Exploring" }[lead.timeline] ?? lead.timeline;
           const { lead: row } = await this.leads.capture(d.owner_id, {
             name: lead.name, phone: lead.phone, email: lead.email || undefined, source: "meta", sourceDetail: "Facebook / Instagram ad",
-            listingId: d.listing_id, city: l?.city, locality: l?.locality, timeline: timeline || undefined, externalId: lead.id,
+            listingId: d.listing_id, city: l?.city || lead.answers.city || undefined, locality: l?.locality, timeline: timeline || undefined, externalId: lead.id,
+            note: formAnswersNote(lead.answers, d.advanced) || undefined,
             // A property ad's lead follows its listing; any other campaign's lead goes to the campaign's own business.
             ...(d.listing_id ? {} : { businessId: d.business_id ?? undefined, businessListingId: d.business_listing_id ?? undefined }),
           });
@@ -474,4 +493,21 @@ export class AdsService {
     await this.q(`update campaigns set leads_count = (select count(*) from leads where campaign_id = $1),
                   qualified_count = (select count(*) filter (where qualified) from leads where campaign_id = $1), updated_at = now() where id = $1`, [campaignId]);
   }
+}
+
+const FIELD_LABELS: Record<string, string> = { city: "City", post_code: "PIN code", zip: "PIN code", whatsapp_number: "WhatsApp", company_name: "Company", job_title: "Job title" };
+
+/** The lead form's extra answers in plain words, using the member's own question labels and choices. */
+export function formAnswersNote(answers: Record<string, string>, advanced: unknown): string {
+  const qs = ((advanced as { form?: { questions?: { label: string; options?: string[] }[] } } | null)?.form?.questions) ?? [];
+  const lines = Object.entries(answers).map(([k, v]) => {
+    const m = /^q(\d)$/.exec(k);
+    if (m) {
+      const q = qs[Number(m[1]) - 1];
+      const opt = /^q\d_(\d)$/.exec(v);
+      return `${q?.label ?? "Question " + m[1]}: ${opt && q?.options ? q.options[Number(opt[1]) - 1] ?? v : v}`;
+    }
+    return `${FIELD_LABELS[k] ?? k.replace(/_/g, " ")}: ${v}`;
+  });
+  return lines.length ? `From the ad form:\n${lines.join("\n")}`.slice(0, 1000) : "";
 }
