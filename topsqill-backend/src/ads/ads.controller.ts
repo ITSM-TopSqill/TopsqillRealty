@@ -1,4 +1,4 @@
-import { Body, Controller, ForbiddenException, Get, Header, Param, Post, Query, Req, UseGuards, type RawBodyRequest } from "@nestjs/common";
+import { Body, Controller, ForbiddenException, Get, Header, Param, Patch, Post, Query, Req, UseGuards, type RawBodyRequest } from "@nestjs/common";
 import { ApiTags, ApiOperation } from "@nestjs/swagger";
 import { Type } from "class-transformer";
 import { IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, Max, MaxLength, Min, ArrayMaxSize, ValidateNested } from "class-validator";
@@ -23,6 +23,7 @@ class ConfirmDto {
   @IsString() @MaxLength(64) paymentId: string;
   @IsString() @MaxLength(200) signature: string;
 }
+class AdvancedDto { @IsObject() advanced: Record<string, unknown>; }
 class SubmitDto {
   @IsArray() @ArrayMaxSize(2) @IsIn(["meta", "google"], { each: true }) platforms: string[];
   @IsInt() @Min(500) @Max(10_000_000) budgetInr: number;
@@ -68,6 +69,12 @@ export class WalletController {
 @Controller("v1/campaigns")
 export class CampaignAdsController {
   constructor(private readonly ads: AdsService) {}
+
+  @Get("targeting/interests") @ApiOperation({ summary: "Facebook/Instagram targeting interests matching a word" })
+  interests(@Query("q") q: string) { return this.ads.interests(q); }
+
+  @Patch(":id/advanced") @ApiOperation({ summary: "Ads Manager style settings: objective, audience, placements, bidding (before review only)" })
+  advanced(@CurrentUser() u: AuthUser, @Param("id") id: string, @Body() dto: AdvancedDto) { return this.ads.setAdvanced(u.id, id, dto.advanced); }
 
   @Get(":id/ads") @ApiOperation({ summary: "Where the ads can run, what it costs, the wallet, and live results" })
   info(@CurrentUser() u: AuthUser, @Param("id") id: string) { return this.ads.adsInfo(u.id, id); }

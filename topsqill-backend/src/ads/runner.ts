@@ -105,7 +105,7 @@ export async function launchCampaign(pool: Pool, campaignId: string) {
           primaryText: (cr.primaryTexts?.[0] ?? (l ? l.title : c.name)).slice(0, 500),
           description: (l ? `${l.locality}, ${l.city}` : c.city || "").slice(0, 60),
           pictures, video: videoRow ? { url: url(videoRow.variants.mp4)!, thumbnail: pictures[0] ?? "" } : null,
-          place: { ...place, radiusKm: s.meta.radiusKm }, extraPlaces, excludePlaces, dailyBudgetPaise: daily, endsAt, ctaLabel: cr.cta,
+          place: { ...place, radiusKm: s.meta.radiusKm }, extraPlaces, excludePlaces, dailyBudgetPaise: daily, endsAt, ctaLabel: cr.cta, advanced: c.advanced ?? null,
         }, async (partial) => { await q("update campaign_deliveries set external = $2 where id = $1", [deliveryId, JSON.stringify(partial)]); });
         await q("update campaign_deliveries set status = 'live', external = $2, external_campaign_id = $3, daily_budget_paise = $4, synced_at = now(), error = null where id = $1", [deliveryId, JSON.stringify(ids), ids.campaignId, daily]);
       } else {

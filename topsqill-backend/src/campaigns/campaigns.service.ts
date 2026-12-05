@@ -494,7 +494,7 @@ Reply with JSON only: {"script":[{"host":"Priya","line":"..."},{"host":"Arjun","
       ? ["Book a site visit", "Get the price sheet", "Learn more", "Call now", "WhatsApp us"]
       : [...new Set([ctaFor(industry).cta, "Learn more", "Call now", "WhatsApp us"])];
     const forecast = row.forecast ?? (row.businessListingId ? businessForecast(row.budgetInr, industry?.sector) : null);
-    return { ...row, forecast, ctaOptions, business: b ? { id: b.id, name: b.name, industryLabel: industry?.label ?? null } : null };
+    return { ...row, forecast, ctaOptions, property, business: b ? { id: b.id, name: b.name, industryLabel: industry?.label ?? null } : null };
   }
 
   /**

@@ -11,6 +11,8 @@ export type AdminCampaign = {
   submittedAt?: string | null; reviewedAt?: string | null; reviewNote?: string | null; launchedAt?: string | null; endsAt?: string | null; endReason?: string | null;
   creatives?: { headlines?: string[]; primaryTexts?: string[]; googleAd?: { headlines: string[]; descriptions: string[] } } | null;
   leads: number; spendInr: number;
+  /** The member's Advanced settings in plain words (empty = recommended defaults). */
+  advancedSummary?: string[];
   listingId: string; listingTitle: string; listingStatus: string; city: string; locality: string; priceInr?: number | null; reraNumber?: string | null; possession?: string | null;
   ownerId: string; ownerName: string; ownerType: string; kycVerified: boolean; reraVerified: boolean; phone?: string | null; email?: string | null;
   photos: string[]; deliveries: { platform: string; status: string; error?: string | null; spendPaise: number }[];
@@ -80,6 +82,7 @@ export function CampaignReviewCard({ c }: { c: AdminCampaign }) {
               {c.deliveries.map((d, i) => <div key={i}>{NAME[d.platform] ?? d.platform}: <b>{d.status}</b>{d.spendPaise ? ` · ${rs(d.spendPaise)}` : ""}{d.error ? <span className="error"> · {d.error}</span> : null}</div>)}
             </div>
           ) : null}
+          <div style={{ marginTop: 6 }}><span className="muted">Settings:</span> {c.advancedSummary?.length ? c.advancedSummary.join(" · ") : "recommended defaults"}</div>
           {c.reviewNote ? <div style={{ marginTop: 6 }}><span className="muted">Note:</span> {c.reviewNote}</div> : null}
         </div>
       </div>

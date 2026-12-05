@@ -129,6 +129,10 @@ export type CampaignCreatives = {
 
 export type Campaign = {
   id: string; name: string; goal: string; budgetInr: number; days: number; status: string;
+  /** Ads Manager style settings for Facebook/Instagram (null = recommended defaults). */
+  advanced?: import("@/components/AdvancedSettings").Advanced | null;
+  /** True when it advertises property (Meta's housing rules may apply). */
+  property?: boolean;
   /** Set only for a listing-less campaign ("From Creative" / "From Video"). */
   city?: string | null; link?: string | null;
   listingId?: string | null; plan?: CampaignPlan | null; creatives?: CampaignCreatives | null;

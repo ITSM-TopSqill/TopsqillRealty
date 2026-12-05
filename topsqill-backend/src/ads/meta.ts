@@ -6,6 +6,8 @@
  * Everything is created paused and switched on only once all of it exists, so
  * a half-made campaign never spends.
  */
+import { metaFields, type Advanced } from "../campaigns/advanced";
+
 export type MetaCtx = { token: string; version: string; adAccountId: string; pageId: string; instagramUserId?: string; housing: boolean };
 
 export class MetaError extends Error {}
@@ -89,6 +91,8 @@ export type MetaAd = {
   dailyBudgetPaise: number;
   endsAt: Date;
   purpose: "sale" | "rent";
+  /** The member's Advanced settings (objective, audience, placements, bidding); none = the defaults. */
+  advanced?: Advanced | null;
   /** False for any business other than real estate: no housing category, no buying-timeline question. */
   property?: boolean;
   businessName?: string;
@@ -118,34 +122,42 @@ export async function metaLaunch(ctx: MetaCtx, ad: MetaAd, onStep?: (ids: Record
   const save = async () => { await onStep?.({ ...ids }); };
   const act = `act_${ctx.adAccountId}`;
 
+  const housing = ctx.housing && ad.property !== false;
+  const adv = metaFields(ad.advanced, housing);
+  const leadsObjective = adv.objective === "leads";
+
   // 1. Lead form on Topsqill's Page: name and phone are filled in from the person's profile.
-  const pToken = await pageToken(ctx);
-  // Without this the Page never tells Meta to send us leadgen webhooks, so a filled-in form never reaches Topsqill.
-  await graph({ token: pToken, version: ctx.version }, `${ctx.pageId}/subscribed_apps`, { body: { subscribed_fields: "leadgen" } }).catch(() => {});
-  const form = await graph<{ id: string }>({ token: pToken, version: ctx.version }, `${ctx.pageId}/leadgen_forms`, { body: {
-    name: `${ad.name} · ${new Date().toISOString().slice(0, 10)}`.slice(0, 100),
-    locale: "EN_US",
-    questions: [
-      { type: "FULL_NAME" }, { type: "PHONE" }, { type: "EMAIL" },
-      ad.property === false
-        ? { type: "CUSTOM", key: "timeline", label: "When do you need it?",
-            options: [{ key: "now", value: "This week" }, { key: "3m", value: "This month" }, { key: "later", value: "Later, just exploring" }] }
-        : { type: "CUSTOM", key: "timeline", label: ad.purpose === "rent" ? "When do you want to move in?" : "When are you planning to buy?",
-            options: [{ key: "now", value: "Within a month" }, { key: "3m", value: "In 1 to 3 months" }, { key: "later", value: "Later, just exploring" }] },
-    ],
-    privacy_policy: { url: ad.privacyUrl, link_text: "Privacy policy" },
-    follow_up_action_url: ad.link,
-    thank_you_page: ad.property === false
-      ? { title: "Thanks! We'll be in touch shortly.", body: `${ad.businessName ?? "The business"} will contact you on the number you shared.`.slice(0, 160), button_type: "VIEW_WEBSITE", button_text: "See the details", website_url: ad.link }
-      : { title: "Thanks! We'll call you shortly.", body: "The property expert will contact you on the number you shared.", button_type: "VIEW_WEBSITE", button_text: "See the property", website_url: ad.link },
-  } });
-  ids.formId = form.id; await save();
+  //    Only lead campaigns have one; visits and reach campaigns send people to the page itself.
+  if (leadsObjective) {
+    const pToken = await pageToken(ctx);
+    // Without this the Page never tells Meta to send us leadgen webhooks, so a filled-in form never reaches Topsqill.
+    await graph({ token: pToken, version: ctx.version }, `${ctx.pageId}/subscribed_apps`, { body: { subscribed_fields: "leadgen" } }).catch(() => {});
+    const form = await graph<{ id: string }>({ token: pToken, version: ctx.version }, `${ctx.pageId}/leadgen_forms`, { body: {
+      name: `${ad.name} · ${new Date().toISOString().slice(0, 10)}`.slice(0, 100),
+      locale: "EN_US",
+      // "Higher intent": Meta adds a review-and-confirm step before the form is sent.
+      ...(adv.leadFormIntent ? { is_optimized_for_quality: true } : {}),
+      questions: [
+        { type: "FULL_NAME" }, { type: "PHONE" }, { type: "EMAIL" },
+        ad.property === false
+          ? { type: "CUSTOM", key: "timeline", label: "When do you need it?",
+              options: [{ key: "now", value: "This week" }, { key: "3m", value: "This month" }, { key: "later", value: "Later, just exploring" }] }
+          : { type: "CUSTOM", key: "timeline", label: ad.purpose === "rent" ? "When do you want to move in?" : "When are you planning to buy?",
+              options: [{ key: "now", value: "Within a month" }, { key: "3m", value: "In 1 to 3 months" }, { key: "later", value: "Later, just exploring" }] },
+      ],
+      privacy_policy: { url: ad.privacyUrl, link_text: "Privacy policy" },
+      follow_up_action_url: ad.link,
+      thank_you_page: ad.property === false
+        ? { title: "Thanks! We'll be in touch shortly.", body: `${ad.businessName ?? "The business"} will contact you on the number you shared.`.slice(0, 160), button_type: "VIEW_WEBSITE", button_text: "See the details", website_url: ad.link }
+        : { title: "Thanks! We'll call you shortly.", body: "The property expert will contact you on the number you shared.", button_type: "VIEW_WEBSITE", button_text: "See the property", website_url: ad.link },
+    } });
+    ids.formId = form.id; await save();
+  }
 
   // 2. Campaign (lead generation). Property ads may need Meta's housing category; it's a setting.
   // Only property ads ever go under it - every other business is a normal ad.
-  const housing = ctx.housing && ad.property !== false;
   const campaign = await graph<{ id: string }>(ctx, `${act}/campaigns`, { body: {
-    name: ad.name.slice(0, 100), objective: "OUTCOME_LEADS", status: "PAUSED", buying_type: "AUCTION",
+    name: ad.name.slice(0, 100), objective: adv.campaignObjective, status: "PAUSED", buying_type: "AUCTION",
     special_ad_categories: housing ? ["HOUSING"] : [],
     ...(housing ? { special_ad_category_country: ["IN"] } : {}),
     is_adset_budget_sharing_enabled: false,
@@ -174,21 +186,19 @@ export async function metaLaunch(ctx: MetaCtx, ad: MetaAd, onStep?: (ids: Record
     : undefined;
   const adset = await graph<{ id: string }>(ctx, `${act}/adsets`, { body: {
     name: `${ad.name} · audience`.slice(0, 100), campaign_id: campaign.id, status: "PAUSED",
-    daily_budget: Math.max(ad.dailyBudgetPaise, 10000), billing_event: "IMPRESSIONS", optimization_goal: "LEAD_GENERATION",
-    bid_strategy: "LOWEST_COST_WITHOUT_CAP", destination_type: "ON_AD", promoted_object: { page_id: ctx.pageId },
+    daily_budget: Math.max(ad.dailyBudgetPaise, 10000), ...adv.adset,
+    ...(leadsObjective ? { promoted_object: { page_id: ctx.pageId } } : {}),
     start_time: new Date().toISOString(), end_time: ad.endsAt.toISOString(),
     targeting: {
       geo_locations: geo,
       ...(excludedGeo ? { excluded_geo_locations: excludedGeo } : {}),
-      ...(housing ? {} : { age_min: 25 }),
-      publisher_platforms: ["facebook", "instagram"],
-      targeting_automation: { advantage_audience: 1 },
+      ...adv.targeting,
     },
   } });
   ids.adsetId = adset.id; await save();
 
   // 4. Creative: video, carousel, or one photo, with our text and the lead form.
-  const cta = { type: CTA_TYPES[ad.ctaLabel ?? ""] ?? "LEARN_MORE", value: { lead_gen_form_id: form.id } };
+  const cta = { type: CTA_TYPES[ad.ctaLabel ?? ""] ?? "LEARN_MORE", value: ids.formId ? { lead_gen_form_id: ids.formId } : { link: ad.link } };
   const ig = ctx.instagramUserId ? { instagram_user_id: ctx.instagramUserId } : {};
   let spec: Record<string, unknown>;
   if (ad.video) {
@@ -276,6 +286,18 @@ export async function metaBreakdowns(ctx: Pick<MetaCtx, "token" | "version">, ca
     }
   }
   return out;
+}
+
+/**
+ * Interests Meta allows in targeting that match a word (also the approved list under the housing
+ * category). Uses Topsqill's own token; the member never needs a Meta login.
+ */
+export async function metaInterestSearch(ctx: Pick<MetaCtx, "token" | "version">, q: string) {
+  const r = await graph<{ data?: { id: string | number; name: string; path?: string[]; audience_size_lower_bound?: number; audience_size_upper_bound?: number }[] }>(ctx, "search", {
+    query: { type: "adinterest", q: q.slice(0, 60), limit: "12", locale: "en_US" },
+  });
+  return (r.data ?? []).map((x) => ({ id: String(x.id), name: x.name, path: x.path ?? [],
+    audience: x.audience_size_upper_bound ?? null }));
 }
 
 /** A lead someone submitted on one of our forms (from the Page webhook). */

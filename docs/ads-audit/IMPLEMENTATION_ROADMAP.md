@@ -29,6 +29,8 @@ Principle: extend, don't rebuild. Every phase keeps the guided studio, wallet, a
 **Phase 2 — Dropped (D1: Topsqill's account only).** Workspaces/agency roles are not planned; `ad_accounts` stays unused.
 
 **Phase 3 — Ads Manager depth, progressively**
+- ✅ Slice 1 (2026-12-05): per-campaign **Advanced settings** (`campaigns.advanced`, migration 0051; `src/campaigns/advanced.ts`): objective Leads / Traffic / Awareness, higher-intent lead form (`is_optimized_for_quality`), `QUALITY_LEAD`, age/gender (dropped under Housing), interests via Meta targeting search, Advantage+ audience (auto-off when the member narrows the audience), manual placements (no IG Explore), cost cap (not for Awareness). Shown to admins in the review queue. Defaults are byte-for-byte the old launch. REQUIRES_META_API_VALIDATION on first real launch: Traffic/Awareness ad set fields, cost cap with lead ads.
+- Next slices: multiple text variants (flexible ads), Advantage+ creative features, custom audiences from CRM segments + lookalikes, campaign budget/lifetime budget, editable ad sets/ads. Click-to-WhatsApp needs a decision: on the managed model the chat would land on Topsqill's WhatsApp, not the member's.
 - Objectives beyond Leads (Traffic, Sales, Engagement, Awareness), campaign budget / lifetime budget / spend cap, bid strategies (cost cap, bid cap, min ROAS).
 - Audience: age/gender/language (respecting special ad category rules), interests via targeting search, custom audiences from `customer_segments`, lookalikes, retargeting.
 - Placements: Advantage+ or manual (no IG Explore on v26).

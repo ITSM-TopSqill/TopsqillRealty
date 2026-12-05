@@ -10,6 +10,7 @@ import { ReelPlayer } from "@/components/ReelPlayer";
 import { CampaignPodcast } from "@/components/CampaignPodcast";
 import { CampaignHeader } from "@/components/CampaignHeader";
 import { CampaignPerformance, type Performance } from "@/components/CampaignPerformance";
+import { AdvancedSettings } from "@/components/AdvancedSettings";
 import { inr, compact, imageUrl } from "@/lib/format";
 import type { Campaign, Listing } from "@/lib/types";
 
@@ -72,6 +73,8 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
       ) : null}
 
       {perf ? <CampaignPerformance data={perf} /> : null}
+
+      <AdvancedSettings campaignId={c.id} initial={c.advanced ?? null} editable={c.status === "draft" || c.status === "rejected"} property={c.property ?? true} />
 
       <RunAds campaignId={c.id} budgetInr={c.budgetInr} days={c.days} listingId={c.listingId} listingMediaIds={(listing?.media ?? []).map((m) => m.id)} />
 

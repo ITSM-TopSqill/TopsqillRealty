@@ -614,6 +614,8 @@ export const campaigns = pgTable("campaigns", {
   /** Extra localities to target beyond the primary pin/city, and areas to exclude. Each entry: { label, lat, lng, radiusKm }. */
   extraPlaces: jsonb("extra_places").$type<{ label: string; lat: number; lng: number; radiusKm: number }[]>(),
   excludePlaces: jsonb("exclude_places").$type<{ label: string; lat: number; lng: number; radiusKm: number }[]>(),
+  /** Ads Manager style settings (src/campaigns/advanced.ts); null = the defaults. */
+  advanced: jsonb("advanced").$type<Record<string, unknown>>(),
   goal: varchar("goal", { length: 40 }).notNull().default("Qualified buyers"),
   budgetInr: bigint("budget_inr", { mode: "number" }).notNull(),
   days: smallint("days").notNull().default(15),

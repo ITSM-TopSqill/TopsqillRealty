@@ -9,7 +9,8 @@ import { loadAds, forgetAds, normaliseAds, type AdsSettings } from "./settings";
 import { adsSecret, clearAdsSecrets, ADS_SECRET_NAMES, secretLabel } from "./secrets";
 import { createOrder, checkoutSignatureOk, webhookSignatureOk, checkKeys } from "./razorpay";
 import { launchCampaign, setLive, syncCampaign, endCampaign, readyPlatforms, metaCtx, googleCtx, type Notify } from "./runner";
-import { metaCheck, metaLead } from "./meta";
+import { metaCheck, metaLead, metaInterestSearch } from "./meta";
+import { sanitizeAdvanced, describeAdvanced } from "../campaigns/advanced";
 import { googleCheck } from "./google";
 
 type Row = Record<string, any>;
@@ -194,10 +195,32 @@ export class AdsService {
         return { id: m.id, kind: m.kind, thumb: v ? (v.startsWith("http") ? v : `${base}/${v}`) : null };
       }),
       hasMapPin: l?.lat != null, problems,
+      advanced: c.advanced ?? null, advancedSummary: describeAdvanced(c.advanced),
     };
   }
 
   /** The member sends the campaign for review; the budget plus fee is set aside from the wallet. */
+  /** Saves the campaign's Advanced settings - only while it can still be changed (draft or sent back). */
+  async setAdvanced(userId: string, id: string, input: unknown) {
+    const c = await this.campaign(userId, id);
+    if (c.status !== "draft" && c.status !== "rejected") throw new BadRequestException("These settings can only be changed before the campaign is sent for review.");
+    let adv;
+    try { adv = sanitizeAdvanced(input); } catch (e) { throw new BadRequestException((e as Error).message); }
+    const empty = Object.keys(adv).length === 0;
+    await this.q("update campaigns set advanced = $2, updated_at = now() where id = $1", [id, empty ? null : JSON.stringify(adv)]);
+    return { advanced: empty ? null : adv, summary: describeAdvanced(adv) };
+  }
+
+  /** Targeting interests matching a word, from Meta (needs Topsqill's Meta connection). */
+  async interests(q: string) {
+    const word = (q ?? "").trim();
+    if (word.length < 2) return { items: [] };
+    const ctx = await metaCtx(await loadAds(this.q));
+    if (!ctx) return { items: [], note: "Interest search works once Topsqill's Facebook ads connection is set up." };
+    try { return { items: await metaInterestSearch(ctx, word) }; }
+    catch (e) { this.log.warn(`interest search: ${(e as Error).message}`); return { items: [], note: "Couldn't search interests right now. Try again shortly." }; }
+  }
+
   async submit(userId: string, id: string, input: { platforms: string[]; budgetInr: number; days: number; mediaIds: string[] }) {
     const c = await this.campaign(userId, id);
     if (c.status !== "draft" && c.status !== "rejected") throw new BadRequestException("This campaign has already been sent.");
@@ -284,7 +307,7 @@ export class AdsService {
     const rows = await this.q(`
       select c.id, c.name, c.status, c.goal, c.budget_inr as "budgetInr", c.days, c.platforms, c.media_ids as "mediaIds", c.hold_paise as "holdPaise",
              c.charged_paise as "chargedPaise", c.fee_pct as "feePct", c.submitted_at as "submittedAt", c.reviewed_at as "reviewedAt", c.review_note as "reviewNote",
-             c.launched_at as "launchedAt", c.ends_at as "endsAt", c.end_reason as "endReason", c.creatives, c.leads_count as "leads", c.spend_inr as "spendInr",
+             c.launched_at as "launchedAt", c.ends_at as "endsAt", c.end_reason as "endReason", c.creatives, c.advanced, c.leads_count as "leads", c.spend_inr as "spendInr",
              l.id as "listingId", l.title as "listingTitle", l.status as "listingStatus", l.city, l.locality, l.price_inr as "priceInr", l.rera_number as "reraNumber", l.possession,
              u.id as "ownerId", u.name as "ownerName", u.type as "ownerType", u.kyc_verified as "kycVerified", u.rera_verified as "reraVerified", u.phone, u.email
         from campaigns c left join listings l on l.id = c.listing_id join users u on u.id = c.owner_id
@@ -301,7 +324,7 @@ export class AdsService {
     return {
       counts: Object.fromEntries(counts.map((c) => [c.status, c.n])),
       items: rows.map((r) => ({
-        ...r, holdPaise: Number(r.holdPaise), chargedPaise: Number(r.chargedPaise), feePct: Number(r.feePct),
+        ...r, advancedSummary: describeAdvanced(r.advanced), holdPaise: Number(r.holdPaise), chargedPaise: Number(r.chargedPaise), feePct: Number(r.feePct),
         photos: (r.mediaIds ?? []).map((id: string) => mediaById.get(id)).filter(Boolean).map((v: string) => (v.startsWith("http") ? v : `${base}/${v}`)),
         deliveries: ds.filter((d) => d.campaignId === r.id).map((d) => ({ ...d, spendPaise: Number(d.spendPaise) })),
       })),
