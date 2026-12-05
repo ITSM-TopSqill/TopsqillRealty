@@ -2,18 +2,23 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { createHmac } from "node:crypto";
 import { checkoutSignatureOk, webhookSignatureOk } from "../src/ads/razorpay";
 import { normaliseAds } from "../src/ads/settings";
-import { metaLaunch } from "../src/ads/meta";
+import { metaLaunch, setMetaRetryDelays, MetaError } from "../src/ads/meta";
 import { googleLaunch } from "../src/ads/google";
 
 type Call = { url: string; method: string; body: any };
 let calls: Call[] = [];
 let n = 0;
+// Lets a test answer a call itself (e.g. with a Meta error); return undefined to fall through.
+let override: ((u: string, method: string) => Response | Promise<Response> | undefined) | null = null;
 beforeEach(() => {
-  calls = []; n = 0;
+  calls = []; n = 0; override = null;
+  setMetaRetryDelays([0, 0]);
   vi.stubGlobal("fetch", async (url: string | URL, init?: RequestInit) => {
     const u = String(url);
     const body = init?.body ? (typeof init.body === "string" && init.body.startsWith("{") ? JSON.parse(init.body) : String(init.body)) : null;
     calls.push({ url: u, method: init?.method ?? "GET", body });
+    const o = override?.(u, init?.method ?? "GET");
+    if (o) return o;
     if (u.includes("oauth2.googleapis.com")) return new Response(JSON.stringify({ access_token: "at", expires_in: 3600 }));
     if (u.includes("googleAds:mutate") && body?.mutateOperations?.length > 1) {
       return new Response(JSON.stringify({ mutateOperationResponses: [{ campaignBudgetResult: { resourceName: "customers/1/campaignBudgets/9" } }, { campaignResult: { resourceName: "customers/1/campaigns/7" } }] }));
@@ -98,6 +103,60 @@ describe("meta launch", () => {
     expect(locs).toHaveLength(2);
     expect(locs[1]).toMatchObject({ latitude: 28.5, longitude: 77.3, radius: 5 });
     expect(adset.body.targeting.excluded_geo_locations.custom_locations[0]).toMatchObject({ latitude: 28.6, longitude: 77.2, radius: 3 });
+  });
+});
+
+describe("meta launch rules and reliability", () => {
+  const ctx = { token: "t", version: "v25.0", adAccountId: "111", pageId: "222", housing: false };
+  const ad = {
+    name: "3 BHK Sector 150", link: "https://x/l", privacyUrl: "https://x/privacy", headline: "h", primaryText: "p", description: "d",
+    pictures: ["https://cdn/x.jpg"], video: null, place: { lat: 28.4, lng: 77.5, city: "Noida", radiusKm: 10 },
+    dailyBudgetPaise: 200000, endsAt: new Date(Date.now() + 10 * 86400e3), purpose: "sale" as const,
+    excludePlaces: [{ lat: 28.6, lng: 77.2, radiusKm: 3 }],
+  };
+
+  it("leaves out excluded areas under the housing category, which Meta refuses", async () => {
+    await metaLaunch({ ...ctx, housing: true }, ad);
+    const adset = calls.find((c) => c.url.endsWith("act_111/adsets"))!;
+    expect(adset.body.targeting.excluded_geo_locations).toBeUndefined();
+  });
+
+  it("treats a non-property business as a normal ad even when the housing setting is on", async () => {
+    await metaLaunch({ ...ctx, housing: true }, { ...ad, property: false, businessName: "Black Forest" });
+    const campaign = calls.find((c) => c.url.endsWith("act_111/campaigns"))!;
+    expect(campaign.body.special_ad_categories).toEqual([]);
+    const adset = calls.find((c) => c.url.endsWith("act_111/adsets"))!;
+    expect(adset.body.targeting.age_min).toBe(25);
+    expect(adset.body.targeting.geo_locations.custom_locations[0].radius).toBe(10);
+    expect(adset.body.targeting.excluded_geo_locations.custom_locations[0]).toMatchObject({ latitude: 28.6 });
+  });
+
+  it("waits and tries again when Meta rate-limits a call", async () => {
+    let limited = 0;
+    override = (u) => (u.endsWith("act_111/campaigns") && limited++ < 1
+      ? new Response(JSON.stringify({ error: { code: 17, message: "User request limit reached" } }), { status: 400 }) : undefined);
+    await metaLaunch(ctx, ad);
+    expect(calls.filter((c) => c.url.endsWith("act_111/campaigns"))).toHaveLength(2);
+    expect(calls.some((c) => c.url.endsWith("act_111/ads"))).toBe(true);
+  });
+
+  it("gives up with a plain message when the rate limit doesn't clear", async () => {
+    override = (u) => (u.endsWith("act_111/campaigns")
+      ? new Response(JSON.stringify({ error: { code: 80004, message: "too many calls" } }), { status: 400 }) : undefined);
+    await expect(metaLaunch(ctx, ad)).rejects.toThrow(/limiting how fast/);
+    expect(calls.filter((c) => c.url.endsWith("act_111/campaigns"))).toHaveLength(3);
+  });
+
+  it("never repeats a create after a dropped connection, and doesn't retry real errors", async () => {
+    override = (u) => { if (u.endsWith("act_111/campaigns")) throw new TypeError("socket hang up"); return undefined; };
+    await expect(metaLaunch(ctx, ad)).rejects.toBeInstanceOf(MetaError);
+    expect(calls.filter((c) => c.url.endsWith("act_111/campaigns"))).toHaveLength(1);
+
+    calls = [];
+    override = (u) => (u.endsWith("act_111/campaigns")
+      ? new Response(JSON.stringify({ error: { code: 100, error_user_msg: "Invalid budget" } }), { status: 400 }) : undefined);
+    await expect(metaLaunch(ctx, ad)).rejects.toThrow("Meta: Invalid budget");
+    expect(calls.filter((c) => c.url.endsWith("act_111/campaigns"))).toHaveLength(1);
   });
 });
 

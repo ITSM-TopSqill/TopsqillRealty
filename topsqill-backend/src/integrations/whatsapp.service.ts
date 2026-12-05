@@ -6,9 +6,10 @@ import { SecretsService } from "./secrets.service";
 import { LeadsService } from "../leads/leads.service";
 import { newId } from "../common/ids";
 import { normalisePhone } from "../auth/phone";
+import { GRAPH_VERSION } from "./graph-version";
 import { env } from "../common/env";
 
-const GRAPH = (v = "v23.0") => `https://graph.facebook.com/${v}`;
+const GRAPH = (v = GRAPH_VERSION) => `https://graph.facebook.com/${v}`;
 const TAKEN = "This WhatsApp number is already connected to another Topsqill.ai account.";
 
 /**

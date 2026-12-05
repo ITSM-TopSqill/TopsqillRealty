@@ -7,9 +7,10 @@ import { SecretsService } from "./secrets.service";
 import { MediaService } from "../media/media.service";
 import { CacheService } from "../redis/redis.module";
 import { safeFetch } from "../common/safe-fetch";
+import { GRAPH_VERSION } from "./graph-version";
 import { env } from "../common/env";
 
-const GRAPH = "https://graph.facebook.com/v23.0";
+const GRAPH = `https://graph.facebook.com/${GRAPH_VERSION}`;
 
 export type FbItem = { id: string; type: "image" | "video"; url: string; thumb: string; caption: string; at: string };
 
@@ -50,7 +51,7 @@ export class FacebookService {
       client_id: env.META_APP_ID!, redirect_uri: this.redirectUri, response_type: "code",
       scope: "pages_show_list,pages_read_engagement", state,
     });
-    return { url: `https://www.facebook.com/v23.0/dialog/oauth?${q}` };
+    return { url: `https://www.facebook.com/${GRAPH_VERSION}/dialog/oauth?${q}` };
   }
 
   /** Facebook sent the member back with a code: swap it for a long-lived token, then pick their first Page. */

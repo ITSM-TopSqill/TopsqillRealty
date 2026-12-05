@@ -5,9 +5,10 @@ import { users } from "../db/schema";
 import { MediaService } from "../media/media.service";
 import { CacheService } from "../redis/redis.module";
 import { normalisePhone } from "../auth/phone";
+import { GRAPH_VERSION } from "./graph-version";
 import { env } from "../common/env";
 
-const GRAPH = "https://graph.facebook.com/v23.0";
+const GRAPH = `https://graph.facebook.com/${GRAPH_VERSION}`;
 const MAX_FILE = 100e6;
 const PER_DAY = 300;
 

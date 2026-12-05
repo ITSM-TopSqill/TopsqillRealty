@@ -10,20 +10,45 @@ export type MetaCtx = { token: string; version: string; adAccountId: string; pag
 
 export class MetaError extends Error {}
 
+type GraphError = { message?: string; error_user_msg?: string; error_user_title?: string; code?: number; is_transient?: boolean };
+
+// Meta's throttling codes (app, user, page, ad account and business use-case limits).
+const RATE_LIMIT_CODES = new Set([4, 17, 32, 613, 80000, 80001, 80002, 80003, 80004, 80005, 80006, 80008, 80009, 80014]);
+// Short waits between attempts. A launch or sync that still fails is picked up again by the next
+// 15-minute sync, so there is no point waiting minutes here.
+let retryDelaysMs = [1000, 4000];
+/** Test hook: shorten the waits between retries. */
+export function setMetaRetryDelays(ms: number[]) { retryDelaysMs = ms; }
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
 async function graph<T = any>(ctx: Pick<MetaCtx, "token" | "version">, path: string, init: { method?: "GET" | "POST"; body?: Record<string, unknown>; query?: Record<string, string> } = {}): Promise<T> {
   const url = new URL(`https://graph.facebook.com/${ctx.version}/${path.replace(/^\//, "")}`);
   for (const [k, v] of Object.entries(init.query ?? {})) url.searchParams.set(k, v);
-  const res = await fetch(url, {
-    method: init.method ?? (init.body ? "POST" : "GET"),
-    headers: { authorization: `Bearer ${ctx.token}`, ...(init.body ? { "content-type": "application/json" } : {}) },
-    body: init.body ? JSON.stringify(init.body) : undefined,
-  });
-  const json = await res.json().catch(() => ({})) as { error?: { message?: string; error_user_msg?: string; error_user_title?: string } } & T;
-  if (!res.ok || json.error) {
+  const method = init.method ?? (init.body ? "POST" : "GET");
+  for (let attempt = 0; ; attempt++) {
+    const last = attempt >= retryDelaysMs.length;
+    let res: Response;
+    try {
+      res = await fetch(url, {
+        method,
+        headers: { authorization: `Bearer ${ctx.token}`, ...(init.body ? { "content-type": "application/json" } : {}) },
+        body: init.body ? JSON.stringify(init.body) : undefined,
+      });
+    } catch (err) {
+      // A dropped connection on a create may still have created the object, so only reads are retried.
+      if (method === "GET" && !last) { await sleep(retryDelaysMs[attempt]); continue; }
+      throw new MetaError(`Meta: couldn't reach Facebook (${(err as Error).message ?? "network error"}).`.slice(0, 280));
+    }
+    const json = await res.json().catch(() => ({})) as { error?: GraphError } & T;
+    if (res.ok && !json.error) return json;
     const e = json.error;
+    const rateLimited = e?.code != null && RATE_LIMIT_CODES.has(e.code);
+    // Meta says these weren't carried out, so trying again can't create anything twice.
+    const transient = rateLimited || e?.is_transient === true || e?.code === 1 || e?.code === 2 || (!e && res.status >= 500);
+    if (transient && !last) { await sleep(retryDelaysMs[attempt]); continue; }
+    if (rateLimited) throw new MetaError("Meta: Facebook is limiting how fast Topsqill's ad account can make changes. It will try again on the next sync.");
     throw new MetaError(`Meta: ${e?.error_user_msg || e?.error_user_title || e?.message || res.status}`.slice(0, 280));
   }
-  return json;
 }
 
 /** Who the token belongs to and whether it can see the ad account and Page. */
@@ -117,16 +142,18 @@ export async function metaLaunch(ctx: MetaCtx, ad: MetaAd, onStep?: (ids: Record
   ids.formId = form.id; await save();
 
   // 2. Campaign (lead generation). Property ads may need Meta's housing category; it's a setting.
+  // Only property ads ever go under it - every other business is a normal ad.
+  const housing = ctx.housing && ad.property !== false;
   const campaign = await graph<{ id: string }>(ctx, `${act}/campaigns`, { body: {
     name: ad.name.slice(0, 100), objective: "OUTCOME_LEADS", status: "PAUSED", buying_type: "AUCTION",
-    special_ad_categories: ctx.housing && ad.property !== false ? ["HOUSING"] : [],
-    ...(ctx.housing && ad.property !== false ? { special_ad_category_country: ["IN"] } : {}),
+    special_ad_categories: housing ? ["HOUSING"] : [],
+    ...(housing ? { special_ad_category_country: ["IN"] } : {}),
     is_adset_budget_sharing_enabled: false,
   } });
   ids.campaignId = campaign.id; await save();
 
   // 3. Ad set: where (around the property, or the city), how much a day, until when.
-  const radius = ctx.housing ? Math.max(ad.place.radiusKm, 25) : ad.place.radiusKm;   // housing ads need a wider area
+  const radius = housing ? Math.max(ad.place.radiusKm, 25) : ad.place.radiusKm;   // housing ads need a wider area
   let geo: Record<string, unknown>;
   if (ad.place.lat != null && ad.place.lng != null) {
     geo = { custom_locations: [{ latitude: ad.place.lat, longitude: ad.place.lng, radius, distance_unit: "kilometer" }] };
@@ -140,7 +167,9 @@ export async function metaLaunch(ctx: MetaCtx, ad: MetaAd, onStep?: (ids: Record
     const extra = ad.extraPlaces.map((p) => ({ latitude: p.lat, longitude: p.lng, radius: Math.min(Math.max(p.radiusKm, 1), 50), distance_unit: "kilometer" }));
     geo = { ...geo, custom_locations: [...((geo.custom_locations as unknown[]) ?? []), ...extra] };
   }
-  const excludedGeo = ad.excludePlaces?.length
+  // Meta refuses location exclusions under the housing category (a hard error that would fail the
+  // whole launch), so those areas are left out on Facebook/Instagram; Google still excludes them.
+  const excludedGeo = !housing && ad.excludePlaces?.length
     ? { custom_locations: ad.excludePlaces.map((p) => ({ latitude: p.lat, longitude: p.lng, radius: Math.min(Math.max(p.radiusKm, 1), 50), distance_unit: "kilometer" })) }
     : undefined;
   const adset = await graph<{ id: string }>(ctx, `${act}/adsets`, { body: {
@@ -151,7 +180,7 @@ export async function metaLaunch(ctx: MetaCtx, ad: MetaAd, onStep?: (ids: Record
     targeting: {
       geo_locations: geo,
       ...(excludedGeo ? { excluded_geo_locations: excludedGeo } : {}),
-      ...(ctx.housing ? {} : { age_min: 25 }),
+      ...(housing ? {} : { age_min: 25 }),
       publisher_platforms: ["facebook", "instagram"],
       targeting_automation: { advantage_audience: 1 },
     },

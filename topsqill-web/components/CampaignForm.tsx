@@ -97,7 +97,7 @@ export function CampaignForm({ listings, preselect }: { listings: MyListing[]; p
         <PlacesPicker label="Also target these areas (optional)" hint="Beyond the listing's own locality." value={extraPlaces} onChange={setExtraPlaces} />
       </div>
       <div style={{ marginTop: 12 }}>
-        <PlacesPicker label="Don't show ads in these areas (optional)" value={excludePlaces} onChange={setExcludePlaces} />
+        <PlacesPicker label="Don't show ads in these areas (optional)" hint="Google always leaves these out. Facebook and Instagram can't when Meta's housing rules apply to property ads." value={excludePlaces} onChange={setExcludePlaces} />
       </div>
 
       <div className="field" style={{ marginTop: 12 }}><label htmlFor="notes">Anything the ads should mention (optional)</label>

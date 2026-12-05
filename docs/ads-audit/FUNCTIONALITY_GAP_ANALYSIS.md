@@ -4,6 +4,8 @@ Compares the master prompt (sections 1–3 received; section 4 onwards was cut o
 
 ## 1. Where the prompt and the current product disagree (decide before building)
 
+**Decided 2026-12-05:** ads run on Topsqill's account only (managed model kept). The prompt's "customers connect their own accounts / agencies / workspaces" parts are out of scope.
+
 | Topic | Prompt | Today | Why it matters |
 |---|---|---|---|
 | Whose ad account | Customers connect their own Meta Business portfolios and ad accounts; agencies manage many | Topsqill runs every member's ads on Topsqill's own ad account, paid from a Topsqill wallet | Changes billing (Meta bills the customer vs. Topsqill), permissions (customer OAuth with `ads_management` + Meta App Review Advanced Access), liability for ad policy, and who owns the pixel/audiences. Can support both: keep managed ads for small sellers, add "connect your own account" for larger ones and agencies. |
