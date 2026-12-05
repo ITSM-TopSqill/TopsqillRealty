@@ -2,6 +2,8 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { metaLaunch, setMetaRetryDelays } from "../src/ads/meta";
 import { sanitizeAdvanced, metaFields, describeAdvanced } from "../src/campaigns/advanced";
 import { formAnswersNote } from "../src/ads/ads.service";
+import { textVersions } from "../src/ads/runner";
+import { creativeFeatures } from "../src/campaigns/advanced";
 
 type Call = { url: string; body: any };
 let calls: Call[] = [];
@@ -165,5 +167,40 @@ describe("the member's own lead form", () => {
     const note = formAnswersNote({ q1: "q1_2", q2: "Happy birthday Asha", whatsapp_number: "+919876543210" },
       { form: { questions: [{ label: "Which flavour?", options: ["Chocolate", "Vanilla"] }, { label: "Message on the cake?" }] } });
     expect(note).toBe("From the ad form:\nWhich flavour?: Vanilla\nMessage on the cake?: Happy birthday Asha\nWhatsApp: +919876543210");
+  });
+});
+
+describe("text versions and Meta AI touch-ups", () => {
+  it("pairs headlines and texts into up to 5 distinct versions", () => {
+    expect(textVersions({ headlines: ["A", "B", "C"], primaryTexts: ["x", "y"] })).toEqual([
+      { headline: "A", primaryText: "x" }, { headline: "B", primaryText: "y" }, { headline: "C", primaryText: "x" },
+    ]);
+    expect(textVersions({ headlines: ["A"], primaryTexts: ["x"] })).toHaveLength(1);
+    expect(textVersions({ headlines: ["1", "2", "3", "4", "5", "6"], primaryTexts: ["x"] })).toHaveLength(5);
+  });
+
+  it("each version becomes its own creative and ad in the one ad set, all switched on", async () => {
+    await metaLaunch(ctx, { ...ad, variants: [{ headline: "H2", primaryText: "T2" }, { headline: "H3", primaryText: "T3" }] });
+    const creatives = calls.filter((c) => c.url.endsWith("act_111/adcreatives"));
+    expect(creatives.map((c) => c.body.object_story_spec.link_data.name)).toEqual(["h", "H2", "H3"]);
+    const ads = calls.filter((c) => c.url.endsWith("act_111/ads"));
+    expect(ads.map((c) => c.body.name)).toEqual(["Black Forest cake · version 1", "Black Forest cake · version 2", "Black Forest cake · version 3"]);
+    expect(calls.filter((c) => c.body?.status === "ACTIVE")).toHaveLength(5);    // 3 ads + ad set + campaign
+    expect(calls.filter((c) => c.url.endsWith("act_111/adsets"))).toHaveLength(1);
+  });
+
+  it("without versions, the single ad keeps its old name", async () => {
+    await metaLaunch(ctx, ad);
+    expect(calls.filter((c) => c.url.endsWith("act_111/ads")).map((c) => c.body.name)).toEqual(["Black Forest cake · ad"]);
+    expect(find("act_111/adcreatives").body.degrees_of_freedom_spec).toBeUndefined();
+  });
+
+  it("sends the member's touch-up choices as opt in / opt out", async () => {
+    await metaLaunch(ctx, { ...ad, advanced: { enhancements: { touchups: true, animation: false } } });
+    expect(find("act_111/adcreatives").body.degrees_of_freedom_spec).toEqual({ creative_features_spec: {
+      image_touchups: { enroll_status: "OPT_IN" }, image_brightness_and_contrast: { enroll_status: "OPT_IN" }, image_animation: { enroll_status: "OPT_OUT" },
+    } });
+    expect(creativeFeatures({})).toBeNull();
+    expect(sanitizeAdvanced({ enhancements: { touchups: true, image_background_gen: true } }).enhancements).toEqual({ touchups: true });
   });
 });

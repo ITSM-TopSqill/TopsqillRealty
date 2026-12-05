@@ -74,7 +74,8 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
 
       {perf ? <CampaignPerformance data={perf} /> : null}
 
-      <AdvancedSettings campaignId={c.id} initial={c.advanced ?? null} editable={c.status === "draft" || c.status === "rejected"} property={c.property ?? true} />
+      <AdvancedSettings campaignId={c.id} initial={c.advanced ?? null} editable={c.status === "draft" || c.status === "rejected"} property={c.property ?? true}
+        texts={{ headlines: c.creatives?.headlines ?? [], primaryTexts: c.creatives?.primaryTexts ?? [] }} />
 
       <RunAds campaignId={c.id} budgetInr={c.budgetInr} days={c.days} listingId={c.listingId} listingMediaIds={(listing?.media ?? []).map((m) => m.id)} />
 

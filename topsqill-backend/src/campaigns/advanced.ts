@@ -32,7 +32,37 @@ export type Advanced = {
   frequencyCap?: { times: number; days: number };
   /** The lead form people fill in (enquiry campaigns). */
   form?: LeadFormSpec;
+  /** Run each headline/text version as its own ad in the same ad set; Meta favours the best one. */
+  textVariants?: boolean;
+  /** Meta's AI touch-ups, each on or off; unset = Meta's own default. */
+  enhancements?: Partial<Record<EnhancementKey, boolean>>;
 };
+
+/**
+ * Meta's Advantage+ creative features, grouped the way a member thinks about them. Features that
+ * generate new picture content (AI backgrounds, uncropping) are left out on purpose: they can change
+ * what a property or product looks like, and Topsqill ads show only what's real.
+ */
+export const ENHANCEMENTS = {
+  touchups: ["image_touchups", "image_brightness_and_contrast"],
+  animation: ["image_animation"],
+  fitPlacements: ["adapt_to_placement", "video_auto_crop"],
+  buttonText: ["enhance_cta"],
+  rearrangeText: ["text_optimizations"],
+  comments: ["inline_comment"],
+} as const;
+export type EnhancementKey = keyof typeof ENHANCEMENTS;
+
+/** The creative's degrees_of_freedom_spec for the member's choices, or nothing when none were made. */
+export function creativeFeatures(a: Advanced | null | undefined) {
+  const e = a?.enhancements;
+  if (!e || !Object.keys(e).length) return null;
+  const spec: Record<string, { enroll_status: "OPT_IN" | "OPT_OUT" }> = {};
+  for (const [k, on] of Object.entries(e)) {
+    for (const f of ENHANCEMENTS[k as EnhancementKey] ?? []) spec[f] = { enroll_status: on ? "OPT_IN" : "OPT_OUT" };
+  }
+  return Object.keys(spec).length ? { creative_features_spec: spec } : null;
+}
 
 export const EXTRA_FIELDS = ["CITY", "POST_CODE", "WHATSAPP_NUMBER", "COMPANY_NAME", "JOB_TITLE"] as const;
 export type LeadFormSpec = {
@@ -134,6 +164,12 @@ export function sanitizeAdvanced(input: unknown): Advanced {
   if (a.frequencyCap && typeof a.frequencyCap === "object") {
     out.frequencyCap = { times: int(a.frequencyCap.times, 1, 90) ?? 2, days: int(a.frequencyCap.days, 1, 90) ?? 7 };
   }
+  if (typeof a.textVariants === "boolean") out.textVariants = a.textVariants;
+  if (a.enhancements && typeof a.enhancements === "object") {
+    const e: Partial<Record<EnhancementKey, boolean>> = {};
+    for (const k of Object.keys(ENHANCEMENTS) as EnhancementKey[]) if (typeof a.enhancements[k] === "boolean") e[k] = a.enhancements[k];
+    if (Object.keys(e).length) out.enhancements = e;
+  }
   if (a.form && typeof a.form === "object") {
     const f = sanitizeForm(a.form);
     if (Object.keys(f).length) out.form = f;
@@ -225,6 +261,14 @@ export function describeAdvanced(a: Advanced | null | undefined): string[] {
   }
   if (a.languages?.length) out.push(`Languages: ${a.languages.map((l) => l.name).join(", ")}`);
   if (a.objective === "awareness" && a.frequencyCap) out.push(`At most ${a.frequencyCap.times}× per person every ${a.frequencyCap.days} days`);
+  if (a.textVariants) out.push("Tests each text version as its own ad");
+  if (a.enhancements) {
+    const names: Record<EnhancementKey, string> = { touchups: "photo touch-ups", animation: "photo animation", fitPlacements: "fit to placement", buttonText: "button text", rearrangeText: "text rearranging", comments: "comments under the ad" };
+    const on = (Object.keys(a.enhancements) as EnhancementKey[]).filter((k) => a.enhancements![k]).map((k) => names[k]);
+    const off = (Object.keys(a.enhancements) as EnhancementKey[]).filter((k) => a.enhancements![k] === false).map((k) => names[k]);
+    if (on.length) out.push(`Meta AI on: ${on.join(", ")}`);
+    if (off.length) out.push(`Meta AI off: ${off.join(", ")}`);
+  }
   if (a.form) {
     const f = a.form;
     const bits = [f.introTitle ? "custom intro" : "", f.extraFields?.length ? `asks ${f.extraFields.map((x) => x.toLowerCase().replace(/_/g, " ")).join(", ")}` : "",

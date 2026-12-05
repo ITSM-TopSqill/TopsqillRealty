@@ -10,7 +10,7 @@ export type Performance = {
 };
 
 const rs = (paise: number) => `₹${Math.round(paise / 100).toLocaleString("en-IN")}`;
-const DIM_LABEL: Record<string, string> = { age: "Age", gender: "Gender", placement: "Placement", region: "Region", device: "Device" };
+const DIM_LABEL: Record<string, string> = { ad: "Text version", age: "Age", gender: "Gender", placement: "Placement", region: "Region", device: "Device" };
 const PLACEMENT: Record<string, string> = {
   feed: "Feed", story: "Stories", instagram_stories: "Stories", facebook_reels: "Reels", instagram_reels: "Reels", reels: "Reels",
   marketplace: "Marketplace", video_feeds: "Video feeds", right_hand_column: "Right column", instream_video: "In-stream video",

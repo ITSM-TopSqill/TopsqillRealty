@@ -6,7 +6,7 @@
  * Everything is created paused and switched on only once all of it exists, so
  * a half-made campaign never spends.
  */
-import { metaFields, type Advanced } from "../campaigns/advanced";
+import { metaFields, creativeFeatures, type Advanced } from "../campaigns/advanced";
 
 export type MetaCtx = { token: string; version: string; adAccountId: string; pageId: string; instagramUserId?: string; housing: boolean };
 
@@ -93,6 +93,8 @@ export type MetaAd = {
   purpose: "sale" | "rent";
   /** The member's Advanced settings (objective, audience, placements, bidding); none = the defaults. */
   advanced?: Advanced | null;
+  /** Other headline/text versions to run as their own ads (text versions on). */
+  variants?: { headline: string; primaryText: string }[];
   /** This platform's share of the whole budget - used instead of the daily budget with a lifetime budget. */
   totalBudgetPaise?: number;
 
@@ -229,29 +231,45 @@ export async function metaLaunch(ctx: MetaCtx, ad: MetaAd, onStep?: (ids: Record
   } });
   ids.adsetId = adset.id; await save();
 
-  // 4. Creative: video, carousel, or one photo, with our text and the lead form.
+  // 4. Creative: video, carousel, or one photo, with our text and the lead form. With text versions,
+  //    each version is its own creative and ad in the same ad set, and Meta favours the best one.
   const cta = { type: CTA_TYPES[ad.ctaLabel ?? ""] ?? "LEARN_MORE", value: ids.formId ? { lead_gen_form_id: ids.formId } : { link: ad.link } };
   const ig = ctx.instagramUserId ? { instagram_user_id: ctx.instagramUserId } : {};
-  let spec: Record<string, unknown>;
+  let videoId: string | null = null;
   if (ad.video) {
     const v = await graph<{ id: string }>(ctx, `${act}/advideos`, { body: { file_url: ad.video.url, name: ad.name.slice(0, 80) } });
-    ids.videoId = v.id;
-    spec = { page_id: ctx.pageId, ...ig, video_data: { video_id: v.id, image_url: ad.video.thumbnail, message: ad.primaryText, title: ad.headline, link_description: ad.description, call_to_action: cta } };
-  } else if (ad.pictures.length > 1) {
-    spec = { page_id: ctx.pageId, ...ig, link_data: {
-      message: ad.primaryText, link: ad.link, call_to_action: cta, multi_share_end_card: false,
-      child_attachments: ad.pictures.slice(0, 10).map((p, i) => ({ link: ad.link, picture: p, name: i === 0 ? ad.headline : ad.headline.slice(0, 40), description: ad.description, call_to_action: cta })),
-    } };
-  } else {
-    spec = { page_id: ctx.pageId, ...ig, link_data: { message: ad.primaryText, link: ad.link, picture: ad.pictures[0], name: ad.headline, description: ad.description, call_to_action: cta } };
+    ids.videoId = videoId = v.id;
   }
-  const creative = await graph<{ id: string }>(ctx, `${act}/adcreatives`, { body: { name: `${ad.name} · creative`.slice(0, 100), object_story_spec: spec } });
-  ids.creativeId = creative.id; await save();
+  const specFor = (headline: string, text: string): Record<string, unknown> => {
+    if (ad.video && videoId) {
+      return { page_id: ctx.pageId, ...ig, video_data: { video_id: videoId, image_url: ad.video.thumbnail, message: text, title: headline, link_description: ad.description, call_to_action: cta } };
+    }
+    if (ad.pictures.length > 1) {
+      return { page_id: ctx.pageId, ...ig, link_data: {
+        message: text, link: ad.link, call_to_action: cta, multi_share_end_card: false,
+        child_attachments: ad.pictures.slice(0, 10).map((p, i) => ({ link: ad.link, picture: p, name: i === 0 ? headline : headline.slice(0, 40), description: ad.description, call_to_action: cta })),
+      } };
+    }
+    return { page_id: ctx.pageId, ...ig, link_data: { message: text, link: ad.link, picture: ad.pictures[0], name: headline, description: ad.description, call_to_action: cta } };
+  };
+  const features = creativeFeatures(ad.advanced);
+  const versions = [{ headline: ad.headline, primaryText: ad.primaryText }, ...(ad.variants ?? [])].slice(0, 5);
+  const adIds: string[] = [];
+  for (const [i, v] of versions.entries()) {
+    const n = i === 0 ? "" : `_${i + 1}`;
+    const label = versions.length > 1 ? `version ${i + 1}` : "ad";
+    const creative = await graph<{ id: string }>(ctx, `${act}/adcreatives`, { body: {
+      name: `${ad.name} · creative${versions.length > 1 ? ` ${i + 1}` : ""}`.slice(0, 100), object_story_spec: specFor(v.headline, v.primaryText),
+      ...(features ? { degrees_of_freedom_spec: features } : {}),
+    } });
+    ids[`creativeId${n}`] = creative.id; await save();
 
-  // 5. The ad, then switch everything on.
-  const created = await graph<{ id: string }>(ctx, `${act}/ads`, { body: { name: `${ad.name} · ad`.slice(0, 100), adset_id: adset.id, creative: { creative_id: creative.id }, status: "PAUSED" } });
-  ids.adId = created.id; await save();
-  for (const id of [created.id, adset.id, campaign.id]) await graph(ctx, id, { body: { status: "ACTIVE" } });
+    // 5. The ad (paused until everything exists).
+    const created = await graph<{ id: string }>(ctx, `${act}/ads`, { body: { name: `${ad.name} · ${label}`.slice(0, 100), adset_id: adset.id, creative: { creative_id: creative.id }, status: "PAUSED" } });
+    ids[`adId${n}`] = created.id; adIds.push(created.id); await save();
+  }
+  // Then switch everything on.
+  for (const id of [...adIds, adset.id, campaign.id]) await graph(ctx, id, { body: { status: "ACTIVE" } });
   return ids;
 }
 
@@ -288,7 +306,7 @@ function insightNumbers(row: InsightRow) {
 }
 
 export type DailyInsight = { day: string; spendPaise: number; impressions: number; reach: number | null; clicks: number; leads: number };
-export type BreakdownInsight = { dimension: "age" | "gender" | "placement" | "region" | "device"; value: string; spendPaise: number; impressions: number; clicks: number; leads: number };
+export type BreakdownInsight = { dimension: "age" | "gender" | "placement" | "region" | "device" | "ad"; value: string; spendPaise: number; impressions: number; clicks: number; leads: number };
 
 /** Results per day between two dates (YYYY-MM-DD, inclusive), in the ad account's timezone. */
 export async function metaDaily(ctx: Pick<MetaCtx, "token" | "version">, campaignId: string, since: string, until: string): Promise<DailyInsight[]> {
@@ -315,6 +333,17 @@ export async function metaBreakdowns(ctx: Pick<MetaCtx, "token" | "version">, ca
     for (const x of r.data ?? []) {
       const { spendPaise, impressions, clicks, leads } = insightNumbers(x);
       out.push({ dimension: b.dimension, value: b.label(x).slice(0, 120), spendPaise, impressions, clicks, leads });
+    }
+  }
+  // Which text version did best (ads are named "... · version N").
+  const perAd = await graph<{ data?: (InsightRow & { ad_name?: string })[] }>(ctx, `${campaignId}/insights`, {
+    query: { fields: "ad_name,spend,impressions,clicks,actions", date_preset: "maximum", level: "ad", limit: "50" },
+  });
+  if ((perAd.data?.length ?? 0) > 1) {
+    for (const x of perAd.data ?? []) {
+      const { spendPaise, impressions, clicks, leads } = insightNumbers(x);
+      const m = /version (\d+)$/.exec(x.ad_name ?? "");
+      out.push({ dimension: "ad", value: m ? `Version ${m[1]}` : (x.ad_name ?? "Ad").slice(0, 120), spendPaise, impressions, clicks, leads });
     }
   }
   return out;

@@ -363,8 +363,9 @@ Listing: ${JSON.stringify({ title: l.title, price: l.priceInr, bhk: l.bhk, area:
     const c = await this.get(userId, id);
     const cr = { ...(c.creatives ?? {}) } as Record<string, any>;
     const clean = (xs: string[] | undefined, n: number, len: number) => xs?.map((x) => String(x).trim().slice(0, len)).filter(Boolean).slice(0, n);
-    if (patch.headlines) cr.headlines = clean(patch.headlines, 3, 60);
-    if (patch.primaryTexts) cr.primaryTexts = clean(patch.primaryTexts, 2, 400);
+    // Up to 5 of each: with "text versions" on, each becomes its own ad.
+    if (patch.headlines) cr.headlines = clean(patch.headlines, 5, 60);
+    if (patch.primaryTexts) cr.primaryTexts = clean(patch.primaryTexts, 5, 400);
     if (patch.cta !== undefined) cr.cta = String(patch.cta).trim().slice(0, 30) || null;
     if (patch.googleHeadlines || patch.googleDescriptions) {
       cr.googleAd = {

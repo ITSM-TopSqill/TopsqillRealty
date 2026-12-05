@@ -107,6 +107,7 @@ export async function launchCampaign(pool: Pool, campaignId: string) {
           pictures, video: videoRow ? { url: url(videoRow.variants.mp4)!, thumbnail: pictures[0] ?? "" } : null,
           place: { ...place, radiusKm: s.meta.radiusKm }, extraPlaces, excludePlaces, dailyBudgetPaise: daily, endsAt, ctaLabel: cr.cta, advanced: c.advanced ?? null,
           totalBudgetPaise: Math.round(budgetPaise * share(platform)),
+          variants: c.advanced?.textVariants ? textVersions(cr).slice(1) : [],
         }, async (partial) => { await q("update campaign_deliveries set external = $2 where id = $1", [deliveryId, JSON.stringify(partial)]); });
         await q("update campaign_deliveries set status = 'live', external = $2, external_campaign_id = $3, daily_budget_paise = $4, synced_at = now(), error = null where id = $1", [deliveryId, JSON.stringify(ids), ids.campaignId, daily]);
       } else {
@@ -161,6 +162,25 @@ function keywordsForCreative(c: CampaignRow, property = true) {
     ? [`property in ${city}`, `real estate ${city}`, `homes in ${city}`, goal]
     : [`${what} ${city}`, `${what} near me`, `best ${what} in ${city}`, what];
   return words.map((k) => k.replace(/\s+/g, " ").trim()).filter((k) => k.split(" ").length >= 2);
+}
+
+/**
+ * Headline/text pairs for "text versions": up to 5 ads, pairing the member's headlines and texts in
+ * order (cycling the shorter list). The first pair is the main ad, exactly as without versions.
+ */
+export function textVersions(cr: Record<string, any>) {
+  const hs = ((cr.headlines ?? []) as string[]).filter(Boolean).map((h) => h.slice(0, 60));
+  const ts = ((cr.primaryTexts ?? []) as string[]).filter(Boolean).map((t) => t.slice(0, 500));
+  if (!hs.length || !ts.length) return [];
+  const n = Math.min(5, Math.max(hs.length, ts.length));
+  const seen = new Set<string>();
+  const out: { headline: string; primaryText: string }[] = [];
+  for (let i = 0; i < n; i++) {
+    const v = { headline: hs[i % hs.length], primaryText: ts[i % ts.length] };
+    const k = `${v.headline}\u0000${v.primaryText}`;
+    if (!seen.has(k)) { seen.add(k); out.push(v); }
+  }
+  return out;
 }
 
 async function publicBaseUrl() {

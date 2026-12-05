@@ -26,7 +26,19 @@ export type Advanced = {
     questions?: { label: string; options?: string[] }[];
     thanksTitle?: string; thanksBody?: string; thanksButton?: "website" | "call"; phone?: string;
   };
+  textVariants?: boolean;
+  enhancements?: Partial<Record<EnhKey, boolean>>;
 };
+
+type EnhKey = "touchups" | "animation" | "fitPlacements" | "buttonText" | "rearrangeText" | "comments";
+const ENH: [EnhKey, string, string][] = [
+  ["touchups", "Touch up photos", "brightness, contrast, sharpness"],
+  ["animation", "Animate photos", "gentle movement on still photos"],
+  ["fitPlacements", "Fit each placement", "crop and resize for Stories, Reels and feeds"],
+  ["buttonText", "Improve the button text", "Meta may reword the button"],
+  ["rearrangeText", "Rearrange your text", "your own lines, moved between text, headline and description"],
+  ["comments", "Show comments under the ad", ""],
+];
 
 const EXTRA: [string, string][] = [["CITY", "City"], ["POST_CODE", "PIN code"], ["WHATSAPP_NUMBER", "WhatsApp number"], ["COMPANY_NAME", "Company name"], ["JOB_TITLE", "Job title"]];
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -181,9 +193,14 @@ function LeadFormEditor({ form, onChange }: { form: Form; onChange: (f: Form) =>
  * with the defaults (lead form, Advantage+ audience, automatic placements, lowest cost).
  * Editable while the campaign is a draft or sent back; read-only afterwards.
  */
-export function AdvancedSettings({ campaignId, initial, editable, property }: {
+export function AdvancedSettings({ campaignId, initial, editable, property, texts }: {
   campaignId: string; initial: Advanced | null; editable: boolean; property: boolean;
+  /** The ad's headlines and texts (each pair can run as its own version). */
+  texts: { headlines: string[]; primaryTexts: string[] };
 }) {
+  const [hs, setHs] = useState<string[]>(texts.headlines.length ? texts.headlines : [""]);
+  const [ts, setTs] = useState<string[]>(texts.primaryTexts.length ? texts.primaryTexts : [""]);
+  const [textsDirty, setTextsDirty] = useState(false);
   const router = useRouter();
   const [a, setA] = useState<Advanced>(initial ?? {});
   const [busy, setBusy] = useState(false);
@@ -198,6 +215,11 @@ export function AdvancedSettings({ campaignId, initial, editable, property }: {
   async function save(next: Advanced) {
     setBusy(true); setMsg(null);
     try {
+      if (textsDirty) {
+        await clientApi(`/v1/campaigns/${campaignId}/creatives`, { method: "PATCH", body: {
+          headlines: hs.map((x) => x.trim()).filter(Boolean), primaryTexts: ts.map((x) => x.trim()).filter(Boolean) } });
+        setTextsDirty(false);
+      }
       await clientApi(`/v1/campaigns/${campaignId}/advanced`, { method: "PATCH", body: { advanced: next } });
       setA(next);
       setMsg({ ok: true, text: Object.keys(next).length ? "Saved. These settings are used when the ads start." : "Back to the recommended defaults." });
@@ -343,6 +365,55 @@ export function AdvancedSettings({ campaignId, initial, editable, property }: {
             </div>
           ) : null}
         </div> : null}
+
+        <div>
+          <h3 style={{ fontSize: 14, marginBottom: 8 }}>Ad text versions</h3>
+          <label style={{ display: "flex", gap: 8, alignItems: "flex-start", fontWeight: 400 }}>
+            <input type="checkbox" checked={!!a.textVariants} onChange={(e) => set({ textVariants: e.target.checked })} style={{ marginTop: 3 }} />
+            <span><b>Test my text versions</b> <span className="muted small">· each headline and text pair runs as its own ad, Meta gives more of the budget to the one that works best, and the campaign page shows which won</span></span>
+          </label>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(260px,1fr))", gap: 12, marginTop: 10 }}>
+            {([["Headlines", hs, setHs, 60, "e.g. Fresh Black Forest cakes in Noida"], ["Main texts", ts, setTs, 400, "What the ad says above the photo"]] as const).map(([label, list, setList, max, ph]) => (
+              <div key={label} className="field" style={{ margin: 0, display: "grid", gap: 6 }}>
+                <label>{label} <span className="muted small">({list.length}/5{a.textVariants ? "" : ", only the first runs unless versions are on"})</span></label>
+                {list.map((v, i) => (
+                  <div key={i} style={{ display: "flex", gap: 6 }}>
+                    {max > 100
+                      ? <textarea rows={2} maxLength={max} value={v} aria-label={`${label} ${i + 1}`} placeholder={ph} style={{ flex: 1 }}
+                          onChange={(e) => { setList(list.map((x, j) => (j === i ? e.target.value : x))); setTextsDirty(true); setMsg(null); }} />
+                      : <input maxLength={max} value={v} aria-label={`${label} ${i + 1}`} placeholder={ph} style={{ flex: 1 }}
+                          onChange={(e) => { setList(list.map((x, j) => (j === i ? e.target.value : x))); setTextsDirty(true); setMsg(null); }} />}
+                    {list.length > 1 ? <button type="button" className="btn btn-g sm" aria-label={`Remove ${label} ${i + 1}`} onClick={() => { setList(list.filter((_, j) => j !== i)); setTextsDirty(true); }}>×</button> : null}
+                  </div>
+                ))}
+                {list.length < 5 ? <button type="button" className="btn btn-o sm" style={{ justifySelf: "start" }} onClick={() => { setList([...list, ""]); setTextsDirty(true); }}>+ Add another</button> : null}
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div>
+          <h3 style={{ fontSize: 14, marginBottom: 4 }}>Meta AI touch-ups</h3>
+          <p className="muted small" style={{ marginBottom: 8 }}>Meta can polish the ad for each person. It never adds or invents picture content here: AI backgrounds and image expansion are kept off so the ad shows only what&apos;s real.</p>
+          <div style={{ display: "grid", gap: 6 }}>
+            {ENH.map(([k, label, hint]) => {
+              const v = a.enhancements?.[k];
+              return (
+                <div key={k} style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }} className="small">
+                  <select aria-label={label} value={v === undefined ? "" : v ? "on" : "off"} style={{ minWidth: 130 }}
+                    onChange={(e) => {
+                      const next = { ...(a.enhancements ?? {}) };
+                      if (e.target.value === "") delete next[k]; else next[k] = e.target.value === "on";
+                      set({ enhancements: Object.keys(next).length ? next : undefined });
+                    }}>
+                    <option value="">Meta decides</option><option value="on">On</option><option value="off">Off</option>
+                  </select>
+                  <span><b>{label}</b>{hint ? <span className="muted"> · {hint}</span> : null}</span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
 
         {objective === "leads" ? <LeadFormEditor form={a.form ?? {}} onChange={(form) => set({ form })} /> : null}
 

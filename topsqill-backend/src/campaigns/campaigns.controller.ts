@@ -70,8 +70,8 @@ class AssistantAskDto {
 }
 
 class CreativesDto {
-  @IsOptional() @IsArray() @ArrayMaxSize(3) @IsString({ each: true }) @MaxLength(60, { each: true }) headlines?: string[];
-  @IsOptional() @IsArray() @ArrayMaxSize(2) @IsString({ each: true }) @MaxLength(400, { each: true }) primaryTexts?: string[];
+  @IsOptional() @IsArray() @ArrayMaxSize(5) @IsString({ each: true }) @MaxLength(60, { each: true }) headlines?: string[];
+  @IsOptional() @IsArray() @ArrayMaxSize(5) @IsString({ each: true }) @MaxLength(400, { each: true }) primaryTexts?: string[];
   @IsOptional() @IsString() @MaxLength(30) cta?: string;
   @IsOptional() @IsArray() @ArrayMaxSize(4) @IsString({ each: true }) @MaxLength(30, { each: true }) googleHeadlines?: string[];
   @IsOptional() @IsArray() @ArrayMaxSize(2) @IsString({ each: true }) @MaxLength(90, { each: true }) googleDescriptions?: string[];
