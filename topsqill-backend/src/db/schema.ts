@@ -695,8 +695,46 @@ export const campaignDeliveries = pgTable("campaign_deliveries", {
   /** The daily budget actually set on the platform right now - distinct from budgetInr (this platform's total share). */
   dailyBudgetPaise: bigint("daily_budget_paise", { mode: "number" }),
   syncedAt: timestamp("synced_at", { withTimezone: true }),
+  /** When the audience breakdowns were last refreshed (they're fetched less often than totals). */
+  breakdownsSyncedAt: timestamp("breakdowns_synced_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => ({ campaignIdx: index("campaign_deliveries_idx").on(t.campaignId) }));
+
+/** One platform's results for one campaign on one day (the platform's own day, in its account timezone). */
+export const campaignInsightsDaily = pgTable("campaign_insights_daily", {
+  id: varchar("id", { length: 36 }).primaryKey(),
+  campaignId: varchar("campaign_id", { length: 36 }).notNull(),
+  deliveryId: varchar("delivery_id", { length: 36 }).notNull(),
+  platform: varchar("platform", { length: 16 }).notNull(),
+  day: date("day").notNull(),
+  spendPaise: bigint("spend_paise", { mode: "number" }).notNull().default(0),
+  impressions: bigint("impressions", { mode: "number" }).notNull().default(0),
+  reach: bigint("reach", { mode: "number" }),
+  clicks: bigint("clicks", { mode: "number" }).notNull().default(0),
+  leads: integer("leads").notNull().default(0),
+  syncedAt: timestamp("synced_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => ({
+  uq: uniqueIndex("campaign_insights_daily_uq").on(t.deliveryId, t.day),
+  campaignIdx: index("campaign_insights_daily_campaign_idx").on(t.campaignId, t.day),
+}));
+
+/** Lifetime results split by one dimension: age, gender, placement, region (Meta) or device (Google). */
+export const campaignInsightBreakdowns = pgTable("campaign_insight_breakdowns", {
+  id: varchar("id", { length: 36 }).primaryKey(),
+  campaignId: varchar("campaign_id", { length: 36 }).notNull(),
+  deliveryId: varchar("delivery_id", { length: 36 }).notNull(),
+  platform: varchar("platform", { length: 16 }).notNull(),
+  dimension: varchar("dimension", { length: 16 }).notNull(),
+  value: varchar("value", { length: 120 }).notNull(),
+  spendPaise: bigint("spend_paise", { mode: "number" }).notNull().default(0),
+  impressions: bigint("impressions", { mode: "number" }).notNull().default(0),
+  clicks: bigint("clicks", { mode: "number" }).notNull().default(0),
+  leads: integer("leads").notNull().default(0),
+  syncedAt: timestamp("synced_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => ({
+  uq: uniqueIndex("campaign_insight_breakdowns_uq").on(t.deliveryId, t.dimension, t.value),
+  campaignIdx: index("campaign_insight_breakdowns_campaign_idx").on(t.campaignId, t.dimension),
+}));
 
 /**
  * Phase 5: an AI-found alert or suggestion about a campaign's real performance -

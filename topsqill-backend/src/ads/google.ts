@@ -130,3 +130,28 @@ export async function googleStats(ctx: GoogleCtx, campaignResource: string) {
   const m = r.results?.[0]?.metrics ?? {};
   return { spendPaise: Math.round(Number(m.costMicros ?? 0) / 10_000), clicks: Number(m.clicks ?? 0), impressions: Number(m.impressions ?? 0), leads: Math.round(Number(m.conversions ?? 0)) };
 }
+
+/** Results per day between two dates (YYYY-MM-DD, inclusive). Google has no reach for search. */
+export async function googleDaily(ctx: GoogleCtx, campaignResource: string, since: string, until: string) {
+  const ok = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d);
+  if (!ok(since) || !ok(until)) throw new Error("Bad date range.");
+  const r = await call<{ results?: { segments?: { date?: string }; metrics?: { costMicros?: string; clicks?: string; impressions?: string; conversions?: number } }[] }>(ctx, "googleAds:search", {
+    query: `SELECT segments.date, metrics.cost_micros, metrics.clicks, metrics.impressions, metrics.conversions FROM campaign WHERE campaign.resource_name = '${campaignResource.replace(/'/g, "")}' AND segments.date BETWEEN '${since}' AND '${until}'`,
+  });
+  return (r.results ?? []).filter((x) => x.segments?.date).map((x) => ({
+    day: x.segments!.date!, spendPaise: Math.round(Number(x.metrics?.costMicros ?? 0) / 10_000), impressions: Number(x.metrics?.impressions ?? 0),
+    reach: null, clicks: Number(x.metrics?.clicks ?? 0), leads: Math.round(Number(x.metrics?.conversions ?? 0)),
+  }));
+}
+
+/** All-time results by device (mobile, desktop, tablet). */
+export async function googleBreakdowns(ctx: GoogleCtx, campaignResource: string) {
+  const r = await call<{ results?: { segments?: { device?: string }; metrics?: { costMicros?: string; clicks?: string; impressions?: string; conversions?: number } }[] }>(ctx, "googleAds:search", {
+    query: `SELECT segments.device, metrics.cost_micros, metrics.clicks, metrics.impressions, metrics.conversions FROM campaign WHERE campaign.resource_name = '${campaignResource.replace(/'/g, "")}'`,
+  });
+  return (r.results ?? []).map((x) => ({
+    dimension: "device" as const, value: String(x.segments?.device ?? "UNKNOWN").toLowerCase().slice(0, 120),
+    spendPaise: Math.round(Number(x.metrics?.costMicros ?? 0) / 10_000), impressions: Number(x.metrics?.impressions ?? 0),
+    clicks: Number(x.metrics?.clicks ?? 0), leads: Math.round(Number(x.metrics?.conversions ?? 0)),
+  }));
+}

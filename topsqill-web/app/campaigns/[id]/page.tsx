@@ -9,6 +9,7 @@ import { AdStudio } from "@/components/AdStudio";
 import { ReelPlayer } from "@/components/ReelPlayer";
 import { CampaignPodcast } from "@/components/CampaignPodcast";
 import { CampaignHeader } from "@/components/CampaignHeader";
+import { CampaignPerformance, type Performance } from "@/components/CampaignPerformance";
 import { inr, compact, imageUrl } from "@/lib/format";
 import type { Campaign, Listing } from "@/lib/types";
 
@@ -37,6 +38,9 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
   const site = process.env.NEXT_PUBLIC_SITE_URL ?? `https://${h.get("x-forwarded-host") ?? h.get("host") ?? "topsqill.ai"}`;
   const adLink = c.listingId ? `${site}/listings/${c.listingId}` : c.businessListingId ? `${site}/business-listings/${c.businessListingId}` : c.link || site;
   const p = c.plan, cr = c.creatives ?? {}, f = c.forecast;
+  // Real per-day results exist only once a campaign has been launched.
+  const ran = ["active", "paused", "ended", "completed"].includes(c.status);
+  const perf = ran ? await api<Performance>(`/v1/campaigns/${id}/performance?days=30`, { token }).catch(() => null) : null;
 
   return (
     <Shell user={user} current="/my-business">
@@ -66,6 +70,8 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
           ))}
         </div>
       ) : null}
+
+      {perf ? <CampaignPerformance data={perf} /> : null}
 
       <RunAds campaignId={c.id} budgetInr={c.budgetInr} days={c.days} listingId={c.listingId} listingMediaIds={(listing?.media ?? []).map((m) => m.id)} />
 

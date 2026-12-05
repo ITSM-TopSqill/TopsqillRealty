@@ -57,6 +57,14 @@ const TOOLS: Anthropic.Beta.BetaTool[] = [
     input_schema: { type: "object", properties: { campaign_name: { type: "string", description: "The campaign's name, or part of it" } }, required: ["campaign_name"] },
   },
   {
+    name: "campaign_daily_trend",
+    description: "One campaign's real results day by day (spend, impressions, clicks, leads, cost per lead) for the last 7-90 days, plus its all-time split by age, gender, placement, region (Meta) or device (Google). Use for 'is campaign X getting better or worse this week', 'which age group brings the cheapest leads' or 'Facebook feed or Instagram stories?'. Empty until the campaign has run and synced.",
+    input_schema: { type: "object", properties: {
+      campaign_name: { type: "string", description: "The campaign's name, or part of it" },
+      days: { type: "number", description: "How many days back, 7-90 (default 14)" },
+    }, required: ["campaign_name"] },
+  },
+  {
     name: "recommendations",
     description: "AI alerts and suggestions, across all real-estate campaigns (or one, if a name is given), each with its full observation/evidence/diagnosis/recommendation/impact/confidence/risk/approval and sorted highest-priority first. Use for 'what are my top recommendations', 'why did AI suggest this', 'what evidence supports this', 'which are stale' or 'which need my approval'.",
     input_schema: {
@@ -188,6 +196,13 @@ export class MarketingAssistantService {
         if (!c) return `No campaign matches "${name}". Use list_campaigns to see real names.`;
         return this.campaignDetailText(userId, c.id);
       }
+      case "campaign_daily_trend": {
+        const name = str("campaign_name");
+        if (!name) return "A campaign name is needed.";
+        const c = await this.findCampaignByName(userId, name);
+        if (!c) return `No campaign matches "${name}". Use list_campaigns to see real names.`;
+        return this.dailyTrendText(userId, c.id, Number(input.days) || 14);
+      }
       case "recommendations": {
         const name = str("campaign_name");
         const id = name ? (await this.findCampaignByName(userId, name))?.id : undefined;
@@ -255,6 +270,17 @@ export class MarketingAssistantService {
       `Pending AI recommendations: ${d.pending.length}.`,
     ];
     return lines.join("\n");
+  }
+
+  private async dailyTrendText(userId: string, id: string, days: number) {
+    const p = await this.campaigns.performance(userId, id, days);
+    if (!p.days.length) return "No day-by-day numbers yet: the campaign hasn't run, or the first sync hasn't happened. Don't estimate them.";
+    const inr = (paise: number) => `₹${Math.round(paise / 100).toLocaleString("en-IN")}`;
+    const lines = p.days.map((d) => `${d.day}: spend ${inr(d.spendPaise)}, ${d.impressions} impressions, ${d.clicks} clicks, ${d.leads} leads${d.leads ? `, ${inr(d.spendPaise / d.leads)} per lead` : ""}`);
+    const parts = Object.entries(p.breakdowns).map(([dim, rows]) => `${dim}: ` + rows.slice(0, 8).map((r) =>
+      `${r.value} (${r.platform}) ${inr(r.spendPaise)} spend, ${r.leads} leads${r.cplPaise != null ? `, ${inr(r.cplPaise)}/lead` : ""}${r.ctr != null ? `, CTR ${(r.ctr * 100).toFixed(1)}%` : ""}`).join("; "));
+    return [`Daily results (last ${p.spanDays} days, ad platform's numbers, synced ${p.syncedAt ?? "unknown"}):`, ...lines,
+      parts.length ? "All-time split:" : "No audience split synced yet.", ...parts].join("\n");
   }
 
   private async campaignDetailText(userId: string, id: string) {

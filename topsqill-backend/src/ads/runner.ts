@@ -4,8 +4,8 @@ import { inTx, queryOn, type Q } from "./db";
 import { ledger, rupees } from "./ledger";
 import { loadAds, type AdsSettings } from "./settings";
 import { adsSecret } from "./secrets";
-import { metaLaunch, metaSetStatus, metaSetBudget, metaStats, type MetaCtx } from "./meta";
-import { googleLaunch, googleSetStatus, googleSetBudget, googleStats, type GoogleCtx } from "./google";
+import { metaLaunch, metaSetStatus, metaSetBudget, metaStats, metaDaily, metaBreakdowns, type MetaCtx, type DailyInsight, type BreakdownInsight } from "./meta";
+import { googleLaunch, googleSetStatus, googleSetBudget, googleStats, googleDaily, googleBreakdowns, type GoogleCtx } from "./google";
 
 /**
  * Runs managed campaigns on Topsqill's ad accounts: launch, pause, resume,
@@ -204,6 +204,8 @@ export async function syncCampaign(pool: Pool, campaignId: string, notify?: Noti
         d.spend_paise = st.spendPaise; d.stats = st;
       }
     } catch { /* keep the last numbers; try again next time */ }
+    // Day-by-day and audience numbers are extra: their failure never holds up charging or ending.
+    await syncInsights(q, s, campaignId, d).catch(() => null);
     spend += Number(d.spend_paise ?? 0); clicks += Number(d.stats?.clicks ?? 0); impressions += Number(d.stats?.impressions ?? 0);
   }
   const fee = Number(c.fee_pct ?? 0);
@@ -232,6 +234,47 @@ export async function syncCampaign(pool: Pool, campaignId: string, notify?: Noti
     else if (after.status === "active" && after.auto_optimize) await maybeOptimizeBudget(pool, campaignId, s, notify);
   }
   return { spendPaise: spend, clicks, impressions, leads };
+}
+
+const DAY_MS = 86_400_000;
+/** Today's date in India (the ad accounts' timezone), as YYYY-MM-DD. */
+const istDay = (t = Date.now()) => new Date(t + 5.5 * 3_600_000).toISOString().slice(0, 10);
+const BREAKDOWN_EVERY_MS = 6 * 3_600_000;
+
+/**
+ * Stores a delivery's results per day (the last 7 days each sync, since launch the first time,
+ * up to 90 days) and, every 6 hours, its all-time split by age, gender, placement, region or device.
+ */
+export async function syncInsights(q: Q, s: AdsSettings, campaignId: string, d: CampaignRow) {
+  const platform = d.platform as Platform;
+  const metaC = platform === "meta" ? await metaCtx(s) : null;
+  const googleC = platform === "google" ? await googleCtx(s) : null;
+  if (!metaC && !googleC) return;
+
+  const [{ n }] = await q<{ n: number }>("select count(*)::int as n from campaign_insights_daily where delivery_id = $1", [d.id]);
+  const launched = d.created_at ? new Date(d.created_at).getTime() : Date.now();
+  const since = istDay(n ? Date.now() - 6 * DAY_MS : Math.max(launched, Date.now() - 89 * DAY_MS));
+  const until = istDay();
+  const days: DailyInsight[] = metaC ? await metaDaily(metaC, d.external_campaign_id, since, until) : await googleDaily(googleC!, d.external_campaign_id, since, until);
+  for (const r of days) {
+    await q(`insert into campaign_insights_daily (id, campaign_id, delivery_id, platform, day, spend_paise, impressions, reach, clicks, leads, synced_at)
+             values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10, now())
+             on conflict (delivery_id, day) do update set spend_paise = excluded.spend_paise, impressions = excluded.impressions,
+               reach = excluded.reach, clicks = excluded.clicks, leads = excluded.leads, synced_at = now()`,
+      [randomUUID(), campaignId, d.id, platform, r.day, r.spendPaise, r.impressions, r.reach, r.clicks, r.leads]);
+  }
+
+  const last = d.breakdowns_synced_at ? new Date(d.breakdowns_synced_at).getTime() : 0;
+  if (Date.now() - last < BREAKDOWN_EVERY_MS) return;
+  const parts: BreakdownInsight[] = metaC ? await metaBreakdowns(metaC, d.external_campaign_id) : await googleBreakdowns(googleC!, d.external_campaign_id);
+  // Replace the whole set, so a slice that stops appearing doesn't linger.
+  await q("delete from campaign_insight_breakdowns where delivery_id = $1", [d.id]);
+  for (const b of parts) {
+    await q(`insert into campaign_insight_breakdowns (id, campaign_id, delivery_id, platform, dimension, value, spend_paise, impressions, clicks, leads)
+             values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) on conflict (delivery_id, dimension, value) do nothing`,
+      [randomUUID(), campaignId, d.id, platform, b.dimension, b.value, b.spendPaise, b.impressions, b.clicks, b.leads]);
+  }
+  await q("update campaign_deliveries set breakdowns_synced_at = now() where id = $1", [d.id]);
 }
 
 const PLATFORM_NAME: Record<Platform, string> = { meta: "Facebook and Instagram", google: "Google Search" };

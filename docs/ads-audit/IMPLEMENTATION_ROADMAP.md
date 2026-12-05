@@ -19,10 +19,12 @@ Principle: extend, don't rebuild. Every phase keeps the guided studio, wallet, a
 - ✅ Retries with backoff in `graph()` for Meta rate-limit codes, transient errors and 5xx; reads also retry dropped connections, creates never do (no duplicates). Still to do: alert admin on repeated sync failures.
 - ✅ Member FB connect, media inbox and WhatsApp read one `GRAPH_VERSION` (override with `META_GRAPH_VERSION`). Still to do: move ads v25 → v26 before Feb 2027 (Admin → Ads → API version).
 
-**Phase 1 — Measurement foundation (needed by every agent)**
-- `campaign_insights_daily` table + sync daily rows (spend, impressions, clicks, leads, actions) with breakdowns (age, placement, region).
-- Per-ad-set/ad reading once there are several.
-- Credit property-listing enquiries from `?ad=` (business listings already do).
+**Phase 1 — Measurement foundation (needed by every agent)** — ✅ built 2026-12-05
+- ✅ `campaign_insights_daily` (migration 0050): spend, impressions, reach, clicks, leads per platform per day; each 15-min sync refreshes the last 7 days (backfills since launch, max 90 days, the first time).
+- ✅ `campaign_insight_breakdowns`: all-time split by age, gender, placement, region (Meta) and device (Google), refreshed every 6 hours.
+- ✅ `GET /v1/campaigns/:id/performance`, "Day by day" section on the campaign page, and a `campaign_daily_trend` tool for the marketing assistant.
+- ✅ Property-listing enquiries were already credited from `?ad=` ("Contact seller" passes it) — the audit was wrong on this.
+- Later: per-ad-set/ad reading once a campaign has several; a final sync for the last day after a campaign ends.
 
 **Phase 2 — Dropped (D1: Topsqill's account only).** Workspaces/agency roles are not planned; `ad_accounts` stays unused.
 

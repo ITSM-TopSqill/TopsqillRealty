@@ -115,6 +115,9 @@ export class CampaignsController {
   @Get(":id")
   get(@CurrentUser() user: AuthUser, @Param("id") id: string) { return this.svc.detail(user.id, id); }
 
+  @Get(":id/performance") @ApiOperation({ summary: "Day-by-day results and the split by age, gender, placement, region or device (synced from the ad platforms)" })
+  performance(@CurrentUser() user: AuthUser, @Param("id") id: string, @Query("days") days?: string) { return this.svc.performance(user.id, id, Number(days) || 30); }
+
   @Get(":id/insights") @ApiOperation({ summary: "AI alerts, suggestions and a forecast built from this campaign's real numbers" })
   insights(@CurrentUser() user: AuthUser, @Param("id") id: string) { return this.svc.insights(user.id, id); }
 

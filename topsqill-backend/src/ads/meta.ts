@@ -225,12 +225,57 @@ export async function metaSetBudget(ctx: Pick<MetaCtx, "token" | "version">, ads
 
 /** Results so far, all time. Spend comes back in rupees as text. */
 export async function metaStats(ctx: Pick<MetaCtx, "token" | "version">, campaignId: string) {
-  const r = await graph<{ data?: { spend?: string; impressions?: string; clicks?: string; actions?: { action_type: string; value: string }[] }[] }>(ctx, `${campaignId}/insights`, {
+  const r = await graph<{ data?: InsightRow[] }>(ctx, `${campaignId}/insights`, {
     query: { fields: "spend,impressions,clicks,actions", date_preset: "maximum" },
   });
-  const row = r.data?.[0] ?? {};
+  const { spendPaise, impressions, clicks, leads } = insightNumbers(r.data?.[0] ?? {});
+  return { spendPaise, impressions, clicks, leads };
+}
+
+type InsightRow = {
+  spend?: string; impressions?: string; reach?: string; clicks?: string; date_start?: string;
+  actions?: { action_type: string; value: string }[];
+  age?: string; gender?: string; region?: string; publisher_platform?: string; platform_position?: string;
+};
+function insightNumbers(row: InsightRow) {
   const leads = row.actions?.find((a) => a.action_type === "lead" || a.action_type === "onsite_conversion.lead_grouped")?.value;
-  return { spendPaise: Math.round(Number(row.spend ?? 0) * 100), impressions: Number(row.impressions ?? 0), clicks: Number(row.clicks ?? 0), leads: Number(leads ?? 0) };
+  return {
+    spendPaise: Math.round(Number(row.spend ?? 0) * 100), impressions: Number(row.impressions ?? 0),
+    reach: row.reach != null ? Number(row.reach) : null, clicks: Number(row.clicks ?? 0), leads: Number(leads ?? 0),
+  };
+}
+
+export type DailyInsight = { day: string; spendPaise: number; impressions: number; reach: number | null; clicks: number; leads: number };
+export type BreakdownInsight = { dimension: "age" | "gender" | "placement" | "region" | "device"; value: string; spendPaise: number; impressions: number; clicks: number; leads: number };
+
+/** Results per day between two dates (YYYY-MM-DD, inclusive), in the ad account's timezone. */
+export async function metaDaily(ctx: Pick<MetaCtx, "token" | "version">, campaignId: string, since: string, until: string): Promise<DailyInsight[]> {
+  const r = await graph<{ data?: InsightRow[] }>(ctx, `${campaignId}/insights`, {
+    query: { fields: "spend,impressions,reach,clicks,actions", time_range: JSON.stringify({ since, until }), time_increment: "1", limit: "500" },
+  });
+  return (r.data ?? []).filter((x) => x.date_start).map((x) => { const n = insightNumbers(x); return { day: x.date_start!, ...n }; });
+}
+
+const META_BREAKDOWNS: { dimension: BreakdownInsight["dimension"]; breakdowns: string; label: (r: InsightRow) => string }[] = [
+  { dimension: "age", breakdowns: "age", label: (r) => r.age ?? "unknown" },
+  { dimension: "gender", breakdowns: "gender", label: (r) => r.gender ?? "unknown" },
+  { dimension: "placement", breakdowns: "publisher_platform,platform_position", label: (r) => `${r.publisher_platform ?? "unknown"} · ${r.platform_position ?? "unknown"}` },
+  { dimension: "region", breakdowns: "region", label: (r) => r.region ?? "unknown" },
+];
+
+/** All-time results split by age, gender, placement and region - one call each. */
+export async function metaBreakdowns(ctx: Pick<MetaCtx, "token" | "version">, campaignId: string): Promise<BreakdownInsight[]> {
+  const out: BreakdownInsight[] = [];
+  for (const b of META_BREAKDOWNS) {
+    const r = await graph<{ data?: InsightRow[] }>(ctx, `${campaignId}/insights`, {
+      query: { fields: "spend,impressions,clicks,actions", date_preset: "maximum", breakdowns: b.breakdowns, limit: "500" },
+    });
+    for (const x of r.data ?? []) {
+      const { spendPaise, impressions, clicks, leads } = insightNumbers(x);
+      out.push({ dimension: b.dimension, value: b.label(x).slice(0, 120), spendPaise, impressions, clicks, leads });
+    }
+  }
+  return out;
 }
 
 /** A lead someone submitted on one of our forms (from the Page webhook). */

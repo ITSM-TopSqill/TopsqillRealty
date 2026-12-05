@@ -497,6 +497,37 @@ Reply with JSON only: {"script":[{"host":"Priya","line":"..."},{"host":"Arjun","
     return { ...row, forecast, ctaOptions, business: b ? { id: b.id, name: b.name, industryLabel: industry?.label ?? null } : null };
   }
 
+  /**
+   * Day-by-day results (both platforms summed per day, plus each platform's own line) and the
+   * all-time split by audience slice. Real synced numbers only; empty until the first sync.
+   */
+  async performance(userId: string, id: string, days = 30) {
+    await this.get(userId, id);
+    const span = Math.min(Math.max(Math.round(days) || 30, 7), 90);
+    const daily = await this.rows<{ day: string; platform: string; spendPaise: string; impressions: string; reach: string | null; clicks: string; leads: number }>(sql`
+      select to_char(day, 'YYYY-MM-DD') as day, platform, spend_paise as "spendPaise", impressions, reach, clicks, leads
+      from campaign_insights_daily where campaign_id = ${id} and day >= current_date - ${span}::int order by day asc`);
+    const byDay = new Map<string, { day: string; spendPaise: number; impressions: number; clicks: number; leads: number; platforms: Record<string, { spendPaise: number; impressions: number; reach: number | null; clicks: number; leads: number }> }>();
+    for (const r of daily) {
+      const cur = byDay.get(r.day) ?? { day: r.day, spendPaise: 0, impressions: 0, clicks: 0, leads: 0, platforms: {} };
+      const n = { spendPaise: Number(r.spendPaise), impressions: Number(r.impressions), reach: r.reach == null ? null : Number(r.reach), clicks: Number(r.clicks), leads: Number(r.leads) };
+      cur.spendPaise += n.spendPaise; cur.impressions += n.impressions; cur.clicks += n.clicks; cur.leads += n.leads;
+      cur.platforms[r.platform] = n;
+      byDay.set(r.day, cur);
+    }
+    const parts = await this.rows<{ platform: string; dimension: string; value: string; spendPaise: string; impressions: string; clicks: string; leads: number }>(sql`
+      select platform, dimension, value, spend_paise as "spendPaise", impressions, clicks, leads
+      from campaign_insight_breakdowns where campaign_id = ${id} order by dimension, spend_paise desc`);
+    const breakdowns: Record<string, { platform: string; value: string; spendPaise: number; impressions: number; clicks: number; leads: number; cplPaise: number | null; ctr: number | null }[]> = {};
+    for (const p of parts) {
+      const spendPaise = Number(p.spendPaise), impressions = Number(p.impressions), clicks = Number(p.clicks), leads = Number(p.leads);
+      (breakdowns[p.dimension] ??= []).push({ platform: p.platform, value: p.value, spendPaise, impressions, clicks, leads,
+        cplPaise: leads ? Math.round(spendPaise / leads) : null, ctr: impressions ? clicks / impressions : null });
+    }
+    const [synced] = await this.rows<{ at: string | null }>(sql`select max(synced_at) as at from campaign_insights_daily where campaign_id = ${id}`);
+    return { days: [...byDay.values()], breakdowns, syncedAt: synced?.at ?? null, spanDays: span };
+  }
+
   /* --------------------------- Phase 5: AI insights -------------------------- */
 
   /** Alerts, suggestions and a forecast built from this campaign's real numbers. */
