@@ -3,6 +3,7 @@ import type { Pool } from "pg";
 import { inTx, queryOn, type Q } from "./db";
 import { ledger, rupees } from "./ledger";
 import { loadAds, type AdsSettings } from "./settings";
+import { AudiencesService } from "./audiences.service";
 import { adsSecret } from "./secrets";
 import { metaLaunch, metaSetStatus, metaSetBudget, metaStats, metaDaily, metaBreakdowns, type MetaCtx, type DailyInsight, type BreakdownInsight } from "./meta";
 import { googleLaunch, googleSetStatus, googleSetBudget, googleStats, googleDaily, googleBreakdowns, type GoogleCtx } from "./google";
@@ -98,6 +99,7 @@ export async function launchCampaign(pool: Pool, campaignId: string) {
     try {
       if (platform === "meta") {
         const ctx = await metaCtx(s);
+        const audienceIds = await AudiencesService.forCampaign(q, c.owner_id, c.advanced?.audiences, s.meta.housingCategory && property);
         if (!ctx) throw new Error("Meta isn't set up (Admin → Ads).");
         const ids = await metaLaunch(ctx, {
           name: c.name, link, privacyUrl: `${webUrl()}/privacy`, purpose: l?.purpose ?? "sale", property, businessName: biz?.name ?? undefined,
@@ -107,7 +109,7 @@ export async function launchCampaign(pool: Pool, campaignId: string) {
           pictures, video: videoRow ? { url: url(videoRow.variants.mp4)!, thumbnail: pictures[0] ?? "" } : null,
           place: { ...place, radiusKm: s.meta.radiusKm }, extraPlaces, excludePlaces, dailyBudgetPaise: daily, endsAt, ctaLabel: cr.cta, advanced: c.advanced ?? null,
           totalBudgetPaise: Math.round(budgetPaise * share(platform)),
-          variants: c.advanced?.textVariants ? textVersions(cr).slice(1) : [],
+          variants: c.advanced?.textVariants ? textVersions(cr).slice(1) : [], audienceIds,
         }, async (partial) => { await q("update campaign_deliveries set external = $2 where id = $1", [deliveryId, JSON.stringify(partial)]); });
         await q("update campaign_deliveries set status = 'live', external = $2, external_campaign_id = $3, daily_budget_paise = $4, synced_at = now(), error = null where id = $1", [deliveryId, JSON.stringify(ids), ids.campaignId, daily]);
       } else {

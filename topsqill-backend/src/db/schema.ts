@@ -702,6 +702,28 @@ export const campaignDeliveries = pgTable("campaign_deliveries", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => ({ campaignIdx: index("campaign_deliveries_idx").on(t.campaignId) }));
 
+/**
+ * An audience a member built from their own leads (customer list; contacts are hashed before they
+ * leave Topsqill) or a lookalike of one. Lives on Topsqill's Meta ad account; only its owner's
+ * campaigns may use it.
+ */
+export const adAudiences = pgTable("ad_audiences", {
+  id: varchar("id", { length: 36 }).primaryKey(),
+  ownerId: varchar("owner_id", { length: 36 }).notNull(),
+  businessId: varchar("business_id", { length: 36 }),
+  name: varchar("name", { length: 120 }).notNull(),
+  kind: varchar("kind", { length: 16 }).notNull(),
+  source: jsonb("source").$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
+  metaAudienceId: varchar("meta_audience_id", { length: 40 }),
+  status: varchar("status", { length: 16 }).notNull().default("processing"),
+  people: integer("people").notNull().default(0),
+  error: varchar("error", { length: 300 }),
+  consentAt: timestamp("consent_at", { withTimezone: true }),
+  syncedAt: timestamp("synced_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => ({ ownerIdx: index("ad_audiences_owner_idx").on(t.ownerId, t.createdAt.desc()) }));
+
 /** One platform's results for one campaign on one day (the platform's own day, in its account timezone). */
 export const campaignInsightsDaily = pgTable("campaign_insights_daily", {
   id: varchar("id", { length: 36 }).primaryKey(),

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { clientApi } from "@/lib/api";
+import { AudiencePicker } from "./AudiencePicker";
 
 export type Advanced = {
   objective?: "leads" | "traffic" | "awareness";
@@ -28,6 +29,7 @@ export type Advanced = {
   };
   textVariants?: boolean;
   enhancements?: Partial<Record<EnhKey, boolean>>;
+  audiences?: { include?: string[]; exclude?: string[] };
 };
 
 type EnhKey = "touchups" | "animation" | "fitPlacements" | "buttonText" | "rearrangeText" | "comments";
@@ -193,8 +195,10 @@ function LeadFormEditor({ form, onChange }: { form: Form; onChange: (f: Form) =>
  * with the defaults (lead form, Advantage+ audience, automatic placements, lowest cost).
  * Editable while the campaign is a draft or sent back; read-only afterwards.
  */
-export function AdvancedSettings({ campaignId, initial, editable, property, texts }: {
+export function AdvancedSettings({ campaignId, initial, editable, property, texts, businessId }: {
   campaignId: string; initial: Advanced | null; editable: boolean; property: boolean;
+  /** The business the campaign is for (its leads are offered first for audiences). */
+  businessId?: string | null;
   /** The ad's headlines and texts (each pair can run as its own version). */
   texts: { headlines: string[]; primaryTexts: string[] };
 }) {
@@ -209,7 +213,7 @@ export function AdvancedSettings({ campaignId, initial, editable, property, text
 
   const objective = a.objective ?? "leads";
   const manual = a.placements && a.placements !== "automatic" ? a.placements : null;
-  const narrowed = useMemo(() => (a.ageMin != null && a.ageMin !== 18 && a.ageMin !== 25) || (a.ageMax != null && a.ageMax < 65) || (a.genders != null && a.genders !== "all") || !!a.interests?.length, [a]);
+  const narrowed = useMemo(() => (a.ageMin != null && a.ageMin !== 18 && a.ageMin !== 25) || (a.ageMax != null && a.ageMax < 65) || (a.genders != null && a.genders !== "all") || !!a.interests?.length || !!a.audiences?.include?.length, [a]);
 
 
   async function save(next: Advanced) {
@@ -329,6 +333,9 @@ export function AdvancedSettings({ campaignId, initial, editable, property, text
             <span><b>Let Meta find more people like this</b> <span className="muted small">(Advantage+ audience){narrowed ? " · off, so your age, gender and interests are kept exactly" : " · recommended"}</span></span>
           </label>
         </div>
+
+        <AudiencePicker businessId={businessId} value={a.audiences ?? {}} editable={editable} property={property}
+          onChange={(v) => set({ audiences: Object.keys(v).length ? v : undefined })} />
 
         <div>
           <h3 style={{ fontSize: 14, marginBottom: 8 }}>Where they appear</h3>

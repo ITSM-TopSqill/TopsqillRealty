@@ -36,6 +36,8 @@ export type Advanced = {
   textVariants?: boolean;
   /** Meta's AI touch-ups, each on or off; unset = Meta's own default. */
   enhancements?: Partial<Record<EnhancementKey, boolean>>;
+  /** The member's own audiences (ad_audiences ids): show only to / never show to these people. */
+  audiences?: { include?: string[]; exclude?: string[] };
 };
 
 /**
@@ -165,6 +167,11 @@ export function sanitizeAdvanced(input: unknown): Advanced {
     out.frequencyCap = { times: int(a.frequencyCap.times, 1, 90) ?? 2, days: int(a.frequencyCap.days, 1, 90) ?? 7 };
   }
   if (typeof a.textVariants === "boolean") out.textVariants = a.textVariants;
+  if (a.audiences && typeof a.audiences === "object") {
+    const ids = (xs: unknown) => [...new Set((Array.isArray(xs) ? xs : []).map(String).filter((x) => /^[\w-]{8,40}$/.test(x)))].slice(0, 5);
+    const include = ids(a.audiences.include), exclude = ids(a.audiences.exclude).filter((x) => !include.includes(x));
+    if (include.length || exclude.length) out.audiences = { ...(include.length ? { include } : {}), ...(exclude.length ? { exclude } : {}) };
+  }
   if (a.enhancements && typeof a.enhancements === "object") {
     const e: Partial<Record<EnhancementKey, boolean>> = {};
     for (const k of Object.keys(ENHANCEMENTS) as EnhancementKey[]) if (typeof a.enhancements[k] === "boolean") e[k] = a.enhancements[k];
@@ -262,6 +269,8 @@ export function describeAdvanced(a: Advanced | null | undefined): string[] {
   if (a.languages?.length) out.push(`Languages: ${a.languages.map((l) => l.name).join(", ")}`);
   if (a.objective === "awareness" && a.frequencyCap) out.push(`At most ${a.frequencyCap.times}× per person every ${a.frequencyCap.days} days`);
   if (a.textVariants) out.push("Tests each text version as its own ad");
+  if (a.audiences?.include?.length) out.push(`Shown only to ${a.audiences.include.length} of your own audience${a.audiences.include.length > 1 ? "s" : ""}`);
+  if (a.audiences?.exclude?.length) out.push(`Hidden from ${a.audiences.exclude.length} of your own audience${a.audiences.exclude.length > 1 ? "s" : ""}`);
   if (a.enhancements) {
     const names: Record<EnhancementKey, string> = { touchups: "photo touch-ups", animation: "photo animation", fitPlacements: "fit to placement", buttonText: "button text", rearrangeText: "text rearranging", comments: "comments under the ad" };
     const on = (Object.keys(a.enhancements) as EnhancementKey[]).filter((k) => a.enhancements![k]).map((k) => names[k]);

@@ -206,6 +206,11 @@ export class AdsService {
     if (c.status !== "draft" && c.status !== "rejected") throw new BadRequestException("These settings can only be changed before the campaign is sent for review.");
     let adv;
     try { adv = sanitizeAdvanced(input); } catch (e) { throw new BadRequestException((e as Error).message); }
+    const picked = [...(adv.audiences?.include ?? []), ...(adv.audiences?.exclude ?? [])];
+    if (picked.length) {
+      const own = await this.q("select id from ad_audiences where owner_id = $1 and id = any($2)", [userId, picked]);
+      if (own.length !== new Set(picked).size) throw new BadRequestException("One of those audiences isn't yours or was deleted.");
+    }
     const empty = Object.keys(adv).length === 0;
     await this.q("update campaigns set advanced = $2, updated_at = now() where id = $1", [id, empty ? null : JSON.stringify(adv)]);
     return { advanced: empty ? null : adv, summary: describeAdvanced(adv) };

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 /**
  * Meta (Facebook and Instagram) ads on Topsqill's own ad account, through the
  * Marketing API with a system user token. A campaign becomes:
@@ -12,7 +13,7 @@ export type MetaCtx = { token: string; version: string; adAccountId: string; pag
 
 export class MetaError extends Error {}
 
-type GraphError = { message?: string; error_user_msg?: string; error_user_title?: string; code?: number; is_transient?: boolean };
+type GraphError = { message?: string; error_user_msg?: string; error_user_title?: string; code?: number; error_subcode?: number; is_transient?: boolean };
 
 // Meta's throttling codes (app, user, page, ad account and business use-case limits).
 const RATE_LIMIT_CODES = new Set([4, 17, 32, 613, 80000, 80001, 80002, 80003, 80004, 80005, 80006, 80008, 80009, 80014]);
@@ -23,7 +24,7 @@ let retryDelaysMs = [1000, 4000];
 export function setMetaRetryDelays(ms: number[]) { retryDelaysMs = ms; }
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-async function graph<T = any>(ctx: Pick<MetaCtx, "token" | "version">, path: string, init: { method?: "GET" | "POST"; body?: Record<string, unknown>; query?: Record<string, string> } = {}): Promise<T> {
+async function graph<T = any>(ctx: Pick<MetaCtx, "token" | "version">, path: string, init: { method?: "GET" | "POST" | "DELETE"; body?: Record<string, unknown>; query?: Record<string, string> } = {}): Promise<T> {
   const url = new URL(`https://graph.facebook.com/${ctx.version}/${path.replace(/^\//, "")}`);
   for (const [k, v] of Object.entries(init.query ?? {})) url.searchParams.set(k, v);
   const method = init.method ?? (init.body ? "POST" : "GET");
@@ -48,6 +49,7 @@ async function graph<T = any>(ctx: Pick<MetaCtx, "token" | "version">, path: str
     // Meta says these weren't carried out, so trying again can't create anything twice.
     const transient = rateLimited || e?.is_transient === true || e?.code === 1 || e?.code === 2 || (!e && res.status >= 500);
     if (transient && !last) { await sleep(retryDelaysMs[attempt]); continue; }
+    if (e?.error_subcode === 1870090) throw new MetaError("Meta: Topsqill's ad account hasn't accepted Facebook's Custom Audience terms yet. An admin accepts them once in Meta Business settings.");
     if (rateLimited) throw new MetaError("Meta: Facebook is limiting how fast Topsqill's ad account can make changes. It will try again on the next sync.");
     throw new MetaError(`Meta: ${e?.error_user_msg || e?.error_user_title || e?.message || res.status}`.slice(0, 280));
   }
@@ -93,6 +95,8 @@ export type MetaAd = {
   purpose: "sale" | "rent";
   /** The member's Advanced settings (objective, audience, placements, bidding); none = the defaults. */
   advanced?: Advanced | null;
+  /** The member's own audiences on Meta (already checked to be theirs): show only to / never to. */
+  audienceIds?: { include: string[]; exclude: string[] };
   /** Other headline/text versions to run as their own ads (text versions on). */
   variants?: { headline: string; primaryText: string }[];
   /** This platform's share of the whole budget - used instead of the daily budget with a lifetime budget. */
@@ -227,6 +231,10 @@ export async function metaLaunch(ctx: MetaCtx, ad: MetaAd, onStep?: (ids: Record
       geo_locations: geo,
       ...(excludedGeo ? { excluded_geo_locations: excludedGeo } : {}),
       ...adv.targeting,
+      ...(ad.audienceIds?.include.length ? { custom_audiences: ad.audienceIds.include.map((id) => ({ id })) } : {}),
+      ...(ad.audienceIds?.exclude.length ? { excluded_custom_audiences: ad.audienceIds.exclude.map((id) => ({ id })) } : {}),
+      // Showing only to the member's own audience is a firm limit, so Meta's audience expansion is off.
+      ...(ad.audienceIds?.include.length ? { targeting_automation: { advantage_audience: 0 } } : {}),
     },
   } });
   ids.adsetId = adset.id; await save();
@@ -359,6 +367,67 @@ export async function metaInterestSearch(ctx: Pick<MetaCtx, "token" | "version">
   });
   return (r.data ?? []).map((x) => ({ id: String(x.id), name: x.name, path: x.path ?? [],
     audience: x.audience_size_upper_bound ?? null }));
+}
+
+/* ------------------------------- Audiences ------------------------------- */
+
+const sha = (v: string) => createHash("sha256").update(v).digest("hex");
+/** Meta's normalisation: email trimmed + lowercased; phone digits only with country code, no leading zeros. */
+export function hashContact(c: { phone?: string | null; email?: string | null }): [string, string] | null {
+  const email = (c.email ?? "").trim().toLowerCase();
+  let phone = (c.phone ?? "").replace(/\D/g, "").replace(/^0+/, "");
+  if (phone.length === 10) phone = `91${phone}`;
+  const e = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? sha(email) : "";
+  const p = phone.length >= 11 && phone.length <= 15 ? sha(phone) : "";
+  return e || p ? [e, p] : null;
+}
+
+/** A customer-list audience on Topsqill's ad account (empty; people are added with metaAudienceUpload). */
+export async function metaCreateCustomerList(ctx: MetaCtx, name: string, description: string) {
+  return graph<{ id: string }>(ctx, `act_${ctx.adAccountId}/customaudiences`, { body: {
+    name: name.slice(0, 100), subtype: "CUSTOM", customer_file_source: "USER_PROVIDED_ONLY", description: description.slice(0, 100),
+  } });
+}
+
+/**
+ * Replaces the audience's people with these (already hashed) contacts, in batches of 10,000 that
+ * share one session. Replacing (not adding) means people who are no longer leads drop out.
+ */
+export async function metaAudienceUpload(ctx: Pick<MetaCtx, "token" | "version">, audienceId: string, rows: [string, string][]) {
+  const sessionId = Math.floor(Math.random() * 1e15);
+  const batches = Math.max(Math.ceil(rows.length / 10_000), 1);
+  let received = 0;
+  for (let i = 0; i < batches; i++) {
+    const r = await graph<{ num_received?: number }>(ctx, `${audienceId}/usersreplace`, { body: {
+      session: { session_id: sessionId, batch_seq: i + 1, last_batch_flag: i === batches - 1, estimated_num_total: rows.length },
+      payload: { schema: ["EMAIL", "PHONE"], data: rows.slice(i * 10_000, (i + 1) * 10_000) },
+    } });
+    received = r.num_received ?? received;
+  }
+  return { received };
+}
+
+/** A lookalike of one of the member's audiences: the 1-10% of people in India most like them. */
+export async function metaCreateLookalike(ctx: MetaCtx, name: string, originId: string, ratioPct: number) {
+  const ratio = Math.min(Math.max(Math.round(ratioPct), 1), 10) / 100;
+  // Until v27 Meta needs the country on the lookalike itself; from v27 it comes from the ad set.
+  const major = Number(/^v(\d+)/.exec(ctx.version)?.[1] ?? 0);
+  return graph<{ id: string }>(ctx, `act_${ctx.adAccountId}/customaudiences`, { body: {
+    name: name.slice(0, 100), subtype: "LOOKALIKE", origin_audience_id: originId,
+    lookalike_spec: major && major < 27 ? { ratio, country: "IN" } : { ratio },
+  } });
+}
+
+/** Whether Meta has finished building the audience. */
+export async function metaAudienceStatus(ctx: Pick<MetaCtx, "token" | "version">, audienceId: string) {
+  const r = await graph<{ delivery_status?: { code?: number; description?: string }; operation_status?: { code?: number; description?: string } }>(ctx, audienceId, {
+    query: { fields: "delivery_status,operation_status" },
+  });
+  return { ready: r.delivery_status?.code === 200, note: r.delivery_status?.code === 200 ? null : (r.operation_status?.description || r.delivery_status?.description || null) };
+}
+
+export async function metaDeleteAudience(ctx: Pick<MetaCtx, "token" | "version">, audienceId: string) {
+  await graph(ctx, audienceId, { method: "DELETE" });
 }
 
 /** Facebook languages matching a word (e.g. "hindi"), for language targeting. */
