@@ -1,4 +1,4 @@
-import { Body, Controller, ForbiddenException, Get, Header, Param, Patch, Post, Query, Req, UseGuards, type RawBodyRequest } from "@nestjs/common";
+import { Body, Controller, ForbiddenException, Get, Header, Param, ParseIntPipe, Patch, Post, Query, Req, UseGuards, type RawBodyRequest } from "@nestjs/common";
 import { ApiTags, ApiOperation } from "@nestjs/swagger";
 import { Type } from "class-transformer";
 import { IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, Max, MaxLength, Min, ArrayMaxSize, ValidateNested } from "class-validator";
@@ -41,6 +41,11 @@ class AdjustDto {
 class AutoOptimizeDto {
   @IsBoolean() on: boolean;
 }
+class AddToLiveDto {
+  @IsOptional() @IsInt() @Min(0) @Max(10_000_000) addInr?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(90) addDays?: number;
+}
+class VersionDto { @IsBoolean() on: boolean; }
 
 /** The member's ad wallet: balance, history, adding money, invoices. */
 @ApiTags("wallet")
@@ -102,6 +107,15 @@ export class CampaignAdsController {
 
   @Post(":id/auto-optimize") @ApiOperation({ summary: "Let the AI shift budget between Meta and Google on its own, within what's already approved" })
   autoOptimize(@CurrentUser() u: AuthUser, @Param("id") id: string, @Body() dto: AutoOptimizeDto) { return this.ads.setAutoOptimize(u.id, id, dto.on); }
+
+  @Post(":id/add-budget") @ApiOperation({ summary: "Add money and/or days to a running campaign (the extra is set aside from the wallet)" })
+  addBudget(@CurrentUser() u: AuthUser, @Param("id") id: string, @Body() dto: AddToLiveDto) { return this.ads.addToLive(u.id, id, dto.addInr ?? 0, dto.addDays ?? 0); }
+
+  @Post(":id/versions/:n") @ApiOperation({ summary: "Pause or restart one text version's ad on Facebook/Instagram" })
+  version(@CurrentUser() u: AuthUser, @Param("id") id: string, @Param("n", ParseIntPipe) n: number, @Body() dto: VersionDto) { return this.ads.setVersion(u.id, id, n, dto.on); }
+
+  @Post(":id/duplicate") @ApiOperation({ summary: "Copy this campaign into a new draft" })
+  duplicate(@CurrentUser() u: AuthUser, @Param("id") id: string) { return this.ads.duplicate(u.id, id); }
 }
 
 /** Webhooks from Razorpay (payments) and Meta (leads from our ad forms). */

@@ -8,7 +8,7 @@ import { ledger, InsufficientFunds, rupees } from "./ledger";
 import { loadAds, forgetAds, normaliseAds, type AdsSettings } from "./settings";
 import { adsSecret, clearAdsSecrets, ADS_SECRET_NAMES, secretLabel } from "./secrets";
 import { createOrder, checkoutSignatureOk, webhookSignatureOk, checkKeys } from "./razorpay";
-import { launchCampaign, indiaToday, setLive, syncCampaign, endCampaign, readyPlatforms, metaCtx, googleCtx, type Notify } from "./runner";
+import { launchCampaign, indiaToday, setLive, syncCampaign, endCampaign, readyPlatforms, metaCtx, googleCtx, liveBudgetPlan, applyLiveBudget, adVersions, setVersionLive, textVersions, type Notify } from "./runner";
 import { metaCheck, metaLead, metaInterestSearch, metaLocaleSearch } from "./meta";
 import { sanitizeAdvanced, describeAdvanced } from "../campaigns/advanced";
 import { googleCheck } from "./google";
@@ -196,10 +196,77 @@ export class AdsService {
       }),
       hasMapPin: l?.lat != null, problems,
       advanced: c.advanced ?? null, advancedSummary: describeAdvanced(c.advanced),
+      versions: await this.versionsOf(c),
     };
   }
 
-  /** The member sends the campaign for review; the budget plus fee is set aside from the wallet. */
+  /** The text versions running on Facebook/Instagram (only when there's more than one), each on or off. */
+  private async versionsOf(c: Row) {
+    if (!["active", "paused", "completed"].includes(c.status)) return [];
+    const [d] = await this.q("select external from campaign_deliveries where campaign_id = $1 and platform = 'meta' and external_campaign_id is not null order by created_at desc limit 1", [c.id]);
+    const ads = adVersions(d?.external);
+    if (ads.length < 2) return [];
+    const texts = textVersions(c.creatives ?? {});
+    const paused = new Set<number>(d.external?.pausedVersions ?? []);
+    return ads.map((a) => ({ n: a.n, headline: texts[a.n - 1]?.headline ?? null, primaryText: texts[a.n - 1]?.primaryText ?? null, on: !paused.has(a.n) }));
+  }
+
+  /**
+   * Adds money and/or days to a running or paused campaign: the extra (plus the fee) is set aside
+   * from the wallet first, then each platform gets its new budget and end date.
+   */
+  async addToLive(userId: string, id: string, addInr: number, addDays: number) {
+    const c = await this.campaign(userId, id);
+    if (c.status !== "active" && c.status !== "paused") throw new BadRequestException("Only a running or paused campaign can be topped up.");
+    addInr = Math.max(Math.round(addInr || 0), 0); addDays = Math.max(Math.round(addDays || 0), 0);
+    if (!addInr && !addDays) throw new BadRequestException("Add money, days, or both.");
+    if (Number(c.days) + addDays > 180) throw new BadRequestException("A campaign can run for at most 180 days. Duplicate it to run longer.");
+    const ds = await this.q(`select id, platform, budget_inr as "budgetInr", spend_paise as "spendPaise" from campaign_deliveries
+                              where campaign_id = $1 and status in ('live','paused') and external_campaign_id is not null`, [id]);
+    if (!ds.length) throw new BadRequestException("This campaign has no ads running to change.");
+    let plan;
+    try {
+      plan = liveBudgetPlan({ budgetInr: Number(c.budget_inr), days: Number(c.days), endsAt: new Date(c.ends_at ?? Date.now()) },
+        ds.map((d) => ({ id: String(d.id), platform: String(d.platform), budgetInr: Number(d.budgetInr), spendPaise: Number(d.spendPaise) })), addInr, addDays);
+    } catch (e) { throw new BadRequestException((e as Error).message); }
+    const hold = Math.round(addInr * 100 * (1 + Number(c.fee_pct) / 100));
+    try {
+      await inTx(this.pool, async (q) => {
+        if (hold) await ledger.hold(q, userId, id, hold, `hold:${id}:add:${Date.now()}`);
+        await q("update campaigns set budget_inr = $2, days = $3, hold_paise = hold_paise + $4, ends_at = $5, updated_at = now() where id = $1",
+          [id, plan.budgetInr, plan.days, hold, plan.endsAt]);
+      });
+    } catch (e) {
+      if (e instanceof InsufficientFunds) { const w = await ledger.balance(this.q, userId); throw new BadRequestException(`You need ${rupees(hold)} in your wallet (you have ${rupees(w.balancePaise)}). Add ${rupees(hold - w.balancePaise)} to continue.`); }
+      throw e;
+    }
+    // Money is set aside before the platforms change: if one refuses, nothing is lost - unspent money comes back when it ends.
+    const r = await applyLiveBudget(this.pool, id, plan, (c.advanced as { budgetType?: string } | null)?.budgetType === "lifetime", addDays > 0);
+    await this.q("insert into audit_log (id, actor_id, action, target_type, target_id, meta) values ($1,$2,'campaign.topped_up','campaign',$3,$4)",
+      [randomUUID(), userId, id, JSON.stringify({ addInr, addDays, hold, errors: r.errors })]).catch(() => null);
+    return { ...(await this.adsInfo(userId, id)), errors: r.errors };
+  }
+
+  /** Pauses or restarts one text version's ad. */
+  async setVersion(userId: string, id: string, n: number, on: boolean) {
+    const c = await this.campaign(userId, id);
+    if (c.status !== "active" && c.status !== "paused") throw new BadRequestException("Only a running or paused campaign's versions can be switched.");
+    try { await setVersionLive(this.pool, id, n, on); } catch (e) { throw new BadRequestException((e as Error).message); }
+    return this.adsInfo(userId, id);
+  }
+
+  /** A new draft with the same listing, texts, pictures, audience and settings (but no start date). */
+  async duplicate(userId: string, id: string) {
+    await this.campaign(userId, id);
+    const newId = randomUUID();
+    await this.q(`insert into campaigns (id, owner_id, business_id, business_listing_id, listing_id, project_id, name, city, link, extra_places, exclude_places,
+                                         advanced, goal, budget_inr, days, status, plan, creatives, forecast, platforms, media_ids, created_at, updated_at)
+                  select $2, owner_id, business_id, business_listing_id, listing_id, project_id, left(name || ' (copy)', 160), city, link, extra_places, exclude_places,
+                         nullif(coalesce(advanced, '{}'::jsonb) - 'startDate', '{}'::jsonb), goal, budget_inr, days, 'draft', plan, creatives, forecast, platforms, media_ids, now(), now()
+                    from campaigns where id = $1`, [id, newId]);
+    return { id: newId };
+  }
+
   /** Saves the campaign's Advanced settings - only while it can still be changed (draft or sent back). */
   async setAdvanced(userId: string, id: string, input: unknown) {
     const c = await this.campaign(userId, id);
@@ -236,6 +303,7 @@ export class AdsService {
     catch (e) { this.log.warn(`interest search: ${(e as Error).message}`); return { items: [], note: "Couldn't search interests right now. Try again shortly." }; }
   }
 
+  /** The member sends the campaign for review; the budget plus fee is set aside from the wallet. */
   async submit(userId: string, id: string, input: { platforms: string[]; budgetInr: number; days: number; mediaIds: string[] }) {
     const c = await this.campaign(userId, id);
     if (c.status !== "draft" && c.status !== "rejected") throw new BadRequestException("This campaign has already been sent.");

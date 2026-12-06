@@ -5,7 +5,7 @@ import { ledger, rupees } from "./ledger";
 import { loadAds, type AdsSettings } from "./settings";
 import { AudiencesService } from "./audiences.service";
 import { adsSecret } from "./secrets";
-import { metaLaunch, metaSetStatus, metaSetBudget, metaStats, metaDaily, metaBreakdowns, type MetaCtx, type DailyInsight, type BreakdownInsight } from "./meta";
+import { metaLaunch, metaSetStatus, metaSetBudget, metaUpdateAdset, metaStats, metaDaily, metaBreakdowns, type MetaCtx, type DailyInsight, type BreakdownInsight } from "./meta";
 import { googleLaunch, googleSetStatus, googleSetBudget, googleStats, googleDaily, googleBreakdowns, type GoogleCtx } from "./google";
 
 /**
@@ -204,6 +204,81 @@ export async function setLive(pool: Pool, campaignId: string, on: boolean) {
     } catch (e) { errors.push(`${d.platform}: ${(e as Error).message}`); }
   }
   return { errors };
+}
+
+const DAY = 86_400_000;
+type LiveDelivery = { id: string; platform: string; budgetInr: number; spendPaise: number };
+
+/**
+ * What adding money and/or days to a running campaign does to each platform: the extra money is
+ * split in the same proportion as the current budgets, and each platform's daily budget becomes
+ * what it has left over the days left. Throws a member-facing message when the result is too thin.
+ */
+export function liveBudgetPlan(c: { budgetInr: number; days: number; endsAt: Date }, ds: LiveDelivery[], addInr: number, addDays: number, now = Date.now()) {
+  const endsAt = new Date(c.endsAt.getTime() + addDays * DAY);
+  if (endsAt.getTime() <= now) throw new Error("This campaign's dates are over. Add days to keep it running.");
+  const daysLeft = Math.max(Math.ceil((endsAt.getTime() - now) / DAY), 1);
+  const total = ds.reduce((a, d) => a + d.budgetInr, 0);
+  const plan = ds.map((d) => {
+    const budgetInr = Math.round(d.budgetInr + (total ? addInr * (d.budgetInr / total) : addInr / ds.length));
+    const leftPaise = Math.max(budgetInr * 100 - d.spendPaise, 0);
+    return { id: d.id, platform: d.platform, budgetInr, leftPaise, dailyPaise: Math.round(leftPaise / daysLeft) };
+  });
+  const perDay = plan.reduce((a, p) => a + p.dailyPaise, 0);
+  if (perDay < 30000) throw new Error(`That leaves ${rupees(perDay)} a day for ${daysLeft} days, under the ₹300 a day the ads need. Add money too, or fewer days.`);
+  return { endsAt, daysLeft, days: c.days + addDays, budgetInr: c.budgetInr + addInr, deliveries: plan };
+}
+
+/** Puts a live-budget plan onto the platforms. One platform failing never stops the other. */
+export async function applyLiveBudget(pool: Pool, campaignId: string, plan: ReturnType<typeof liveBudgetPlan>, lifetime: boolean, extended: boolean) {
+  const q = queryOn(pool);
+  const s = await loadAds(q);
+  const errors: string[] = [];
+  for (const p of plan.deliveries) {
+    const [d] = await q<CampaignRow>("select * from campaign_deliveries where id = $1", [p.id]);
+    try {
+      if (p.platform === "meta") {
+        const ctx = await metaCtx(s);
+        if (!ctx) throw new Error("Meta isn't set up.");
+        await metaUpdateAdset(ctx, d.external?.adsetId, lifetime
+          ? { lifetimeBudgetPaise: p.budgetInr * 100, endsAt: extended ? plan.endsAt : undefined }
+          : { dailyBudgetPaise: p.dailyPaise, endsAt: extended ? plan.endsAt : undefined });
+      } else {
+        const ctx = await googleCtx(s);
+        if (!ctx) throw new Error("Google Ads isn't set up.");
+        await googleSetBudget(ctx, d.external?.budgetId, p.dailyPaise);   // Google has no end date here: the sync ends it on the day
+      }
+      await q("update campaign_deliveries set budget_inr = $2, daily_budget_paise = $3 where id = $1", [p.id, p.budgetInr, lifetime && p.platform === "meta" ? d.daily_budget_paise : p.dailyPaise]);
+    } catch (e) { errors.push(`${p.platform === "meta" ? "Facebook/Instagram" : "Google"}: ${(e as Error).message}`); }
+  }
+  return { errors };
+}
+
+/** The ads made for a Meta delivery, one per text version: version 1 is `adId`, the rest `adId_2`… */
+export function adVersions(external: Record<string, any> | null | undefined) {
+  const out: { n: number; adId: string }[] = [];
+  for (const [k, v] of Object.entries(external ?? {})) {
+    const m = /^adId(?:_(\d))?$/.exec(k);
+    if (m && typeof v === "string") out.push({ n: m[1] ? Number(m[1]) : 1, adId: v });
+  }
+  return out.sort((a, b) => a.n - b.n);
+}
+
+/** Switches one text version's ad on or off on Meta; at least one version always keeps running. */
+export async function setVersionLive(pool: Pool, campaignId: string, n: number, on: boolean) {
+  const q = queryOn(pool);
+  const [d] = await q<CampaignRow>("select * from campaign_deliveries where campaign_id = $1 and platform = 'meta' and status in ('live','paused') limit 1", [campaignId]);
+  if (!d) throw new Error("This campaign has no Facebook/Instagram ads running.");
+  const versions = adVersions(d.external);
+  const v = versions.find((x) => x.n === n);
+  if (!v) throw new Error("That version doesn't exist.");
+  const paused = new Set<number>((d.external?.pausedVersions ?? []) as number[]);
+  if (!on && versions.filter((x) => x.n !== n && !paused.has(x.n)).length === 0) throw new Error("Keep at least one version running, or pause the whole campaign instead.");
+  const ctx = await metaCtx(await loadAds(q));
+  if (!ctx) throw new Error("Meta isn't set up.");
+  await metaSetStatus(ctx, v.adId, on);
+  if (on) paused.delete(n); else paused.add(n);
+  await q("update campaign_deliveries set external = $2 where id = $1", [d.id, JSON.stringify({ ...d.external, pausedVersions: [...paused].sort() })]);
 }
 
 /**

@@ -291,6 +291,18 @@ export async function metaSetBudget(ctx: Pick<MetaCtx, "token" | "version">, ads
   await graph(ctx, adsetId, { body: { daily_budget: Math.max(Math.round(dailyBudgetPaise), 10000) } });
 }
 
+/**
+ * Changes a running ad set: a new daily or lifetime budget (never below Meta's floor), and/or a later
+ * end date. REQUIRES_META_API_VALIDATION: Meta refuses a lifetime budget below what's already spent.
+ */
+export async function metaUpdateAdset(ctx: Pick<MetaCtx, "token" | "version">, adsetId: string, u: { dailyBudgetPaise?: number; lifetimeBudgetPaise?: number; endsAt?: Date }) {
+  const body: Record<string, unknown> = {};
+  if (u.lifetimeBudgetPaise != null) body.lifetime_budget = Math.max(Math.round(u.lifetimeBudgetPaise), 10000);
+  else if (u.dailyBudgetPaise != null) body.daily_budget = Math.max(Math.round(u.dailyBudgetPaise), 10000);
+  if (u.endsAt) body.end_time = u.endsAt.toISOString();
+  if (Object.keys(body).length) await graph(ctx, adsetId, { body });
+}
+
 /** Results so far, all time. Spend comes back in rupees as text. */
 export async function metaStats(ctx: Pick<MetaCtx, "token" | "version">, campaignId: string) {
   const r = await graph<{ data?: InsightRow[] }>(ctx, `${campaignId}/insights`, {

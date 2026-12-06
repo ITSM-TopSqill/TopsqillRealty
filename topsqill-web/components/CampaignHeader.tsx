@@ -9,7 +9,8 @@ const LABEL: Record<string, string> = { draft: "Draft", review: "In review", rej
 
 /**
  * The campaign's name and status, with Rename and Delete while it's still a
- * draft or was rejected (nothing is running yet, so nothing else is affected).
+ * draft or was rejected (nothing is running yet, so nothing else is affected),
+ * and Duplicate at any stage (a new draft with the same ads and settings).
  */
 export function CampaignHeader({ id, name: initial, status }: { id: string; name: string; status: string }) {
   const router = useRouter();
@@ -35,6 +36,12 @@ export function CampaignHeader({ id, name: initial, status }: { id: string; name
     catch (e) { alert((e as Error).message); setBusy(false); }
   }
 
+  async function duplicate() {
+    setBusy(true);
+    try { const r = await clientApi<{ id: string }>(`/v1/campaigns/${id}/duplicate`, { method: "POST" }); router.push(`/campaigns/${r.id}`); }
+    catch (e) { alert((e as Error).message); setBusy(false); }
+  }
+
   return (
     <div style={{ minWidth: 0 }}>
       {editing ? (
@@ -50,6 +57,7 @@ export function CampaignHeader({ id, name: initial, status }: { id: string; name
           {canEdit ? <button className="btn btn-g sm" onClick={() => setEditing(true)} aria-label="Rename campaign">✏️</button> : null}
           <span className="pill" style={{ background: `color-mix(in srgb,${CAMPAIGN_COLOR[status]} 16%,transparent)`, color: CAMPAIGN_COLOR[status] }}>{LABEL[status] ?? status}</span>
           {canEdit ? <button className="btn btn-g sm" onClick={remove} disabled={busy} style={{ color: "var(--red)" }}>{busy ? "…" : "🗑 Delete"}</button> : null}
+          <button className="btn btn-g sm" onClick={duplicate} disabled={busy} title="Make a new draft with the same ads, audience and settings">⧉ Duplicate</button>
         </div>
       )}
     </div>

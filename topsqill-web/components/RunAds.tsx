@@ -16,6 +16,7 @@ type Info = {
   results: { spendInr: number; clicks: number; impressions: number; leads: number; qualifiedLeads: number; costPerQualifiedLeadInr: number | null };
   deliveries: { platform: string; status: string; error?: string | null; stats?: Record<string, number>; spendPaise: number; budgetInr: number; syncedAt?: string | null }[];
   photos: { id: string; kind: string; thumb: string | null }[]; hasMapPin: boolean; problems: string[]; errors?: string[];
+  versions?: { n: number; headline: string | null; primaryText: string | null; on: boolean }[];
 };
 const PLATFORM = { meta: { name: "Facebook and Instagram", icon: "📘", note: "Lead form ads: people send their name and number without leaving the app." },
   google: { name: "Google Search", icon: "🔎", note: "Shows when people search for homes in this locality." } } as const;
@@ -38,6 +39,9 @@ export function RunAds({ campaignId, budgetInr, days, listingId, listingMediaIds
   const [agree, setAgree] = useState(false);
   const [uploads, setUploads] = useState<UploadedItem[]>([]);
   const [showUploader, setShowUploader] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [addInr, setAddInr] = useState(0);
+  const [addDays, setAddDays] = useState(0);
   const [attaching, setAttaching] = useState(false);
   const listingMediaRef = useRef(listingMediaIds);
   const attached = useRef(new Set<string>());
@@ -136,6 +140,55 @@ export function RunAds({ campaignId, budgetInr, days, listingId, listingMediaIds
             </div>
           ))}
         </div>
+        {s !== "completed" ? (
+          <div style={{ marginTop: 12 }}>
+            {!adding ? (
+              <button className="btn btn-o sm" disabled={!!busy} onClick={() => setAdding(true)}>+ Add money or days</button>
+            ) : (
+              <div style={{ padding: "10px 12px", background: "var(--soft)", borderRadius: 12, display: "grid", gap: 8 }}>
+                <b className="small">Keep it going</b>
+                <div className="row" style={{ gap: 12, flexWrap: "wrap" }}>
+                  <label className="small" style={{ display: "grid", gap: 4 }}>Add money (₹)
+                    <input type="number" min={0} step={500} value={addInr || ""} placeholder="0" onChange={(e) => setAddInr(Math.max(Number(e.target.value) || 0, 0))} style={{ width: 140 }} />
+                  </label>
+                  <label className="small" style={{ display: "grid", gap: 4 }}>Add days
+                    <input type="number" min={0} max={90} value={addDays || ""} placeholder="0" onChange={(e) => setAddDays(Math.min(Math.max(Math.round(Number(e.target.value) || 0), 0), 90))} style={{ width: 100 }} />
+                  </label>
+                </div>
+                <p className="small muted" style={{ margin: 0 }}>
+                  {addInr ? <>{rs(Math.round(addInr * 100 * (1 + info.feePct / 100)))} will be set aside{info.feePct ? ` (incl. ${info.feePct}% fee)` : ""} · your wallet has {rs(info.wallet.balancePaise)}. </> : null}
+                  {addDays ? <>The ads run {addDays} more day{addDays === 1 ? "" : "s"}. </> : null}
+                  The daily budget is reset so what&apos;s left lasts until the end date. Anything unspent comes back when it ends.
+                </p>
+                <div className="row" style={{ gap: 8 }}>
+                  <button className="btn btn-ai sm" disabled={!!busy || (!addInr && !addDays)}
+                    onClick={async () => { await act("add-budget", { addInr, addDays }); setAdding(false); setAddInr(0); setAddDays(0); }}>{busy === "add-budget" ? "Updating the ads…" : "Apply"}</button>
+                  <button className="btn btn-g sm" disabled={!!busy} onClick={() => { setAdding(false); setAddInr(0); setAddDays(0); }}>Cancel</button>
+                </div>
+              </div>
+            )}
+          </div>
+        ) : null}
+        {info.versions?.length ? (
+          <div style={{ marginTop: 12 }}>
+            <b className="small">Text versions on Facebook and Instagram</b>
+            <p className="small muted" style={{ margin: "2px 0 6px" }}>Pause one that isn&apos;t working; the others keep running. &ldquo;Who the ads reached&rdquo; below shows each version&apos;s results.</p>
+            <div className="col" style={{ gap: 6 }}>
+              {info.versions.map((v) => (
+                <div key={v.n} className="row small" style={{ gap: 8, alignItems: "center", flexWrap: "wrap", borderTop: "1px solid var(--line)", paddingTop: 6 }}>
+                  <span className="pill" style={{ fontSize: 11 }}>Version {v.n}</span>
+                  <span style={{ flex: 1, minWidth: 180 }}><b>{v.headline ?? "—"}</b>{v.primaryText ? <span className="muted"> · {v.primaryText.slice(0, 90)}{v.primaryText.length > 90 ? "…" : ""}</span> : null}</span>
+                  <span className="muted">{v.on ? "Running" : "Paused"}</span>
+                  {s !== "completed" ? (
+                    <button className="btn btn-g sm" disabled={!!busy || (v.on && info.versions!.filter((x) => x.on).length < 2)}
+                      title={v.on && info.versions!.filter((x) => x.on).length < 2 ? "At least one version keeps running" : undefined}
+                      onClick={() => act(`versions/${v.n}`, { on: !v.on })}>{busy === `versions/${v.n}` ? "…" : v.on ? "Pause" : "Restart"}</button>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : null}
         {s !== "completed" && info.deliveries.filter((d) => d.status === "live").length > 1 ? (
           <div className="row" style={{ gap: 8, alignItems: "flex-start", marginTop: 12, padding: "10px 12px", background: "var(--soft)", borderRadius: 12 }}>
             <input id="auto-optimize" type="checkbox" checked={info.autoOptimize} disabled={!!busy}
