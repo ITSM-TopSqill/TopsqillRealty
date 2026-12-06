@@ -43,6 +43,8 @@ Principle: extend, don't rebuild. Every phase keeps the guided studio, wallet, a
 - Editable ad sets/ads tables once more than one exists per campaign.
 
 **Phase 4 — Conversion data**
+- ✅ Slice 1 (2026-12-06): **Conversion Leads** (`conversion_events`, migration 0053; `src/ads/conversions.ts`): a lead from a Meta lead form is sent to Topsqill's CRM dataset as "Lead", and each later CRM stage as "Contacted" / "Site Visit" / "Negotiation" / "Converted" (`action_source: system_generated`, raw `lead_id`, hashed email/phone, `event_source: crm`, `lead_event_source: Topsqill`). Once per lead per stage, within Meta's 28 days, sent by the 15-minute worker, dropped after 7 days, 5 tries. Admin → Ads: CRM dataset id, test event code, optional `meta-capi-token`, and sent/failed counts. One-time admin step in Events Manager (connect CRM dataset, share with the ad account, choose stages). REQUIRES_META_API_VALIDATION: whether the system user token can post to the CRM dataset (else set `meta-capi-token`); the API value for the "Conversion Leads" optimisation goal isn't documented, so ad sets keep today's goal until verified.
+- Next: browser Pixel with consent + server Lead/ViewContent events (dedup by `event_id`), site-visitor retargeting audiences, deal value on booked leads for revenue/ROAS.
 - Meta Pixel + Conversions API (datasets), standard/custom events, dedup; CRM stage changes sent back as conversion leads; revenue/ROAS.
 - Meta split tests (ad studies); catalogue + dynamic product ads for e-commerce members.
 

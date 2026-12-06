@@ -4,6 +4,7 @@ import { inTx, queryOn, type Q } from "./db";
 import { ledger, rupees } from "./ledger";
 import { loadAds, type AdsSettings } from "./settings";
 import { AudiencesService } from "./audiences.service";
+import { flushConversions } from "./conversions";
 import { adsSecret } from "./secrets";
 import { metaLaunch, metaSetStatus, metaSetBudget, metaUpdateAdset, metaStats, metaDaily, metaBreakdowns, type MetaCtx, type DailyInsight, type BreakdownInsight } from "./meta";
 import { googleLaunch, googleSetStatus, googleSetBudget, googleStats, googleDaily, googleBreakdowns, type GoogleCtx } from "./google";
@@ -485,6 +486,7 @@ export async function launchDue(pool: Pool, notify?: Notify) {
 export async function syncAll(pool: Pool, notify?: Notify) {
   const q = queryOn(pool);
   await launchDue(pool, notify).catch(() => null);
+  await flushConversions(pool).catch(() => null);
   const rows = await q<{ id: string }>(`select id from campaigns
      where status in ('active','paused') or (status = 'completed' and launched_at is not null and ends_at > now() - interval '3 days')`);
   let done = 0;

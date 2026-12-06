@@ -2,7 +2,8 @@ import { Injectable, Inject, NotFoundException, ForbiddenException } from "@nest
 import { and, desc, eq, gte, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import { DB, DB_READ, type Database } from "../db/db.module";
 import { leads, leadActivities, listings, users, businesses, businessListings } from "../db/schema";
-import { campaigns } from "../db/schema";
+import { campaigns, conversionEvents } from "../db/schema";
+import { conversionFor } from "../ads/conversions";
 import { realtyBusinessFor } from "../business/realty-business";
 import { NotificationsService } from "../notifications/notifications.service";
 import { CacheService } from "../redis/redis.module";
@@ -257,6 +258,9 @@ export class LeadsService {
     const lead = await this.get(userId, id);
     await this.db.update(leads).set({ stage, lastActivityAt: new Date(), updatedAt: new Date() }).where(eq(leads.id, id));
     await this.addActivity(id, userId, "stage", `Moved from ${lead.stage.replace("_", " ")} to ${stage.replace("_", " ")}`);
+    // A lead from a Facebook/Instagram form: tell Meta it reached this stage (sent by the worker).
+    const conv = conversionFor(lead, stage);
+    if (conv) await this.db.insert(conversionEvents).values(conv).onConflictDoNothing().catch(() => null);
     await this.cache.invalidate(`leadstats:${lead.ownerId}`);
     return { ok: true, stage };
   }

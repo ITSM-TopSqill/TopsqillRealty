@@ -12,6 +12,7 @@ import { launchCampaign, indiaToday, setLive, syncCampaign, endCampaign, readyPl
 import { metaCheck, metaLead, metaInterestSearch, metaLocaleSearch } from "./meta";
 import { sanitizeAdvanced, describeAdvanced } from "../campaigns/advanced";
 import { googleCheck } from "./google";
+import { queueConversion, conversionStats } from "./conversions";
 
 type Row = Record<string, any>;
 
@@ -452,7 +453,7 @@ export class AdsService {
   async adminSettings() {
     const s = await loadAds(this.q);
     const secrets = Object.fromEntries(await Promise.all(ADS_SECRET_NAMES.map(async (n) => [n, { set: !!(await adsSecret(n)), id: secretLabel(n) }])));
-    return { settings: s, secrets };
+    return { settings: s, secrets, conversions: await conversionStats(this.q).catch(() => null) };
   }
 
   async saveSettings(adminId: string, patch: Partial<AdsSettings>) {
@@ -550,6 +551,8 @@ export class AdsService {
             ...(d.listing_id ? {} : { businessId: d.business_id ?? undefined, businessListingId: d.business_listing_id ?? undefined }),
           });
           await this.q("update leads set campaign_id = $2 where id = $1", [row.id, d.campaign_id]);
+          // Conversion Leads: Meta's first stage for this lead ("Lead"); later stages follow from the CRM.
+          await queueConversion(this.q, { id: row.id, ownerId: d.owner_id, source: "meta", externalId: lead.id, campaignId: d.campaign_id, createdAt: (row as { createdAt?: Date }).createdAt ?? new Date() }, "new").catch(() => null);
           await this.q(`update campaigns set leads_count = (select count(*) from leads where campaign_id = $1),
                         qualified_count = (select count(*) filter (where qualified) from leads where campaign_id = $1), updated_at = now() where id = $1`, [d.campaign_id]);
         } catch (e) { this.log.warn(`meta lead ${v.leadgen_id}: ${(e as Error).message}`); }

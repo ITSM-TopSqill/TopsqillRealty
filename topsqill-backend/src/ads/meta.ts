@@ -24,18 +24,18 @@ let retryDelaysMs = [1000, 4000];
 export function setMetaRetryDelays(ms: number[]) { retryDelaysMs = ms; }
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-async function graph<T = any>(ctx: Pick<MetaCtx, "token" | "version">, path: string, init: { method?: "GET" | "POST" | "DELETE"; body?: Record<string, unknown>; query?: Record<string, string> } = {}): Promise<T> {
+async function graph<T = any>(ctx: Pick<MetaCtx, "token" | "version">, path: string, init: { method?: "GET" | "POST" | "DELETE"; body?: Record<string, unknown>; raw?: string; query?: Record<string, string> } = {}): Promise<T> {
   const url = new URL(`https://graph.facebook.com/${ctx.version}/${path.replace(/^\//, "")}`);
   for (const [k, v] of Object.entries(init.query ?? {})) url.searchParams.set(k, v);
-  const method = init.method ?? (init.body ? "POST" : "GET");
+  const method = init.method ?? (init.body || init.raw ? "POST" : "GET");
   for (let attempt = 0; ; attempt++) {
     const last = attempt >= retryDelaysMs.length;
     let res: Response;
     try {
       res = await fetch(url, {
         method,
-        headers: { authorization: `Bearer ${ctx.token}`, ...(init.body ? { "content-type": "application/json" } : {}) },
-        body: init.body ? JSON.stringify(init.body) : undefined,
+        headers: { authorization: `Bearer ${ctx.token}`, ...(init.body || init.raw ? { "content-type": "application/json" } : {}) },
+        body: init.raw ?? (init.body ? JSON.stringify(init.body) : undefined),
       });
     } catch (err) {
       // A dropped connection on a create may still have created the object, so only reads are retried.
@@ -458,3 +458,24 @@ export async function metaLead(ctx: Pick<MetaCtx, "token" | "version">, leadgenI
   const answers = Object.fromEntries(Object.entries(f).filter(([k, v]) => !known.has(k) && v));
   return { id: r.id, formId: r.form_id ?? null, campaignId: r.campaign_id ?? null, name: f.full_name || f.name || "", phone: f.phone_number || f.phone || "", email: f.email || "", timeline: f.timeline || "", answers };
 }
+
+/* ------------------------- Conversion Leads (CRM) ------------------------- */
+
+/**
+ * One CRM stage event for a lead from a Meta lead form, in Meta's Conversion Leads format. Built as
+ * text because Meta wants `lead_id` as a JSON number and a 16-17 digit id doesn't survive a JS number.
+ */
+export function crmEventBody(e: { eventName: string; eventTime: Date; metaLeadId: string; phone?: string | null; email?: string | null; testCode?: string }) {
+  if (!/^\d{10,20}$/.test(e.metaLeadId)) throw new MetaError("Meta: that lead has no valid Facebook lead id.");
+  const h = hashContact({ phone: e.phone, email: e.email });
+  const user = [`"lead_id":${e.metaLeadId}`, ...(h?.[0] ? [`"em":[${JSON.stringify(h[0])}]`] : []), ...(h?.[1] ? [`"ph":[${JSON.stringify(h[1])}]`] : [])];
+  const event = `{"event_name":${JSON.stringify(e.eventName)},"event_time":${Math.floor(e.eventTime.getTime() / 1000)},"action_source":"system_generated",`
+    + `"user_data":{${user.join(",")}},"custom_data":{"event_source":"crm","lead_event_source":"Topsqill"}}`;
+  return `{"data":[${event}]${e.testCode ? `,"test_event_code":${JSON.stringify(e.testCode)}` : ""}}`;
+}
+
+/** Sends one CRM event to Topsqill's CRM dataset. */
+export async function metaSendCrmEvent(ctx: Pick<MetaCtx, "token" | "version">, datasetId: string, body: string) {
+  return graph<{ events_received?: number; fbtrace_id?: string }>(ctx, `${datasetId}/events`, { raw: body });
+}
+

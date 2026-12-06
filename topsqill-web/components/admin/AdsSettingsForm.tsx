@@ -5,12 +5,13 @@ import { clientApi } from "@/lib/api";
 
 type S = {
   enabled: boolean; feePct: number; gstPct: number; minTopupInr: number; minCampaignInr: number;
-  meta: { adAccountId: string; pageId: string; instagramUserId: string; housingCategory: boolean; apiVersion: string; radiusKm: number; webhookVerifyToken: string };
+  meta: { adAccountId: string; pageId: string; instagramUserId: string; housingCategory: boolean; apiVersion: string; radiusKm: number; webhookVerifyToken: string; crmDatasetId?: string; crmTestEventCode?: string };
   google: { customerId: string; loginCustomerId: string; apiVersion: string; radiusKm: number };
   razorpay: { keyId: string };
   business: { name: string; gstin: string; address: string; stateCode: string; sac: string; email: string };
 };
-export type AdsAdmin = { settings: S; secrets: Record<string, { set: boolean; id: string }> };
+export type AdsAdmin = { settings: S; secrets: Record<string, { set: boolean; id: string }>;
+  conversions?: { last30: Record<string, number>; lastError: string | null; lastSentAt: string | null } | null };
 type Check = Record<string, { ok: boolean; error?: string; [k: string]: unknown }>;
 
 const SECRET_HELP: Record<string, string> = {
@@ -19,6 +20,7 @@ const SECRET_HELP: Record<string, string> = {
   "google-ads-oauth": 'JSON: {"client_id":"…","client_secret":"…","refresh_token":"…"}',
   "razorpay-key-secret": "Razorpay key secret (Settings → API keys)",
   "razorpay-webhook-secret": "The secret you type when adding the Razorpay webhook",
+  "meta-capi-token": "Optional: the CRM dataset's Conversions API token (Events Manager → Settings). Without it the Meta system user token is used",
 };
 
 function Field({ label, children, hint }: { label: string; children: React.ReactNode; hint?: string }) {
@@ -95,6 +97,26 @@ export function AdsSettingsForm({ initial, apiBase }: { initial: AdsAdmin; apiBa
           <span>Declare Meta&apos;s <b>Housing</b> special ad category. Meta requires it in some countries; with it, ads can&apos;t target by age and need an area of at least 25 km. Turn it on if Meta rejects ads for not declaring it.</span>
         </label>
         <p className="small muted" style={{ margin: 0 }}>Leads webhook (Meta app → Webhooks → Page → <b>leadgen</b>): <code>{apiBase}/v1/ads/meta/webhook</code></p>
+      </div>
+
+      <div style={box}>
+        <b>Lead quality feedback to Meta (Conversion Leads)</b>
+        <p className="small muted" style={{ margin: 0 }}>
+          When a member moves a lead from a Facebook/Instagram form to Contacted, Site visit, Negotiation or Booked, Topsqill tells Meta (hashed contact details and Meta&apos;s own lead id only).
+          Meta then learns which people become real buyers. Set up once: Events Manager → Connect data sources → <b>CRM</b> → Manual code, share the dataset with Topsqill&apos;s ad account,
+          and after the first events arrive (about a day) pick the sales stages and the stage to optimise for. Empty = off.
+        </p>
+        <div style={grid}>
+          <Field label="CRM dataset id" hint="Events Manager → the CRM dataset → Settings"><input value={s.meta.crmDatasetId ?? ""} onChange={(e) => sub("meta", "crmDatasetId", e.target.value)} /></Field>
+          <Field label="Test event code" hint="Only while testing (Events Manager → Test events). Clear it to go live."><input value={s.meta.crmTestEventCode ?? ""} onChange={(e) => sub("meta", "crmTestEventCode", e.target.value.trim())} placeholder="TEST…" /></Field>
+        </div>
+        {initial.conversions ? (
+          <p className="small" style={{ margin: 0 }}>
+            Last 30 days: <b>{initial.conversions.last30.sent ?? 0}</b> sent · {initial.conversions.last30.pending ?? 0} waiting · {initial.conversions.last30.failed ?? 0} failed · {initial.conversions.last30.skipped ?? 0} too old
+            {initial.conversions.lastSentAt ? <span className="muted"> · last sent {new Date(initial.conversions.lastSentAt).toLocaleString("en-IN")}</span> : null}
+            {initial.conversions.lastError ? <span className="error"> · last error: {initial.conversions.lastError}</span> : null}
+          </p>
+        ) : null}
       </div>
 
       <div style={box}>

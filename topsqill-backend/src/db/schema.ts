@@ -707,6 +707,23 @@ export const campaignDeliveries = pgTable("campaign_deliveries", {
  * leave Topsqill) or a lookalike of one. Lives on Topsqill's Meta ad account; only its owner's
  * campaigns may use it.
  */
+/** Lead-stage events for Meta's Conversion Leads (one per lead per stage), sent by the worker. */
+export const conversionEvents = pgTable("conversion_events", {
+  id: varchar("id", { length: 36 }).primaryKey(),
+  leadId: varchar("lead_id", { length: 36 }).notNull(),
+  ownerId: varchar("owner_id", { length: 36 }).notNull(),
+  campaignId: varchar("campaign_id", { length: 36 }),
+  stage: varchar("stage", { length: 20 }).notNull(),
+  eventName: varchar("event_name", { length: 40 }).notNull(),
+  metaLeadId: varchar("meta_lead_id", { length: 24 }).notNull(),
+  eventTime: timestamp("event_time", { withTimezone: true }).notNull().defaultNow(),
+  status: varchar("status", { length: 12 }).notNull().default("pending"),
+  attempts: smallint("attempts").notNull().default(0),
+  error: varchar("error", { length: 300 }),
+  sentAt: timestamp("sent_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => ({ leadStageUq: uniqueIndex("conversion_events_lead_stage_uq").on(t.leadId, t.stage) }));
+
 export const adAudiences = pgTable("ad_audiences", {
   id: varchar("id", { length: 36 }).primaryKey(),
   ownerId: varchar("owner_id", { length: 36 }).notNull(),

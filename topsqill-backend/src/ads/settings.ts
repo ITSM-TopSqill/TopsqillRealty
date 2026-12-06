@@ -10,7 +10,9 @@ export type AdsSettings = {
   gstPct: number;            // GST charged on wallet top-ups
   minTopupInr: number;
   minCampaignInr: number;
-  meta: { adAccountId: string; pageId: string; instagramUserId: string; housingCategory: boolean; apiVersion: string; radiusKm: number; webhookVerifyToken: string };
+  meta: { adAccountId: string; pageId: string; instagramUserId: string; housingCategory: boolean; apiVersion: string; radiusKm: number; webhookVerifyToken: string;
+    /** Conversion Leads: the CRM dataset that lead stages are sent to (empty = off), and Events Manager's test code while trying it. */
+    crmDatasetId: string; crmTestEventCode: string };
   google: { customerId: string; loginCustomerId: string; apiVersion: string; radiusKm: number };
   razorpay: { keyId: string };
   business: { name: string; gstin: string; address: string; stateCode: string; sac: string; email: string };
@@ -18,7 +20,7 @@ export type AdsSettings = {
 
 export const DEFAULT_ADS: AdsSettings = {
   enabled: false, feePct: 0, gstPct: 18, minTopupInr: 2000, minCampaignInr: 5000,
-  meta: { adAccountId: "", pageId: "", instagramUserId: "", housingCategory: false, apiVersion: "v25.0", radiusKm: 10, webhookVerifyToken: "" },
+  meta: { adAccountId: "", pageId: "", instagramUserId: "", housingCategory: false, apiVersion: "v25.0", radiusKm: 10, webhookVerifyToken: "", crmDatasetId: "", crmTestEventCode: "" },
   google: { customerId: "", loginCustomerId: "", apiVersion: "v24", radiusKm: 10 },
   razorpay: { keyId: "" },
   business: { name: "Topsqill", gstin: "", address: "", stateCode: "", sac: "", email: "" },
@@ -36,6 +38,8 @@ export function normaliseAds(v: Partial<AdsSettings> | null | undefined): AdsSet
   s.meta.adAccountId = digits(s.meta.adAccountId);
   s.meta.pageId = digits(s.meta.pageId);
   s.meta.instagramUserId = digits(s.meta.instagramUserId);
+  s.meta.crmDatasetId = digits(s.meta.crmDatasetId);
+  s.meta.crmTestEventCode = String(s.meta.crmTestEventCode ?? "").trim().slice(0, 40);
   s.google.customerId = digits(s.google.customerId);
   s.google.loginCustomerId = digits(s.google.loginCustomerId);
   s.feePct = Math.min(Math.max(Number(s.feePct) || 0, 0), 50);
