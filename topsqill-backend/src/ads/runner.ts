@@ -6,7 +6,7 @@ import { loadAds, type AdsSettings } from "./settings";
 import { AudiencesService } from "./audiences.service";
 import { flushConversions } from "./conversions";
 import { adsSecret } from "./secrets";
-import { metaLaunch, metaSetStatus, metaSetBudget, metaUpdateAdset, metaStats, metaDaily, metaBreakdowns, type MetaCtx, type DailyInsight, type BreakdownInsight } from "./meta";
+import { metaLaunch, metaCleanupPartial, metaSetStatus, metaSetBudget, metaUpdateAdset, metaStats, metaDaily, metaBreakdowns, type MetaCtx, type DailyInsight, type BreakdownInsight } from "./meta";
 import { googleLaunch, googleSetStatus, googleSetBudget, googleStats, googleDaily, googleBreakdowns, type GoogleCtx } from "./google";
 
 /**
@@ -133,6 +133,12 @@ export async function launchCampaign(pool: Pool, campaignId: string) {
       results.push({ platform, status: "live" });
     } catch (e) {
       const msg = (e as Error).message.slice(0, 300);
+      if (platform === "meta") {
+        // Don't leave a half-built campaign and a stray lead form on Meta: every retry would add another.
+        const [d] = await q<{ external: Record<string, string> | null }>("select external from campaign_deliveries where id = $1", [deliveryId]);
+        const ctx = await metaCtx(s);
+        if (ctx) await metaCleanupPartial(ctx, d?.external);
+      }
       await q("update campaign_deliveries set status = 'failed', error = $2 where id = $1", [deliveryId, msg]);
       results.push({ platform, status: "failed", error: msg });
     }

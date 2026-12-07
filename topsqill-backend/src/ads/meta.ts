@@ -223,10 +223,11 @@ export async function metaLaunch(ctx: MetaCtx, ad: MetaAd, onStep?: (ids: Record
   const radius = housing ? Math.max(ad.place.radiusKm, 25) : ad.place.radiusKm;   // housing ads need a wider area
   let geo: Record<string, unknown>;
   if (ad.place.lat != null && ad.place.lng != null) {
-    geo = { custom_locations: [{ latitude: ad.place.lat, longitude: ad.place.lng, radius, distance_unit: "kilometer" }] };
+    geo = { custom_locations: [{ latitude: ad.place.lat, longitude: ad.place.lng, radius: Math.min(Math.max(radius, 1), 80), distance_unit: "kilometer" }] };
   } else {
     const key = await cityKey(ctx, ad.place.city);
-    geo = key ? { cities: [{ key, radius: Math.min(radius, 80), distance_unit: "kilometer" }] } : { countries: ["IN"] };
+    // Meta only takes 17-80 km (10-50 miles) around a city; a smaller setting is rounded up to its minimum.
+    geo = key ? { cities: [{ key, radius: Math.min(Math.max(radius, 17), 80), distance_unit: "kilometer" }] } : { countries: ["IN"] };
   }
   // Extra localities targeted alongside the primary point/city (India has no postal-code
   // targeting on Meta, so each extra locality is its own point+radius, same as the primary one).
@@ -299,6 +300,19 @@ export async function metaLaunch(ctx: MetaCtx, ad: MetaAd, onStep?: (ids: Record
   // Then switch everything on (a test launch leaves it all paused).
   if (!ctx.testLaunch) for (const id of [...adIds, adset.id, campaign.id]) await graph(ctx, id, { body: { status: "ACTIVE" } });
   return ids;
+}
+
+/**
+ * Removes what a launch built before it failed: the campaign (Meta deletes its ad sets and ads with it)
+ * and the lead form (forms can't be deleted, only archived). Best effort: a retry starts clean either way.
+ */
+export async function metaCleanupPartial(ctx: MetaCtx, partial: Record<string, string> | null | undefined) {
+  if (!partial) return;
+  if (partial.campaignId) await graph(ctx, partial.campaignId, { method: "DELETE" }).catch(() => null);
+  if (partial.formId) {
+    const pToken = await pageToken(ctx).catch(() => null);
+    if (pToken) await graph({ token: pToken, version: ctx.version }, partial.formId, { body: { status: "ARCHIVED" } }).catch(() => null);
+  }
 }
 
 /** Pause, resume or stop. A stopped campaign is paused (Meta keeps its results). */

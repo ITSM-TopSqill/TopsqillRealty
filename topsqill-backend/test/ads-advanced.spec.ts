@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { metaLaunch, setMetaRetryDelays } from "../src/ads/meta";
+import { metaLaunch, metaCleanupPartial, setMetaRetryDelays } from "../src/ads/meta";
 import { sanitizeAdvanced, metaFields, describeAdvanced } from "../src/campaigns/advanced";
 import { formAnswersNote } from "../src/ads/ads.service";
 import { textVersions } from "../src/ads/runner";
@@ -47,6 +47,37 @@ describe("metaFields defaults", () => {
     expect(f.campaignObjective).toBe("OUTCOME_LEADS");
     expect(f.adset).toEqual({ optimization_goal: "LEAD_GENERATION", billing_event: "IMPRESSIONS", destination_type: "ON_AD", bid_strategy: "LOWEST_COST_WITHOUT_CAP" });
     expect(f.targeting).toEqual({ age_min: 25, publisher_platforms: ["facebook", "instagram"], targeting_automation: { advantage_audience: 1 } });
+  });
+});
+
+describe("city targeting and failed launches", () => {
+  it("keeps a city radius inside Meta's 17-80 km", async () => {
+    calls = [];
+    vi.stubGlobal("fetch", async (url: string | URL, init?: RequestInit) => {
+      const u = String(url);
+      calls.push({ url: u, body: init?.body ? JSON.parse(String(init.body)) : null });
+      if (u.includes("adgeolocation")) return new Response(JSON.stringify({ data: [{ key: "1035921", name: "Mumbai", type: "city" }] }));
+      if (u.includes("fields=access_token")) return new Response(JSON.stringify({ access_token: "page-token" }));
+      return new Response(JSON.stringify({ id: `id${++n}` }));
+    });
+    await metaLaunch(ctx, { ...ad, place: { lat: null, lng: null, city: "Mumbai", radiusKm: 10 } });
+    const adset = calls.find((c) => c.url.includes("/adsets"))!;
+    const t = typeof adset.body.targeting === "string" ? JSON.parse(adset.body.targeting) : adset.body.targeting;
+    expect(t.geo_locations.cities[0].radius).toBe(17);
+  });
+  it("removes the half-built campaign and archives the form", async () => {
+    calls = [];
+    const del: string[] = [];
+    vi.stubGlobal("fetch", async (url: string | URL, init?: RequestInit) => {
+      const u = String(url);
+      if (init?.method === "DELETE") del.push(u);
+      calls.push({ url: u, body: init?.body ? JSON.parse(String(init.body)) : null });
+      if (u.includes("fields=access_token")) return new Response(JSON.stringify({ access_token: "page-token" }));
+      return new Response(JSON.stringify({ success: true }));
+    });
+    await metaCleanupPartial(ctx, { formId: "f1", campaignId: "c9" });
+    expect(del.some((u) => u.includes("/c9"))).toBe(true);
+    expect(calls.find((c) => c.url.includes("/f1"))?.body).toMatchObject({ status: "ARCHIVED" });
   });
 });
 
