@@ -58,14 +58,15 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
 
       {f ? (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))", gap: 12, marginBottom: 16 }}>
-          {[
-            ["People reached", compact(f.reach)], ["Leads", String(c.status === "draft" ? f.leads : c.leadsCount)],
-            ["Qualified", String(c.status === "draft" ? f.qualified : c.qualifiedCount)],
-            ["Cost per lead", inr(c.status === "draft" ? f.costPerLead : (c.leadsCount ? Math.round(c.spendInr / c.leadsCount) : 0))],
-            ["Cost per qualified lead", inr(c.status === "draft" ? f.costPerQualifiedLead : (c.qualifiedCount ? Math.round(c.spendInr / c.qualifiedCount) : 0))],
-          ].map(([k, v], i) => (
+          {([
+            // Reach is only ever the forecast (results come from the platforms as impressions); a cost with nothing to divide is "—".
+            ["People reached", compact(f.reach), true], ["Leads", String(c.status === "draft" ? f.leads : c.leadsCount), c.status === "draft"],
+            ["Qualified", String(c.status === "draft" ? f.qualified : c.qualifiedCount), c.status === "draft"],
+            ["Cost per lead", c.status === "draft" ? inr(f.costPerLead) : (c.leadsCount && c.spendInr ? inr(Math.round(c.spendInr / c.leadsCount)) : "—"), c.status === "draft"],
+            ["Cost per qualified lead", c.status === "draft" ? inr(f.costPerQualifiedLead) : (c.qualifiedCount && c.spendInr ? inr(Math.round(c.spendInr / c.qualifiedCount)) : "—"), c.status === "draft"],
+          ] as [string, string, boolean][]).map(([k, v, forecast], i) => (
             <div key={k} className="card pad" style={i === 1 ? { background: "var(--brand)", color: "#fff", border: 0 } : undefined}>
-              <div className="small" style={{ fontWeight: 700, opacity: .85 }}>{c.status === "draft" ? `Forecast: ${k.toLowerCase()}` : k}</div>
+              <div className="small" style={{ fontWeight: 700, opacity: .85 }}>{forecast ? `Forecast: ${k.toLowerCase()}` : k}</div>
               <div style={{ font: '800 26px/1.1 "Bricolage Grotesque",system-ui,sans-serif', marginTop: 6 }}>{v}</div>
             </div>
           ))}
