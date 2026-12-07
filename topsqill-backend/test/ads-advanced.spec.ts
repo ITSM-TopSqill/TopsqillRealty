@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { metaLaunch, metaCleanupPartial, setMetaRetryDelays } from "../src/ads/meta";
-import { sanitizeAdvanced, metaFields, describeAdvanced } from "../src/campaigns/advanced";
+import { sanitizeAdvanced, metaFields, describeAdvanced, objectiveForGoal, effectiveAdvanced } from "../src/campaigns/advanced";
 import { formAnswersNote, currentDeliveries } from "../src/ads/ads.service";
 import { textVersions } from "../src/ads/runner";
 import { creativeFeatures } from "../src/campaigns/advanced";
@@ -86,6 +86,19 @@ describe("currentDeliveries", () => {
     const rows = [{ platform: "meta", status: "failed", e: 1 }, { platform: "meta", status: "failed", e: 2 }, { platform: "meta", status: "live", e: 3 },
       { platform: "google", status: "failed", e: 4 }, { platform: "google", status: "failed", e: 5 }];
     expect(currentDeliveries(rows).map((r) => r.e)).toEqual([3, 5]);
+  });
+});
+
+describe("goal decides what the ads do", () => {
+  it("maps each goal members can pick to enquiries, visits or reach", () => {
+    for (const g of ["Lead generation", "Messages", "Calls", "Appointment bookings", "Event registrations", "Subscriptions", "Qualified buyers", "", null]) expect(objectiveForGoal(g), String(g)).toBe("leads");
+    for (const g of ["Store visits", "Traffic", "Website conversions", "Sales", "Purchases", "App installations"]) expect(objectiveForGoal(g), g).toBe("traffic");
+    for (const g of ["Reach", "Engagement", "App engagement"]) expect(objectiveForGoal(g), g).toBe("awareness");
+  });
+  it("the member's own choice in Advanced settings wins", () => {
+    expect(effectiveAdvanced({ objective: "leads" }, "Store visits").objective).toBe("leads");
+    expect(effectiveAdvanced(null, "Store visits").objective).toBe("traffic");
+    expect(metaFields(effectiveAdvanced(null, "Store visits"), false).campaignObjective).toBe("OUTCOME_TRAFFIC");
   });
 });
 

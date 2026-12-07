@@ -195,8 +195,18 @@ function LeadFormEditor({ form, onChange }: { form: Form; onChange: (f: Form) =>
  * with the defaults (lead form, Advantage+ audience, automatic placements, lowest cost).
  * Editable while the campaign is a draft or sent back; read-only afterwards.
  */
-export function AdvancedSettings({ campaignId, initial, editable, property, texts, businessId }: {
+/** Mirrors the server's objectiveForGoal: what the ads do when the member hasn't chosen here. */
+export function objectiveForGoal(goal: string | null | undefined): "leads" | "traffic" | "awareness" {
+  const g = (goal ?? "").toLowerCase();
+  if (/reach|awareness|engagement|brand|seen/.test(g)) return "awareness";
+  if (/visit|traffic|website|conversion|sales|purchase|install|app |app$|shop|order/.test(g)) return "traffic";
+  return "leads";
+}
+
+export function AdvancedSettings({ campaignId, initial, editable, property, texts, businessId, goal }: {
   campaignId: string; initial: Advanced | null; editable: boolean; property: boolean;
+  /** The campaign's goal: it picks what the ads do until the member chooses otherwise below. */
+  goal?: string | null;
   /** The business the campaign is for (its leads are offered first for audiences). */
   businessId?: string | null;
   /** The ad's headlines and texts (each pair can run as its own version). */
@@ -211,7 +221,7 @@ export function AdvancedSettings({ campaignId, initial, editable, property, text
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const set = (p: Partial<Advanced>) => { setA((x) => ({ ...x, ...p })); setMsg(null); };
 
-  const objective = a.objective ?? "leads";
+  const objective = a.objective ?? objectiveForGoal(goal);
   const manual = a.placements && a.placements !== "automatic" ? a.placements : null;
   const narrowed = useMemo(() => (a.ageMin != null && a.ageMin !== 18 && a.ageMin !== 25) || (a.ageMax != null && a.ageMax < 65) || (a.genders != null && a.genders !== "all") || !!a.interests?.length || !!a.audiences?.include?.length, [a]);
 

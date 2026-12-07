@@ -190,6 +190,22 @@ export const narrowed = (a: Advanced) =>
   (a.genders != null && a.genders !== "all") || !!a.interests?.length;
 
 /**
+ * What the ads are asked to do on Meta when the member hasn't chosen in Advanced settings, from the campaign's goal:
+ * a form for enquiries, a tap through to the page for visits and sales, the widest reach for awareness.
+ */
+export function objectiveForGoal(goal: string | null | undefined): "leads" | "traffic" | "awareness" {
+  const g = (goal ?? "").toLowerCase();
+  if (/reach|awareness|engagement|brand|seen/.test(g)) return "awareness";
+  if (/visit|traffic|website|conversion|sales|purchase|install|app |app$|shop|order/.test(g)) return "traffic";
+  return "leads";   // lead generation, messages, calls, bookings, registrations, qualified buyers
+}
+
+/** The campaign's settings with the objective filled in from its goal when the member left it on the default. */
+export function effectiveAdvanced<T extends { objective?: string } | null | undefined>(advanced: T, goal: string | null | undefined) {
+  return { ...(advanced ?? {}), objective: (advanced?.objective as Advanced["objective"]) ?? objectiveForGoal(goal) } as Advanced;
+}
+
+/**
  * The Meta fields these settings become. Under the housing category Meta fixes age to 18-65+,
  * forbids choosing a gender, and allows interests only from its approved list (the search
  * already returns those), so age and gender are dropped there.

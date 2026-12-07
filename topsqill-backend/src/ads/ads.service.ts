@@ -10,7 +10,7 @@ import { adsSecret, clearAdsSecrets, ADS_SECRET_NAMES, secretLabel } from "./sec
 import { createOrder, checkoutSignatureOk, webhookSignatureOk } from "./razorpay";
 import { launchCampaign, indiaToday, setLive, syncCampaign, endCampaign, readyPlatforms, metaCtx, googleCtx, liveBudgetPlan, applyLiveBudget, adVersions, setVersionLive, textVersions, type Notify } from "./runner";
 import { metaLead, metaInterestSearch, metaLocaleSearch, metaSubscribePageLeads } from "./meta";
-import { sanitizeAdvanced, describeAdvanced } from "../campaigns/advanced";
+import { sanitizeAdvanced, describeAdvanced, effectiveAdvanced } from "../campaigns/advanced";
 import { queueConversion, conversionStats } from "./conversions";
 import { readinessReport, recordWebhookDelivery } from "./readiness";
 
@@ -196,7 +196,7 @@ export class AdsService {
         return { id: m.id, kind: m.kind, thumb: v ? (v.startsWith("http") ? v : `${base}/${v}`) : null };
       }),
       hasMapPin: l?.lat != null, problems,
-      advanced: c.advanced ?? null, advancedSummary: describeAdvanced(c.advanced),
+      advanced: c.advanced ?? null, advancedSummary: describeAdvanced(effectiveAdvanced(c.advanced, c.goal)),
       versions: await this.versionsOf(c),
     };
   }
@@ -410,7 +410,7 @@ export class AdsService {
     return {
       counts: Object.fromEntries(counts.map((c) => [c.status, c.n])),
       items: rows.map((r) => ({
-        ...r, advancedSummary: describeAdvanced(r.advanced), holdPaise: Number(r.holdPaise), chargedPaise: Number(r.chargedPaise), feePct: Number(r.feePct),
+        ...r, advancedSummary: describeAdvanced(effectiveAdvanced(r.advanced, r.goal)), holdPaise: Number(r.holdPaise), chargedPaise: Number(r.chargedPaise), feePct: Number(r.feePct),
         photos: (r.mediaIds ?? []).map((id: string) => mediaById.get(id)).filter(Boolean).map((v: string) => (v.startsWith("http") ? v : `${base}/${v}`)),
         deliveries: currentDeliveries(ds.filter((d) => d.campaignId === r.id)).map((d) => ({ ...d, spendPaise: Number(d.spendPaise) })),
       })),

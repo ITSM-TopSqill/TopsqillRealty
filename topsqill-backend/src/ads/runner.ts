@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { effectiveAdvanced } from "../campaigns/advanced";
 import type { Pool } from "pg";
 import { inTx, queryOn, type Q } from "./db";
 import { ledger, rupees } from "./ledger";
@@ -108,7 +109,7 @@ export async function launchCampaign(pool: Pool, campaignId: string) {
           primaryText: (cr.primaryTexts?.[0] ?? (l ? l.title : c.name)).slice(0, 500),
           description: (l ? `${l.locality}, ${l.city}` : c.city || "").slice(0, 60),
           pictures, video: videoRow ? { url: url(videoRow.variants.mp4)!, thumbnail: pictures[0] ?? "" } : null,
-          place: { ...place, radiusKm: s.meta.radiusKm }, extraPlaces, excludePlaces, dailyBudgetPaise: daily, endsAt, ctaLabel: cr.cta, advanced: c.advanced ?? null,
+          place: { ...place, radiusKm: s.meta.radiusKm }, extraPlaces, excludePlaces, dailyBudgetPaise: daily, endsAt, ctaLabel: cr.cta, advanced: effectiveAdvanced(c.advanced, c.goal),
           totalBudgetPaise: Math.round(budgetPaise * share(platform)),
           variants: c.advanced?.textVariants ? textVersions(cr).slice(1) : [], audienceIds,
         }, async (partial) => { await q("update campaign_deliveries set external = $2 where id = $1", [deliveryId, JSON.stringify(partial)]); });
