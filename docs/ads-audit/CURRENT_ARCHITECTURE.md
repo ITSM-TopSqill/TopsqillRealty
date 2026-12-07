@@ -45,7 +45,7 @@ Webhooks (via Vercel https rewrite → API):  /v1/ads/meta/webhook (leadgen), /v
 
 ## 5. Process model and reliability
 
-- API and worker are separate Cloud Run services (deployed by `topsqill-backend/cloudbuild.yaml`, which also runs migrations as a Cloud Run job); Redis + BullMQ for jobs; PostgreSQL.
+- API and worker are separate pm2 processes (`topsqill-api`, `topsqill-worker`) on one Hostinger VPS (since 2026-11-27; the old Google Cloud Run setup in `cloudbuild.yaml` is retired); Redis + BullMQ for jobs; PostgreSQL.
 - Meta/Google calls are plain `fetch` with no retry, no backoff and no rate-limit header handling (`src/ads/meta.ts` `graph()`).
 - Launch is idempotent per platform (skips a delivery already `live`); partial Meta ids are saved step by step to `campaign_deliveries.external`.
 - Tenancy is per member (`owner_id`) and per business (`business_id`); there is no workspace/organisation/agency layer and no database row-level security.
