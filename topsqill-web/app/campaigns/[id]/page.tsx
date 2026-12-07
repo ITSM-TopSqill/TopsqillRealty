@@ -10,7 +10,8 @@ import { ReelPlayer } from "@/components/ReelPlayer";
 import { CampaignPodcast } from "@/components/CampaignPodcast";
 import { CampaignHeader } from "@/components/CampaignHeader";
 import { CampaignPerformance, type Performance } from "@/components/CampaignPerformance";
-import { AdvancedSettings, objectiveForGoal } from "@/components/AdvancedSettings";
+import { AdvancedSettings } from "@/components/AdvancedSettings";
+import { objectiveForGoal } from "@/lib/objective";
 import { inr, compact, imageUrl } from "@/lib/format";
 import type { Campaign, Listing } from "@/lib/types";
 

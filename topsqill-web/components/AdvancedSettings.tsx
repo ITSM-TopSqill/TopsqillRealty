@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { objectiveForGoal } from "@/lib/objective";
 import { useRouter } from "next/navigation";
 import { clientApi } from "@/lib/api";
 import { AudiencePicker } from "./AudiencePicker";
@@ -195,14 +196,6 @@ function LeadFormEditor({ form, onChange }: { form: Form; onChange: (f: Form) =>
  * with the defaults (lead form, Advantage+ audience, automatic placements, lowest cost).
  * Editable while the campaign is a draft or sent back; read-only afterwards.
  */
-/** Mirrors the server's objectiveForGoal: what the ads do when the member hasn't chosen here. */
-export function objectiveForGoal(goal: string | null | undefined): "leads" | "traffic" | "awareness" {
-  const g = (goal ?? "").toLowerCase();
-  if (/reach|awareness|engagement|brand|seen/.test(g)) return "awareness";
-  if (/visit|traffic|website|conversion|sales|purchase|install|app |app$|shop|order/.test(g)) return "traffic";
-  return "leads";
-}
-
 export function AdvancedSettings({ campaignId, initial, editable, property, texts, businessId, goal }: {
   campaignId: string; initial: Advanced | null; editable: boolean; property: boolean;
   /** The campaign's goal: it picks what the ads do until the member chooses otherwise below. */
