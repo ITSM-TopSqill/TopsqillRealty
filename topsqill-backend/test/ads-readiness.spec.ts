@@ -6,7 +6,7 @@ const fakeEnv: Record<string, string | undefined> = { META_APP_SECRET: "app-secr
 vi.mock("../src/common/env", () => ({ env: new Proxy({}, { get: (_t, k: string) => fakeEnv[k] }), isProd: () => true }));
 
 import { setMetaRetryDelays } from "../src/ads/meta";
-import { metaReadiness, paymentsReadiness, siteReadiness, overall, META_PERMISSIONS } from "../src/ads/readiness";
+import { metaReadiness, paymentsReadiness, siteReadiness, overall, META_PERMISSIONS, recordWebhookDelivery } from "../src/ads/readiness";
 import { recordHealth } from "../src/ads/runner";
 import { normaliseAds } from "../src/ads/settings";
 
@@ -145,5 +145,22 @@ describe("connection health alerts", () => {
     expect((await recordHealth(st.q, "meta", "Meta: Topsqill's Meta token has expired or was revoked.", st.notify, t0 + 60_000)).alerted).toBe(true);
     await recordHealth(st.q, "meta", null, st.notify, t0 + 120_000);
     expect(st.get().meta).toMatchObject({ error: null, alertedAt: null });
+  });
+
+  it("passes the webhook on a delivered test lead that matched no campaign, and shows a read error", async () => {
+    healthyMeta();
+    const test = await metaReadiness(ctx, s, null, { at: "2026-12-07T09:30:00Z", leadId: "9", result: "no-campaign" });
+    expect(test.find((i) => i.key === "meta.webhook")).toMatchObject({ state: "ok" });
+    expect(test.find((i) => i.key === "meta.webhook")!.detail).toContain("09:30 UTC");
+    const bad = await metaReadiness(ctx, s, "2026-12-01T10:00:00Z", { at: "2026-12-07T09:30:00Z", result: "error", error: "Meta: no permission" });
+    expect(bad.find((i) => i.key === "meta.webhook")).toMatchObject({ state: "warn" });
+    expect(bad.find((i) => i.key === "meta.webhook")!.detail).toContain("no permission");
+  });
+
+  it("stores the last webhook delivery", async () => {
+    const calls: unknown[][] = [];
+    await recordWebhookDelivery((async (sql: string, p?: unknown[]) => { calls.push([sql, p]); return []; }) as never, { at: "2026-12-07T09:30:00Z", leadId: "9", result: "added" });
+    expect(String(calls[0][0])).toContain("ads_webhook");
+    expect(JSON.parse((calls[0][1] as string[])[0])).toMatchObject({ meta: { leadId: "9", result: "added" } });
   });
 });

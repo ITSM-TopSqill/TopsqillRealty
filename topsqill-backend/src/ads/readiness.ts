@@ -19,7 +19,29 @@ export const META_PERMISSIONS = ["ads_management", "leads_retrieval", "pages_man
 const ACCOUNT_STATUS: Record<number, string> = { 1: "active", 2: "disabled", 3: "unsettled (a payment is due)", 7: "under risk review", 8: "pending settlement", 9: "in grace period", 100: "closing", 101: "closed" };
 const msg = (e: unknown) => (e as Error).message ?? String(e);
 
-export async function metaReadiness(ctx: MetaCtx | null, s: AdsSettings, lastMetaLeadAt?: string | null): Promise<CheckItem[]> {
+/** The last lead Meta delivered to the webhook, kept whether or not it matched a Topsqill campaign (test leads don't). */
+export type WebhookDelivery = { at: string; leadId?: string; result: "added" | "no-campaign" | "error"; error?: string };
+const utc = (at: string) => `${new Date(at).toISOString().slice(0, 16).replace("T", " ")} UTC`;
+
+/** Called for every leadgen change Meta sends, so the checklist can prove the webhook works even before the first ad runs. */
+export async function recordWebhookDelivery(q: Q, d: WebhookDelivery) {
+  await q(`insert into app_settings (key, value, updated_at) values ('ads_webhook', $1, now())
+           on conflict (key) do update set value = excluded.value, updated_at = now()`, [JSON.stringify({ meta: { ...d, error: d.error?.slice(0, 300) } })]).catch(() => null);
+}
+
+function webhookItem(s: AdsSettings, lastMetaLeadAt?: string | null, delivery?: WebhookDelivery | null): CheckItem {
+  const base = { key: "meta.webhook", group: "meta" as const, label: "Leads webhook" };
+  if (!s.meta.webhookVerifyToken) return { ...base, state: "fail", detail: "No verify word set", fix: "Type any word in “Webhook verify word”, save, and use the same word in Meta app → Webhooks → Page (field: leadgen)." };
+  if (delivery?.result === "error" && (!lastMetaLeadAt || new Date(delivery.at) > new Date(lastMetaLeadAt)))
+    return { ...base, state: "warn", detail: `Meta delivered a lead at ${utc(delivery.at)}, but Topsqill couldn't read it: ${delivery.error ?? "unknown error"}`,
+      fix: "Check the token has leads_retrieval and the system user has full access to the Page, then send another test lead." };
+  if (lastMetaLeadAt) return { ...base, state: "ok", detail: `Last form lead arrived ${utc(lastMetaLeadAt)}` };
+  if (delivery) return { ...base, state: "ok", detail: `Working: Meta delivered a lead at ${utc(delivery.at)}. It came from a form no Topsqill campaign made (for example a test lead), so it wasn't added to anyone's leads.` };
+  return { ...base, state: "warn", detail: "Verify word is set; no form lead has arrived yet",
+    fix: "Meta app → Webhooks → Page: callback URL below, the same verify word, subscribe to leadgen. Then send a test lead from the Lead Ads Testing Tool." };
+}
+
+export async function metaReadiness(ctx: MetaCtx | null, s: AdsSettings, lastMetaLeadAt?: string | null, delivery?: WebhookDelivery | null): Promise<CheckItem[]> {
   const out: CheckItem[] = [];
   const add = (i: Omit<CheckItem, "group">) => out.push({ group: "meta", ...i });
   if (!ctx) {
@@ -88,10 +110,7 @@ export async function metaReadiness(ctx: MetaCtx | null, s: AdsSettings, lastMet
     : { key: "meta.appSecret", label: "Meta app secret", state: "fail", detail: "META_APP_SECRET isn't set: every form lead from Facebook would be refused",
       fix: "developers.facebook.com → your app → App settings → Basic → App secret (Show). Put it in the server's .env as META_APP_SECRET and restart." });
 
-  add(s.meta.webhookVerifyToken
-    ? { key: "meta.webhook", label: "Leads webhook", state: lastMetaLeadAt ? "ok" : "warn", detail: lastMetaLeadAt ? `Last form lead arrived ${new Date(lastMetaLeadAt).toISOString().slice(0, 16).replace("T", " ")} UTC` : "Verify word is set; no form lead has arrived yet",
-      fix: lastMetaLeadAt ? undefined : "Meta app → Webhooks → Page: callback URL below, the same verify word, subscribe to leadgen. Then send a test lead from the Lead Ads Testing Tool." }
-    : { key: "meta.webhook", label: "Leads webhook", state: "fail", detail: "No verify word set", fix: "Type any word in “Webhook verify word”, save, and use the same word in Meta app → Webhooks → Page (field: leadgen)." });
+  add(webhookItem(s, lastMetaLeadAt, delivery));
 
   if (s.meta.instagramUserId) {
     try {
@@ -174,7 +193,8 @@ export async function siteReadiness(): Promise<CheckItem[]> {
 
 export async function readinessReport(q: Q, s: AdsSettings, metaC: MetaCtx | null, googleC: GoogleCtx | null) {
   const [last] = await q<{ at: string | null }>("select max(created_at) as at from leads where source = 'meta'");
-  const [site, meta, google, pay] = await Promise.all([siteReadiness(), metaReadiness(metaC, s, last?.at ?? null), googleReadiness(googleC), paymentsReadiness(s)]);
+  const [hook] = await q<{ value: { meta?: WebhookDelivery } }>("select value from app_settings where key = 'ads_webhook'").catch(() => []);
+  const [site, meta, google, pay] = await Promise.all([siteReadiness(), metaReadiness(metaC, s, last?.at ?? null, hook?.value?.meta ?? null), googleReadiness(googleC), paymentsReadiness(s)]);
   const items = [...site, ...meta, ...google, ...pay];
   return { items: [overall(items, s.enabled), ...items] };
 }

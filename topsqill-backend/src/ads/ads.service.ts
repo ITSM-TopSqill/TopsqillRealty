@@ -12,7 +12,7 @@ import { launchCampaign, indiaToday, setLive, syncCampaign, endCampaign, readyPl
 import { metaLead, metaInterestSearch, metaLocaleSearch, metaSubscribePageLeads } from "./meta";
 import { sanitizeAdvanced, describeAdvanced } from "../campaigns/advanced";
 import { queueConversion, conversionStats } from "./conversions";
-import { readinessReport } from "./readiness";
+import { readinessReport, recordWebhookDelivery } from "./readiness";
 
 type Row = Record<string, any>;
 
@@ -547,7 +547,11 @@ export class AdsService {
           const formId = lead.formId ?? v.form_id;
           const [d] = await this.q(`select d.campaign_id, c.owner_id, c.listing_id, c.business_id, c.business_listing_id, c.advanced from campaign_deliveries d join campaigns c on c.id = d.campaign_id
                                      where d.platform = 'meta' and (d.external->>'formId' = $1 or d.external_campaign_id = $2) limit 1`, [String(formId ?? ""), String(lead.campaignId ?? "")]);
-          if (!d) { this.log.warn(`lead ${lead.id}: no campaign for form ${formId}`); continue; }
+          if (!d) {
+            this.log.warn(`lead ${lead.id}: no campaign for form ${formId}`);
+            await recordWebhookDelivery(this.q, { at: new Date().toISOString(), leadId: lead.id, result: "no-campaign" });
+            continue;
+          }
           const [l] = await this.q("select city, locality from listings where id = $1", [d.listing_id]);
           const timeline = { now: "Within a month", "3m": "1 to 3 months", later: "Exploring" }[lead.timeline] ?? lead.timeline;
           const { lead: row } = await this.leads.capture(d.owner_id, {
@@ -562,7 +566,11 @@ export class AdsService {
           await queueConversion(this.q, { id: row.id, ownerId: d.owner_id, source: "meta", externalId: lead.id, campaignId: d.campaign_id, createdAt: (row as { createdAt?: Date }).createdAt ?? new Date() }, "new").catch(() => null);
           await this.q(`update campaigns set leads_count = (select count(*) from leads where campaign_id = $1),
                         qualified_count = (select count(*) filter (where qualified) from leads where campaign_id = $1), updated_at = now() where id = $1`, [d.campaign_id]);
-        } catch (e) { this.log.warn(`meta lead ${v.leadgen_id}: ${(e as Error).message}`); }
+          await recordWebhookDelivery(this.q, { at: new Date().toISOString(), leadId: lead.id, result: "added" });
+        } catch (e) {
+          this.log.warn(`meta lead ${v.leadgen_id}: ${(e as Error).message}`);
+          await recordWebhookDelivery(this.q, { at: new Date().toISOString(), leadId: String(v.leadgen_id), result: "error", error: (e as Error).message });
+        }
       }
     }
     return { ok: true };
