@@ -190,7 +190,7 @@ export class AdsService {
         leads: Number(c.leads_count), qualifiedLeads: Number(c.qualified_count),
         costPerQualifiedLeadInr: Number(c.qualified_count) ? Math.round(Number(c.spend_inr) / Number(c.qualified_count)) : null,
       },
-      deliveries: deliveries.map((d) => ({ ...d, spendPaise: Number(d.spendPaise) })),
+      deliveries: currentDeliveries(deliveries).map((d) => ({ ...d, spendPaise: Number(d.spendPaise) })),
       photos: photos.map((m) => {
         const v = m.variants?.thumb_jpeg ?? m.variants?.card_jpeg ?? m.variants?.thumb_webp ?? null;
         return { id: m.id, kind: m.kind, thumb: v ? (v.startsWith("http") ? v : `${base}/${v}`) : null };
@@ -412,7 +412,7 @@ export class AdsService {
       items: rows.map((r) => ({
         ...r, advancedSummary: describeAdvanced(r.advanced), holdPaise: Number(r.holdPaise), chargedPaise: Number(r.chargedPaise), feePct: Number(r.feePct),
         photos: (r.mediaIds ?? []).map((id: string) => mediaById.get(id)).filter(Boolean).map((v: string) => (v.startsWith("http") ? v : `${base}/${v}`)),
-        deliveries: ds.filter((d) => d.campaignId === r.id).map((d) => ({ ...d, spendPaise: Number(d.spendPaise) })),
+        deliveries: currentDeliveries(ds.filter((d) => d.campaignId === r.id)).map((d) => ({ ...d, spendPaise: Number(d.spendPaise) })),
       })),
     };
   }
@@ -595,6 +595,17 @@ export class AdsService {
     await this.q(`update campaigns set leads_count = (select count(*) from leads where campaign_id = $1),
                   qualified_count = (select count(*) filter (where qualified) from leads where campaign_id = $1), updated_at = now() where id = $1`, [campaignId]);
   }
+}
+
+/**
+ * One row per platform: a failed attempt is dropped once a later attempt on the same platform worked,
+ * so a campaign that launched on the second try doesn't keep showing "Couldn't start". Rows stay in order.
+ */
+export function currentDeliveries<T extends Record<string, any>>(rows: T[]): T[] {
+  const worked = new Set(rows.filter((d) => d.status !== "failed" && d.status !== "pending").map((d) => d.platform));
+  const lastFailed = new Map<string, T>();
+  for (const d of rows) if (d.status === "failed") lastFailed.set(d.platform, d);
+  return rows.filter((d) => d.status !== "failed" ? true : !worked.has(d.platform) && lastFailed.get(d.platform) === d);
 }
 
 const FIELD_LABELS: Record<string, string> = { city: "City", post_code: "PIN code", zip: "PIN code", whatsapp_number: "WhatsApp", company_name: "Company", job_title: "Job title" };

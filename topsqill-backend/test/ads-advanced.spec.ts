@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { metaLaunch, metaCleanupPartial, setMetaRetryDelays } from "../src/ads/meta";
 import { sanitizeAdvanced, metaFields, describeAdvanced } from "../src/campaigns/advanced";
-import { formAnswersNote } from "../src/ads/ads.service";
+import { formAnswersNote, currentDeliveries } from "../src/ads/ads.service";
 import { textVersions } from "../src/ads/runner";
 import { creativeFeatures } from "../src/campaigns/advanced";
 
@@ -78,6 +78,14 @@ describe("city targeting and failed launches", () => {
     await metaCleanupPartial(ctx, { formId: "f1", campaignId: "c9" });
     expect(del.some((u) => u.includes("/c9"))).toBe(true);
     expect(calls.find((c) => c.url.includes("/f1"))?.body).toMatchObject({ status: "ARCHIVED" });
+  });
+});
+
+describe("currentDeliveries", () => {
+  it("hides failed attempts once one worked, and keeps only the latest failure otherwise", () => {
+    const rows = [{ platform: "meta", status: "failed", e: 1 }, { platform: "meta", status: "failed", e: 2 }, { platform: "meta", status: "live", e: 3 },
+      { platform: "google", status: "failed", e: 4 }, { platform: "google", status: "failed", e: 5 }];
+    expect(currentDeliveries(rows).map((r) => r.e)).toEqual([3, 5]);
   });
 });
 
