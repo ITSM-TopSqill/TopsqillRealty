@@ -193,7 +193,8 @@ export async function metaLaunch(ctx: MetaCtx, ad: MetaAd, onStep?: (ids: Record
     // Without this the Page never tells Meta to send us leadgen webhooks, so a filled-in form never reaches Topsqill.
     await graph({ token: pToken, version: ctx.version }, `${ctx.pageId}/subscribed_apps`, { body: { subscribed_fields: "leadgen" } }).catch(() => {});
     const made = await graph<{ id: string }>({ token: pToken, version: ctx.version }, `${ctx.pageId}/leadgen_forms`, { body: {
-      name: `${ad.name} · ${new Date().toISOString().slice(0, 10)}`.slice(0, 100),
+      // Meta needs a new name for every form (archived ones keep theirs), so a same-day retry gets its own: date and time.
+      name: `${ad.name.slice(0, 75)} · ${new Date().toISOString().slice(0, 19).replace("T", " ")}`,
       locale: "EN_US",
       // "Higher intent": Meta adds a review-and-confirm step before the form is sent.
       ...(adv.leadFormIntent ? { is_optimized_for_quality: true } : {}),
