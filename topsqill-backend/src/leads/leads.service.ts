@@ -305,12 +305,19 @@ export class LeadsService {
 
   /** Only the lead's owner can delete it (an assignee can't), with its whole history. */
   async remove(userId: string, id: string) {
-    const [row] = await this.read.select({ ownerId: leads.ownerId }).from(leads).where(eq(leads.id, id)).limit(1);
+    const [row] = await this.read.select({ ownerId: leads.ownerId, campaignId: leads.campaignId }).from(leads).where(eq(leads.id, id)).limit(1);
     if (!row) throw new NotFoundException("That lead could not be found.");
     if (row.ownerId !== userId) throw new ForbiddenException("Only the lead's owner can delete it.");
     await this.db.transaction(async (tx) => {
       await tx.delete(leadActivities).where(eq(leadActivities.leadId, id));
       await tx.delete(leads).where(eq(leads.id, id));
+      // The campaign's lead counts (and cost per lead) must not keep a deleted lead.
+      if (row.campaignId) {
+        await tx.update(campaigns).set({
+          leadsCount: sql`(select count(*) from leads where campaign_id = ${row.campaignId})::int`,
+          qualifiedCount: sql`(select count(*) filter (where qualified) from leads where campaign_id = ${row.campaignId})::int`,
+        }).where(eq(campaigns.id, row.campaignId));
+      }
     });
     return { ok: true };
   }
