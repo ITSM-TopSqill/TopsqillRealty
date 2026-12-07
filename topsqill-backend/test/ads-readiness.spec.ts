@@ -2,8 +2,11 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 
 vi.mock("../src/ads/secrets", () => ({ adsSecret: async (n: string) => (n === "meta-ads-token" ? "tok" : n === "razorpay-key-secret" ? "rs" : null), secretLabel: (n: string) => `ADS_${n.toUpperCase().replace(/-/g, "_")}` }));
 
+const fakeEnv: Record<string, string | undefined> = { META_APP_SECRET: "app-secret", WEB_URL: "https://site.example" };
+vi.mock("../src/common/env", () => ({ env: new Proxy({}, { get: (_t, k: string) => fakeEnv[k] }), isProd: () => true }));
+
 import { setMetaRetryDelays } from "../src/ads/meta";
-import { metaReadiness, paymentsReadiness, overall, META_PERMISSIONS } from "../src/ads/readiness";
+import { metaReadiness, paymentsReadiness, siteReadiness, overall, META_PERMISSIONS } from "../src/ads/readiness";
 import { recordHealth } from "../src/ads/runner";
 import { normaliseAds } from "../src/ads/settings";
 
@@ -40,7 +43,7 @@ describe("Meta go-live checklist", () => {
   it("passes everything on a healthy setup", async () => {
     healthyMeta();
     const items = await metaReadiness(ctx, s, "2026-12-01T10:00:00Z");
-    for (const k of ["meta.token", "meta.permissions", "meta.account", "meta.audienceTerms", "meta.page", "meta.leadTerms", "meta.pageLeads", "meta.webhook"]) expect(state(items, k), k).toBe("ok");
+    for (const k of ["meta.appSecret", "meta.token", "meta.permissions", "meta.account", "meta.audienceTerms", "meta.page", "meta.leadTerms", "meta.pageLeads", "meta.webhook"]) expect(state(items, k), k).toBe("ok");
     expect(state(items, "meta.crm")).toBe("off");
   });
 
@@ -70,10 +73,29 @@ describe("Meta go-live checklist", () => {
     expect(state(items, "meta.webhook")).toBe("warn");   // verify word set, no lead yet
   });
 
+  it("fails when the app secret is missing (every lead webhook would be refused)", async () => {
+    healthyMeta();
+    fakeEnv.META_APP_SECRET = undefined;
+    try {
+      const items = await metaReadiness(ctx, s, "2026-12-01T10:00:00Z");
+      expect(items.find((i) => i.key === "meta.appSecret")).toMatchObject({ state: "fail" });
+    } finally { fakeEnv.META_APP_SECRET = "app-secret"; }
+  });
+
   it("says what's missing when nothing is set up", async () => {
     const items = await metaReadiness(null, normaliseAds({}));
     expect(items[0]).toMatchObject({ key: "meta.setup", state: "fail" });
     expect(items[0].detail).toContain("ad account id");
+  });
+});
+
+describe("ad links", () => {
+  it("passes when the site's privacy page opens, fails with the fix when it doesn't", async () => {
+    expect((await siteReadiness())[0].state).toBe("ok");
+    routes.push([/site\.example/, { status: 404, body: {} }]);
+    const [i] = await siteReadiness();
+    expect(i).toMatchObject({ state: "fail" });
+    expect(i.fix).toContain("WEB_URL");
   });
 });
 

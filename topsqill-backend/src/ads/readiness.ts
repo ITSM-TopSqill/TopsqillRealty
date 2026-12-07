@@ -4,6 +4,7 @@ import { adsSecret, secretLabel } from "./secrets";
 import { metaRead, metaPageLeadsSubscribed, pageToken, type MetaCtx } from "./meta";
 import { googleCheck, type GoogleCtx } from "./google";
 import { checkKeys } from "./razorpay";
+import { env } from "../common/env";
 
 /**
  * The go-live checklist behind Admin → Ads → "Check connections": every piece Topsqill's managed ads
@@ -81,6 +82,12 @@ export async function metaReadiness(ctx: MetaCtx | null, s: AdsSettings, lastMet
     add({ key: "meta.page", label: "Facebook Page", state: "fail", detail: msg(e), fix: "Check the Page id and that the system user is assigned to the Page with full control." });
   }
 
+  // In production a lead webhook without a valid signature is refused, so without the app secret no form lead ever arrives.
+  add(env.META_APP_SECRET
+    ? { key: "meta.appSecret", label: "Meta app secret", state: "ok", detail: "Set (lead webhooks are verified)" }
+    : { key: "meta.appSecret", label: "Meta app secret", state: "fail", detail: "META_APP_SECRET isn't set: every form lead from Facebook would be refused",
+      fix: "developers.facebook.com → your app → App settings → Basic → App secret (Show). Put it in the server's .env as META_APP_SECRET and restart." });
+
   add(s.meta.webhookVerifyToken
     ? { key: "meta.webhook", label: "Leads webhook", state: lastMetaLeadAt ? "ok" : "warn", detail: lastMetaLeadAt ? `Last form lead arrived ${new Date(lastMetaLeadAt).toISOString().slice(0, 16).replace("T", " ")} UTC` : "Verify word is set; no form lead has arrived yet",
       fix: lastMetaLeadAt ? undefined : "Meta app → Webhooks → Page: callback URL below, the same verify word, subscribe to leadgen. Then send a test lead from the Lead Ads Testing Tool." }
@@ -147,7 +154,7 @@ export async function paymentsReadiness(s: AdsSettings): Promise<CheckItem[]> {
 export function overall(items: CheckItem[], enabled: boolean): CheckItem {
   const metaOk = items.some((i) => i.key === "meta.account" && i.state === "ok") && !items.some((i) => i.group === "meta" && i.state === "fail" && i.key !== "meta.crm");
   const googleOk = items.some((i) => i.key === "google.account" && i.state === "ok") && !items.some((i) => i.group === "google" && i.state === "fail");
-  const payOk = !items.some((i) => i.key === "pay.keys" && i.state === "fail");
+  const payOk = !items.some((i) => i.key === "pay.keys" && i.state === "fail") && !items.some((i) => i.key === "general.site" && i.state === "fail");
   const ready = (metaOk || googleOk) && payOk;
   return { key: "general.ready", group: "general", label: "Ready to run ads", state: ready ? (enabled ? "ok" : "warn") : "fail",
     detail: ready
@@ -155,9 +162,19 @@ export function overall(items: CheckItem[], enabled: boolean): CheckItem {
       : `Not yet: fix the items marked ✕${enabled ? ". Members can see ads but campaigns won't launch until then." : "."}` };
 }
 
+/** The site ads send people to (and the lead form's privacy link): it must open. */
+export async function siteReadiness(): Promise<CheckItem[]> {
+  const base = (process.env.WEB_URL ?? env.WEB_URL ?? "").replace(/\/$/, "");
+  const ok = await fetch(`${base}/privacy`, { method: "GET", redirect: "follow", signal: AbortSignal.timeout(8000) }).then((r) => r.ok).catch(() => false);
+  return [ok
+    ? { key: "general.site", group: "general", label: "Ad links", state: "ok", detail: `Ads and lead forms link to ${base}` }
+    : { key: "general.site", group: "general", label: "Ad links", state: "fail", detail: `Ads and the lead form's privacy link would point to ${base}, which doesn't open`,
+      fix: "Set WEB_URL in the server's .env to the live site (for example https://topsqill-realty.vercel.app) and restart." }];
+}
+
 export async function readinessReport(q: Q, s: AdsSettings, metaC: MetaCtx | null, googleC: GoogleCtx | null) {
   const [last] = await q<{ at: string | null }>("select max(created_at) as at from leads where source = 'meta'");
-  const [meta, google, pay] = await Promise.all([metaReadiness(metaC, s, last?.at ?? null), googleReadiness(googleC), paymentsReadiness(s)]);
-  const items = [...meta, ...google, ...pay];
+  const [site, meta, google, pay] = await Promise.all([siteReadiness(), metaReadiness(metaC, s, last?.at ?? null), googleReadiness(googleC), paymentsReadiness(s)]);
+  const items = [...site, ...meta, ...google, ...pay];
   return { items: [overall(items, s.enabled), ...items] };
 }
