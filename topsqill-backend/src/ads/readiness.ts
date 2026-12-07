@@ -33,8 +33,10 @@ function webhookItem(s: AdsSettings, lastMetaLeadAt?: string | null, delivery?: 
   const base = { key: "meta.webhook", group: "meta" as const, label: "Leads webhook" };
   if (!s.meta.webhookVerifyToken) return { ...base, state: "fail", detail: "No verify word set", fix: "Type any word in “Webhook verify word”, save, and use the same word in Meta app → Webhooks → Page (field: leadgen)." };
   if (delivery?.result === "error" && (!lastMetaLeadAt || new Date(delivery.at) > new Date(lastMetaLeadAt)))
-    return { ...base, state: "warn", detail: `Meta delivered a lead at ${utc(delivery.at)}, but Topsqill couldn't read it: ${delivery.error ?? "unknown error"}`,
-      fix: "Check the token has leads_retrieval and the system user has full access to the Page, then send another test lead." };
+    return { ...base, state: "warn", detail: `Meta delivered a lead at ${utc(delivery.at)}, but Topsqill couldn't take it: ${delivery.error ?? "unknown error"}`,
+      fix: delivery.error?.startsWith("refused")
+        ? "Copy the App secret from developers.facebook.com → the app with the webhook → App settings → Basic, put it in the server's .env as META_APP_SECRET, restart, and send another test lead."
+        : "Check the token has leads_retrieval and the system user has full access to the Page, then send another test lead." };
   if (lastMetaLeadAt) return { ...base, state: "ok", detail: `Last form lead arrived ${utc(lastMetaLeadAt)}` };
   if (delivery) return { ...base, state: "ok", detail: `Working: Meta delivered a lead at ${utc(delivery.at)}. It came from a form no Topsqill campaign made (for example a test lead), so it wasn't added to anyone's leads.` };
   return { ...base, state: "warn", detail: "Verify word is set; no form lead has arrived yet",

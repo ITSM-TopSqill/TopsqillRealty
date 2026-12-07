@@ -139,9 +139,12 @@ export class AdsWebhooksController {
   }
 
   @Public() @Post("ads/meta/webhook") @Header("cache-control", "no-store")
-  metaLeads(@Body() body: Record<string, unknown>, @Req() req: RawBodyRequest<{ headers: Record<string, string | string[] | undefined> }>) {
+  async metaLeads(@Body() body: Record<string, unknown>, @Req() req: RawBodyRequest<{ headers: Record<string, string | string[] | undefined> }>) {
     const check = verifyMetaSignature(req.rawBody, req.headers["x-hub-signature-256"], env.META_APP_SECRET, isProd());
-    if (!check.ok) throw new ForbiddenException(check.reason);
+    if (!check.ok) {
+      await this.ads.metaWebhookRefused(body, check.reason ?? "bad signature");
+      throw new ForbiddenException(check.reason);
+    }
     return this.ads.metaLeadWebhook(body);
   }
 }

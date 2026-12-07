@@ -576,6 +576,15 @@ export class AdsService {
     return { ok: true };
   }
 
+  /** A lead delivery that failed the signature check: shown in the checklist so a wrong META_APP_SECRET isn't silent. */
+  async metaWebhookRefused(body: Row, reason: string) {
+    const leadIds = (body?.entry ?? []).flatMap((e: Row) => (e?.changes ?? []).filter((c: Row) => c?.field === "leadgen" && c?.value?.leadgen_id).map((c: Row) => String(c.value.leadgen_id)));
+    if (!leadIds.length) return;   // not a lead delivery (noise or a probe): nothing to show
+    this.log.warn(`meta lead webhook refused (${reason}) for lead ${leadIds[0]}`);
+    await recordWebhookDelivery(this.q, { at: new Date().toISOString(), leadId: leadIds[0], result: "error",
+      error: `refused, ${reason}: META_APP_SECRET in the server's .env must be the App secret of the app that sends the webhook (App settings → Basic)` });
+  }
+
   /** A buyer who arrived from an ad and then enquired: the lead is credited to that campaign. */
   async creditLead(leadId: string, campaignId: string) {
     const [c] = await this.q("select id from campaigns where id = $1", [campaignId]);
