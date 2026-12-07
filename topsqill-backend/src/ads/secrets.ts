@@ -7,7 +7,7 @@ import { env } from "../common/env";
  * `<prefix>-<name>`, where the prefix is the environment's resource prefix
  * (for example topsqill-staging). Only ever read on the server.
  *
- *   meta-ads-token              Meta system user token (ads_management, leads_retrieval, pages_manage_ads, pages_read_engagement)
+ *   meta-ads-token              Meta system user token (ads_management, leads_retrieval, pages_manage_ads, pages_read_engagement, pages_manage_metadata, pages_show_list)
  *   google-ads-developer-token  Google Ads API developer token
  *   google-ads-oauth            JSON: {"client_id","client_secret","refresh_token"}
  *   razorpay-key-secret         Razorpay API key secret

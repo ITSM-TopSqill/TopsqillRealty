@@ -301,8 +301,12 @@ export async function syncCampaign(pool: Pool, campaignId: string, notify?: Noti
       if (st) {
         await q("update campaign_deliveries set stats = $2, spend_paise = $3, synced_at = now() where id = $1", [d.id, JSON.stringify(st), st.spendPaise]);
         d.spend_paise = st.spendPaise; d.stats = st;
+        await recordHealth(q, d.platform, null).catch(() => null);
       }
-    } catch { /* keep the last numbers; try again next time */ }
+    } catch (e) {
+      // Keep the last numbers and try again next time; a connection that stays broken is flagged to admins.
+      await recordHealth(q, d.platform, (e as Error).message, notify).catch(() => null);
+    }
     // Day-by-day and audience numbers are extra: their failure never holds up charging or ending.
     await syncInsights(q, s, campaignId, d).catch(() => null);
     spend += Number(d.spend_paise ?? 0); clicks += Number(d.stats?.clicks ?? 0); impressions += Number(d.stats?.impressions ?? 0);
@@ -333,6 +337,43 @@ export async function syncCampaign(pool: Pool, campaignId: string, notify?: Noti
     else if (after.status === "active" && after.auto_optimize) await maybeOptimizeBudget(pool, campaignId, s, notify);
   }
   return { spendPaise: spend, clicks, impressions, leads };
+}
+
+export type PlatformHealth = { okAt?: string | null; errorAt?: string | null; error?: string | null; alertedAt?: string | null };
+const HOUR = 3_600_000;
+
+/**
+ * Remembers each platform's last good sync and last error (Admin → Ads shows them). When a platform
+ * keeps failing for over an hour - or at once when Meta says the token is dead - admins get one
+ * alert a day until it works again, instead of spend and leads silently stopping.
+ */
+export async function recordHealth(q: Q, platform: string, error: string | null, notify?: Notify, now = Date.now()) {
+  const [row] = await q<{ value: Record<string, PlatformHealth> }>("select value from app_settings where key = 'ads_health'");
+  const all = row?.value ?? {};
+  const h: PlatformHealth = { ...(all[platform] ?? {}) };
+  let alert = false;
+  if (!error) {
+    // Only write when something changes, or once an hour, so a healthy sync stays cheap.
+    if (h.okAt && !h.error && now - new Date(h.okAt).getTime() < HOUR) return { alerted: false };
+    h.okAt = new Date(now).toISOString(); h.error = null; h.alertedAt = null;
+  } else {
+    h.error = error.slice(0, 300); h.errorAt = new Date(now).toISOString();
+    const tokenDead = /token has expired or was revoked/.test(error);
+    const brokenLong = !h.okAt || now - new Date(h.okAt).getTime() > HOUR;
+    const quiet = !h.alertedAt || now - new Date(h.alertedAt).getTime() > 24 * HOUR;
+    if ((tokenDead || brokenLong) && quiet && notify) { alert = true; h.alertedAt = new Date(now).toISOString(); }
+  }
+  await q(`insert into app_settings (key, value, updated_at) values ('ads_health', $1, now())
+           on conflict (key) do update set value = excluded.value, updated_at = now()`, [JSON.stringify({ ...all, [platform]: h })]);
+  if (alert && notify) {
+    const admins = await q<{ id: string }>("select id from users where is_admin and status = 'active' limit 50");
+    const name = platform === "meta" ? "Facebook/Instagram" : platform === "google" ? "Google Ads" : platform;
+    for (const a of admins) {
+      await notify({ userId: a.id, title: `Ads connection problem: ${name}`, body: `Results and charges for running campaigns aren't updating. ${h.error} · Admin → Ads → Check connections.`.slice(0, 500),
+        targetType: "admin-ads", targetId: platform }).catch(() => null);
+    }
+  }
+  return { alerted: alert };
 }
 
 const DAY_MS = 86_400_000;

@@ -11,11 +11,16 @@ type S = {
   business: { name: string; gstin: string; address: string; stateCode: string; sac: string; email: string };
 };
 export type AdsAdmin = { settings: S; secrets: Record<string, { set: boolean; id: string }>;
-  conversions?: { last30: Record<string, number>; lastError: string | null; lastSentAt: string | null } | null };
-type Check = Record<string, { ok: boolean; error?: string; [k: string]: unknown }>;
+  conversions?: { last30: Record<string, number>; lastError: string | null; lastSentAt: string | null } | null; health?: Health };
+type Health = Record<string, { okAt?: string | null; errorAt?: string | null; error?: string | null }>;
+type CheckItem = { key: string; group: string; label: string; state: "ok" | "warn" | "fail" | "off"; detail?: string; fix?: string; action?: "subscribe-page" };
+type Check = { items: CheckItem[]; health?: Health };
+const MARK = { ok: ["✓", "#12B76A"], warn: ["!", "#E08A00"], fail: ["✕", "#E5484D"], off: ["–", "var(--ink3)"] } as const;
+const GROUP: Record<string, string> = { general: "", meta: "Facebook and Instagram", google: "Google Ads", payments: "Payments" };
+const when = (t?: string | null) => (t ? new Date(t).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "");
 
 const SECRET_HELP: Record<string, string> = {
-  "meta-ads-token": "Meta system user token: ads_management, leads_retrieval, pages_manage_ads, pages_read_engagement, business_management",
+  "meta-ads-token": "Meta system user token: ads_management, leads_retrieval, pages_manage_ads, pages_read_engagement, pages_manage_metadata, pages_show_list, business_management",
   "google-ads-developer-token": "Google Ads API developer token (from the manager account's API Center)",
   "google-ads-oauth": 'JSON: {"client_id":"…","client_secret":"…","refresh_token":"…"}',
   "razorpay-key-secret": "Razorpay key secret (Settings → API keys)",
@@ -43,11 +48,12 @@ export function AdsSettingsForm({ initial, apiBase }: { initial: AdsAdmin; apiBa
     catch (e) { setMsg((e as Error).message); }
     finally { setBusy(null); }
   }
-  async function runCheck() {
-    setBusy("check");
-    try { setCheck(await clientApi<Check>("/v1/admin/ads/check", { method: "POST" })); } catch (e) { setMsg((e as Error).message); }
+  async function runCheck(path = "check") {
+    setBusy(path);
+    try { setCheck(await clientApi<Check>(`/v1/admin/ads/${path}`, { method: "POST" })); } catch (e) { setMsg((e as Error).message); }
     finally { setBusy(null); }
   }
+  const health = check?.health ?? initial.health ?? {};
 
   const box = { border: "1.5px solid var(--line)", borderRadius: 14, padding: 14, display: "grid", gap: 10 } as const;
   const grid = { display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(200px,1fr))", gap: 10 } as const;
@@ -58,16 +64,39 @@ export function AdsSettingsForm({ initial, apiBase }: { initial: AdsAdmin; apiBa
           <input type="checkbox" checked={s.enabled} onChange={(e) => set("enabled", e.target.checked)} /> Members can run ads
         </label>
         <div className="row" style={{ gap: 8 }}>
-          <button className="btn btn-g sm" onClick={runCheck} disabled={!!busy}>{busy === "check" ? "Checking…" : "Check connections"}</button>
+          <button className="btn btn-g sm" onClick={() => runCheck()} disabled={!!busy}>{busy === "check" ? "Checking…" : "Check connections"}</button>
           <button className="btn btn-p sm" onClick={save} disabled={!!busy}>{busy === "save" ? "Saving…" : "Save"}</button>
         </div>
       </div>
       {msg ? <p className="small" role="status" style={{ margin: 0 }}>{msg}</p> : null}
-      {check ? (
-        <div className="small" style={{ background: "var(--soft)", borderRadius: 10, padding: "8px 10px" }}>
-          {Object.entries(check).map(([k, v]) => (
-            <div key={k}><b style={{ color: v.ok ? "#12B76A" : "#E5484D" }}>{v.ok ? "✓" : "✕"} {k}</b> {v.ok ? Object.entries(v).filter(([x]) => x !== "ok").map(([x, y]) => `${x}: ${y}`).join(" · ") : v.error}</div>
+      {Object.entries(health).some(([, h]) => h?.error) ? (
+        <div className="small" role="alert" style={{ background: "color-mix(in srgb,#E5484D 10%,transparent)", borderRadius: 10, padding: "8px 10px" }}>
+          {Object.entries(health).filter(([, h]) => h?.error).map(([p, h]) => (
+            <div key={p}><b>{p === "meta" ? "Facebook/Instagram" : "Google Ads"} sync is failing</b> since {when(h.errorAt)}{h.okAt ? ` (last worked ${when(h.okAt)})` : ""}: {h.error}</div>
           ))}
+        </div>
+      ) : null}
+      {check ? (
+        <div className="small" style={{ background: "var(--soft)", borderRadius: 12, padding: "10px 12px", display: "grid", gap: 4 }}>
+          <b>Go-live checklist</b>
+          {check.items.map((i, n) => (
+            <div key={i.key}>
+              {i.group !== check.items[n - 1]?.group && GROUP[i.group] ? <div style={{ fontWeight: 800, marginTop: 8, color: "var(--ink2)" }}>{GROUP[i.group]}</div> : null}
+              <div className="row" style={{ gap: 8, alignItems: "flex-start", padding: "3px 0" }}>
+                <b aria-label={i.state} style={{ color: MARK[i.state][1], width: 14, textAlign: "center", flex: "none" }}>{MARK[i.state][0]}</b>
+                <div style={{ flex: 1 }}>
+                  <b>{i.label}</b>{i.detail ? <span className="muted"> · {i.detail}</span> : null}
+                  {i.fix && i.state !== "ok" ? <div>→ {i.fix}</div> : null}
+                </div>
+                {i.action === "subscribe-page" ? (
+                  <button className="btn btn-o sm" disabled={!!busy} onClick={() => runCheck("meta/subscribe-page")}>{busy === "meta/subscribe-page" ? "Subscribing…" : "Subscribe the Page"}</button>
+                ) : null}
+              </div>
+            </div>
+          ))}
+          {health.meta?.okAt || health.google?.okAt ? (
+            <div className="muted" style={{ marginTop: 6 }}>Last good sync: {[health.meta?.okAt && `Facebook/Instagram ${when(health.meta.okAt)}`, health.google?.okAt && `Google ${when(health.google.okAt)}`].filter(Boolean).join(" · ")}</div>
+          ) : null}
         </div>
       ) : null}
 

@@ -11,7 +11,9 @@ import { metaFields, creativeFeatures, type Advanced } from "../campaigns/advanc
 
 export type MetaCtx = { token: string; version: string; adAccountId: string; pageId: string; instagramUserId?: string; housing: boolean };
 
-export class MetaError extends Error {}
+export class MetaError extends Error {
+  constructor(message: string, public code?: number, public subcode?: number) { super(message); }
+}
 
 type GraphError = { message?: string; error_user_msg?: string; error_user_title?: string; code?: number; error_subcode?: number; is_transient?: boolean };
 
@@ -49,9 +51,10 @@ async function graph<T = any>(ctx: Pick<MetaCtx, "token" | "version">, path: str
     // Meta says these weren't carried out, so trying again can't create anything twice.
     const transient = rateLimited || e?.is_transient === true || e?.code === 1 || e?.code === 2 || (!e && res.status >= 500);
     if (transient && !last) { await sleep(retryDelaysMs[attempt]); continue; }
+    if (e?.code === 190) throw new MetaError("Meta: Topsqill's Meta token has expired or was revoked. An admin makes a new system user token (Business settings → System users) and saves it.", 190, e.error_subcode);
     if (e?.error_subcode === 1870090) throw new MetaError("Meta: Topsqill's ad account hasn't accepted Facebook's Custom Audience terms yet. An admin accepts them once in Meta Business settings.");
     if (rateLimited) throw new MetaError("Meta: Facebook is limiting how fast Topsqill's ad account can make changes. It will try again on the next sync.");
-    throw new MetaError(`Meta: ${e?.error_user_msg || e?.error_user_title || e?.message || res.status}`.slice(0, 280));
+    throw new MetaError(`Meta: ${e?.error_user_msg || e?.error_user_title || e?.message || res.status}`.slice(0, 280), e?.code, e?.error_subcode);
   }
 }
 
@@ -66,7 +69,23 @@ export async function metaCheck(ctx: MetaCtx) {
   return { user: me.name ?? me.id, adAccount: acct?.name ?? null, currency: acct?.currency ?? null, active: acct?.account_status === 1, page: page?.name ?? null };
 }
 
-async function pageToken(ctx: MetaCtx) {
+/** Reads some fields of any Graph object with Topsqill's token (for the admin's connection checks). */
+export async function metaRead<T = Record<string, any>>(ctx: Pick<MetaCtx, "token" | "version">, path: string, fields: string) {
+  return graph<T>(ctx, path, { query: { fields } });
+}
+
+/** Whether Topsqill's Page sends lead webhooks to our app, and the fix: subscribing it. */
+export async function metaPageLeadsSubscribed(ctx: MetaCtx) {
+  const t = await pageToken(ctx);
+  const r = await graph<{ data?: { id?: string; name?: string; subscribed_fields?: string[] }[] }>({ token: t, version: ctx.version }, `${ctx.pageId}/subscribed_apps`, { query: { fields: "id,name,subscribed_fields" } });
+  return (r.data ?? []).some((a) => (a.subscribed_fields ?? []).includes("leadgen"));
+}
+export async function metaSubscribePageLeads(ctx: MetaCtx) {
+  const t = await pageToken(ctx);
+  await graph({ token: t, version: ctx.version }, `${ctx.pageId}/subscribed_apps`, { body: { subscribed_fields: ["leadgen"] } });
+}
+
+export async function pageToken(ctx: MetaCtx) {
   const p = await graph<{ access_token?: string }>(ctx, ctx.pageId, { query: { fields: "access_token" } });
   if (!p.access_token) throw new MetaError("Meta: the token can't manage Topsqill's Page (needs pages_manage_ads).");
   return p.access_token;

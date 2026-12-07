@@ -165,8 +165,11 @@ export class AdsAdminController {
   @Post("ads/settings")
   save(@CurrentUser() u: AuthUser, @Body() body: Record<string, unknown>) { return this.ads.saveSettings(u.id, body as never); }
 
-  @Post("ads/check") @ApiOperation({ summary: "Try the Meta, Google and Razorpay connections" })
+  @Post("ads/check") @ApiOperation({ summary: "Go-live checklist: every Meta, Google and Razorpay connection, each problem with its fix" })
   check() { return this.ads.check(); }
+
+  @Post("ads/meta/subscribe-page") @ApiOperation({ summary: "Subscribe Topsqill's Page to lead webhooks, then re-run the checklist" })
+  subscribePage() { return this.ads.subscribePage(); }
 
   @Get("wallets")
   wallets(@Query("q") q?: string) { return this.ads.adminWallets(q); }
