@@ -50,6 +50,17 @@ describe("metaFields defaults", () => {
   });
 });
 
+describe("test launches", () => {
+  it("build everything on Meta but never switch anything on", async () => {
+    await metaLaunch({ ...ctx, testLaunch: true }, ad);
+    expect(calls.some((c) => c.url.includes("/adsets"))).toBe(true);
+    expect(calls.some((c) => c.body?.status === "ACTIVE")).toBe(false);
+    calls = [];
+    await metaLaunch(ctx, ad);
+    expect(calls.filter((c) => c.body?.status === "ACTIVE").length).toBeGreaterThan(0);
+  });
+});
+
 describe("meta launch with advanced settings", () => {
   it("a visits campaign has no lead form and its button opens the page", async () => {
     await metaLaunch(ctx, { ...ad, advanced: { objective: "traffic" } });

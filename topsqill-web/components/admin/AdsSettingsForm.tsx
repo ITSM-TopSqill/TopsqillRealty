@@ -5,7 +5,7 @@ import { clientApi } from "@/lib/api";
 
 type S = {
   enabled: boolean; feePct: number; gstPct: number; minTopupInr: number; minCampaignInr: number;
-  meta: { adAccountId: string; pageId: string; instagramUserId: string; housingCategory: boolean; apiVersion: string; radiusKm: number; webhookVerifyToken: string; crmDatasetId?: string; crmTestEventCode?: string };
+  meta: { adAccountId: string; pageId: string; instagramUserId: string; housingCategory: boolean; apiVersion: string; radiusKm: number; webhookVerifyToken: string; crmDatasetId?: string; crmTestEventCode?: string; testLaunch?: boolean };
   google: { customerId: string; loginCustomerId: string; apiVersion: string; radiusKm: number };
   razorpay: { keyId: string };
   business: { name: string; gstin: string; address: string; stateCode: string; sac: string; email: string };
@@ -127,6 +127,10 @@ export function AdsSettingsForm({ initial, apiBase }: { initial: AdsAdmin; apiBa
         <label className="row small" style={{ gap: 8, alignItems: "flex-start" }}>
           <input type="checkbox" checked={s.meta.housingCategory} onChange={(e) => sub("meta", "housingCategory", e.target.checked)} style={{ marginTop: 3 }} />
           <span>Declare Meta&apos;s <b>Housing</b> special ad category. Meta requires it in some countries; with it, ads can&apos;t target by age and need an area of at least 25 km. Turn it on if Meta rejects ads for not declaring it.</span>
+        </label>
+        <label className="row small" style={{ gap: 8, alignItems: "flex-start" }}>
+          <input type="checkbox" checked={!!s.meta.testLaunch} onChange={(e) => sub("meta", "testLaunch", e.target.checked)} style={{ marginTop: 3 }} />
+          <span><b>Test launches</b>: approved campaigns are built on Meta (so Meta checks them) but left paused. Nothing is shown and nothing is spent. Turn off before real campaigns.</span>
         </label>
         <p className="small muted" style={{ margin: 0 }}>Leads webhook (Meta app → Webhooks → Page → <b>leadgen</b>): <code>{apiBase}/v1/ads/meta/webhook</code></p>
       </div>

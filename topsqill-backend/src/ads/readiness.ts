@@ -113,6 +113,8 @@ export async function metaReadiness(ctx: MetaCtx | null, s: AdsSettings, lastMet
       fix: "developers.facebook.com → your app → App settings → Basic → App secret (Show). Put it in the server's .env as META_APP_SECRET and restart." });
 
   add(webhookItem(s, lastMetaLeadAt, delivery));
+  if (s.meta.testLaunch) add({ key: "meta.testLaunch", label: "Test launches", state: "warn", detail: "On: approved campaigns are built on Meta but stay paused, so nothing runs or spends",
+    fix: "Untick “Test launches” in the Meta section and save before running real campaigns." });
 
   if (s.meta.instagramUserId) {
     try {

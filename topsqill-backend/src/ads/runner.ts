@@ -21,7 +21,7 @@ export type Notify = (n: { userId: string; title: string; body?: string; targetT
 export async function metaCtx(s: AdsSettings): Promise<MetaCtx | null> {
   const token = await adsSecret("meta-ads-token");
   if (!token || !s.meta.adAccountId || !s.meta.pageId) return null;
-  return { token, version: s.meta.apiVersion, adAccountId: s.meta.adAccountId, pageId: s.meta.pageId, instagramUserId: s.meta.instagramUserId || undefined, housing: s.meta.housingCategory };
+  return { token, version: s.meta.apiVersion, adAccountId: s.meta.adAccountId, pageId: s.meta.pageId, instagramUserId: s.meta.instagramUserId || undefined, housing: s.meta.housingCategory, testLaunch: s.meta.testLaunch };
 }
 export async function googleCtx(s: AdsSettings): Promise<GoogleCtx | null> {
   const [dev, oauthRaw] = await Promise.all([adsSecret("google-ads-developer-token"), adsSecret("google-ads-oauth")]);

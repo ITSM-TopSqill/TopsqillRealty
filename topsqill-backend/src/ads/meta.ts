@@ -9,7 +9,8 @@ import { createHash } from "node:crypto";
  */
 import { metaFields, creativeFeatures, type Advanced } from "../campaigns/advanced";
 
-export type MetaCtx = { token: string; version: string; adAccountId: string; pageId: string; instagramUserId?: string; housing: boolean };
+/** testLaunch: build everything on Meta (so Meta checks it) but never switch anything on: no spend, no public ad. */
+export type MetaCtx = { token: string; version: string; adAccountId: string; pageId: string; instagramUserId?: string; housing: boolean; testLaunch?: boolean };
 
 export class MetaError extends Error {
   constructor(message: string, public code?: number, public subcode?: number) { super(message); }
@@ -295,14 +296,14 @@ export async function metaLaunch(ctx: MetaCtx, ad: MetaAd, onStep?: (ids: Record
     const created = await graph<{ id: string }>(ctx, `${act}/ads`, { body: { name: `${ad.name} · ${label}`.slice(0, 100), adset_id: adset.id, creative: { creative_id: creative.id }, status: "PAUSED" } });
     ids[`adId${n}`] = created.id; adIds.push(created.id); await save();
   }
-  // Then switch everything on.
-  for (const id of [...adIds, adset.id, campaign.id]) await graph(ctx, id, { body: { status: "ACTIVE" } });
+  // Then switch everything on (a test launch leaves it all paused).
+  if (!ctx.testLaunch) for (const id of [...adIds, adset.id, campaign.id]) await graph(ctx, id, { body: { status: "ACTIVE" } });
   return ids;
 }
 
 /** Pause, resume or stop. A stopped campaign is paused (Meta keeps its results). */
-export async function metaSetStatus(ctx: Pick<MetaCtx, "token" | "version">, campaignId: string, on: boolean) {
-  await graph(ctx, campaignId, { body: { status: on ? "ACTIVE" : "PAUSED" } });
+export async function metaSetStatus(ctx: Pick<MetaCtx, "token" | "version" | "testLaunch">, campaignId: string, on: boolean) {
+  await graph(ctx, campaignId, { body: { status: on && !ctx.testLaunch ? "ACTIVE" : "PAUSED" } });
 }
 
 /** Changes the ad set's daily budget - used by the opt-in budget reallocator, never below Meta's own floor. */
