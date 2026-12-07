@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 
-vi.mock("../src/ads/secrets", () => ({ adsSecret: async (n: string) => (n === "meta-ads-token" ? "tok" : n === "razorpay-key-secret" ? "rs" : null) }));
+vi.mock("../src/ads/secrets", () => ({ adsSecret: async (n: string) => (n === "meta-ads-token" ? "tok" : n === "razorpay-key-secret" ? "rs" : null), secretLabel: (n: string) => `ADS_${n.toUpperCase().replace(/-/g, "_")}` }));
 
 import { setMetaRetryDelays } from "../src/ads/meta";
 import { metaReadiness, paymentsReadiness, overall, META_PERMISSIONS } from "../src/ads/readiness";

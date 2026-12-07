@@ -1,6 +1,6 @@
 import type { Q } from "./db";
 import type { AdsSettings } from "./settings";
-import { adsSecret } from "./secrets";
+import { adsSecret, secretLabel } from "./secrets";
 import { metaRead, metaPageLeadsSubscribed, pageToken, type MetaCtx } from "./meta";
 import { googleCheck, type GoogleCtx } from "./google";
 import { checkKeys } from "./razorpay";
@@ -23,7 +23,7 @@ export async function metaReadiness(ctx: MetaCtx | null, s: AdsSettings, lastMet
   const add = (i: Omit<CheckItem, "group">) => out.push({ group: "meta", ...i });
   if (!ctx) {
     add({ key: "meta.setup", label: "Meta connection", state: "fail", detail: "Missing: " + [!(await adsSecret("meta-ads-token")) && "system user token", !s.meta.adAccountId && "ad account id", !s.meta.pageId && "Page id"].filter(Boolean).join(", "),
-      fix: "Business settings → System users: make a token for Topsqill's app with the permissions below, store it as the meta-ads-token secret, and fill in the ad account and Page ids here." });
+      fix: `Business settings → System users: make a token for Topsqill's app with the permissions below, store it as ${secretLabel("meta-ads-token")}, and fill in the ad account and Page ids here.` });
     return out;
   }
 
@@ -31,7 +31,7 @@ export async function metaReadiness(ctx: MetaCtx | null, s: AdsSettings, lastMet
     const me = await metaRead<{ id: string; name?: string }>(ctx, "me", "id,name");
     add({ key: "meta.token", label: "Meta token", state: "ok", detail: `Works (${me.name ?? me.id})` });
   } catch (e) {
-    add({ key: "meta.token", label: "Meta token", state: "fail", detail: msg(e), fix: "Make a new system user token (Business settings → System users → Generate token) and save it as the meta-ads-token secret." });
+    add({ key: "meta.token", label: "Meta token", state: "fail", detail: msg(e), fix: `Make a new system user token (Business settings → System users → Generate token) and save it as ${secretLabel("meta-ads-token")}.` });
     return out;   // nothing else can be read without a working token
   }
 
@@ -105,7 +105,7 @@ export async function metaReadiness(ctx: MetaCtx | null, s: AdsSettings, lastMet
         ? { key: "meta.crm", label: "Lead-quality feedback (CRM dataset)", state: "fail", detail: `${d.name ?? s.meta.crmDatasetId} is unavailable`, fix: "Use another CRM dataset in Events Manager." }
         : { key: "meta.crm", label: "Lead-quality feedback (CRM dataset)", state: s.meta.crmTestEventCode ? "warn" : "ok", detail: `${d.name ?? s.meta.crmDatasetId}${s.meta.crmTestEventCode ? " · test mode: events go to Test events only" : ""}`, fix: s.meta.crmTestEventCode ? "Clear the test event code to go live." : undefined });
     } catch (e) {
-      add({ key: "meta.crm", label: "Lead-quality feedback (CRM dataset)", state: "fail", detail: msg(e), fix: "Share the dataset with the system user, or store the dataset's own token as the meta-capi-token secret." });
+      add({ key: "meta.crm", label: "Lead-quality feedback (CRM dataset)", state: "fail", detail: msg(e), fix: `Share the dataset with the system user, or store the dataset's own token as ${secretLabel("meta-capi-token")}.` });
     }
   } else {
     add({ key: "meta.crm", label: "Lead-quality feedback (CRM dataset)", state: "off", detail: "Optional: set a CRM dataset id to send lead stages to Meta" });
@@ -130,7 +130,7 @@ export async function paymentsReadiness(s: AdsSettings): Promise<CheckItem[]> {
   const secret = await adsSecret("razorpay-key-secret");
   const out: CheckItem[] = [];
   if (!s.razorpay.keyId || !secret) {
-    out.push({ key: "pay.keys", group: "payments", label: "Razorpay", state: "fail", detail: "Key id or key secret missing: members can't add money", fix: "Razorpay → Settings → API keys: put the key id here and the secret in razorpay-key-secret." });
+    out.push({ key: "pay.keys", group: "payments", label: "Razorpay", state: "fail", detail: "Key id or key secret missing: members can't add money", fix: `Razorpay → Settings → API keys: put the key id here and the secret in ${secretLabel("razorpay-key-secret")}.` });
   } else {
     const r = await checkKeys(s.razorpay.keyId, secret).catch((e) => ({ ok: false, error: msg(e) }));
     out.push(r.ok
@@ -139,7 +139,7 @@ export async function paymentsReadiness(s: AdsSettings): Promise<CheckItem[]> {
   }
   out.push((await adsSecret("razorpay-webhook-secret"))
     ? { key: "pay.webhook", group: "payments", label: "Razorpay webhook", state: "ok", detail: "Secret set" }
-    : { key: "pay.webhook", group: "payments", label: "Razorpay webhook", state: "warn", detail: "No webhook secret: a payment whose page was closed early is only credited when the member returns", fix: "Razorpay → Webhooks: add the URL below with payment.captured and order.paid, and store its secret as razorpay-webhook-secret." });
+    : { key: "pay.webhook", group: "payments", label: "Razorpay webhook", state: "warn", detail: "No webhook secret: a payment whose page was closed early is only credited when the member returns", fix: `Razorpay → Webhooks: add the URL below with payment.captured and order.paid, and store its secret as ${secretLabel("razorpay-webhook-secret")}.` });
   return out;
 }
 
