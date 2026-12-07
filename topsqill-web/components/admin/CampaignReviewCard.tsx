@@ -13,7 +13,9 @@ export type AdminCampaign = {
   leads: number; spendInr: number;
   /** The member's Advanced settings in plain words (empty = recommended defaults). */
   advancedSummary?: string[];
-  listingId: string; listingTitle: string; listingStatus: string; city: string; locality: string; priceInr?: number | null; reraNumber?: string | null; possession?: string | null;
+  listingId: string | null; listingTitle: string | null; listingStatus: string | null; city: string | null; locality: string | null;
+  /** Business campaigns: the business listing (product or service) or just the business, and the ad's own link. */
+  businessListingId?: string | null; businessListingName?: string | null; businessListingStatus?: string | null; businessName?: string | null; link?: string | null; priceInr?: number | null; reraNumber?: string | null; possession?: string | null;
   ownerId: string; ownerName: string; ownerType: string; kycVerified: boolean; reraVerified: boolean; phone?: string | null; email?: string | null;
   photos: string[]; deliveries: { platform: string; status: string; error?: string | null; spendPaise: number }[];
 };
@@ -27,12 +29,20 @@ export function CampaignReviewCard({ c }: { c: AdminCampaign }) {
   const [done, setDone] = useState("");
   const [error, setError] = useState("");
   const cr = c.creatives ?? {};
-  const checks = [
+  const photos = { ok: c.photos.length > 0, label: `${c.photos.length} photo${c.photos.length === 1 ? "" : "s"} chosen` };
+  // Property ads have Topsqill's property rules (live listing, KYC, RERA); other businesses' ads only need their item live.
+  const checks = c.listingId ? [
     { ok: c.listingStatus === "active", label: "Listing is live" },
     { ok: c.kycVerified, label: "Owner KYC verified" },
     { ok: !(c.possession === "Under construction") || !!c.reraNumber, label: c.reraNumber ? `RERA ${c.reraNumber}` : "RERA number (under construction)" },
-    { ok: c.photos.length > 0, label: `${c.photos.length} photo${c.photos.length === 1 ? "" : "s"} chosen` },
-  ];
+    photos,
+  ] : c.businessListingId ? [{ ok: c.businessListingStatus === "active", label: "Business listing is live" }, photos] : [photos];
+  const view = c.listingId ? { href: `/listings/${c.listingId}`, label: "Listing ↗" }
+    : c.businessListingId ? { href: `/business-listings/${c.businessListingId}`, label: "Listing ↗" }
+    : c.link ? { href: c.link, label: "Ad link ↗" } : null;
+  const what = c.listingId
+    ? <><b>{c.listingTitle}</b>{[c.locality, c.city].filter(Boolean).length ? ` · ${[c.locality, c.city].filter(Boolean).join(", ")}` : ""}{c.priceInr ? ` · ${inr(c.priceInr)}` : ""}</>
+    : <><b>{c.businessListingName ?? c.businessName ?? c.name}</b>{c.businessListingName && c.businessName ? ` · ${c.businessName}` : ""}{c.city ? ` · ${c.city}` : ""}</>;
 
   async function decide(decision: "approve" | "reject") {
     if (decision === "reject" && !note.trim()) { setError("Write what to change: the member sees it."); return; }
@@ -56,7 +66,7 @@ export function CampaignReviewCard({ c }: { c: AdminCampaign }) {
           <div className="small muted">{inr(c.budgetInr)} over {c.days} days · {c.platforms.map((p) => NAME[p] ?? p).join(" + ")} · {rs(c.holdPaise)} set aside{c.feePct ? ` (incl. ${c.feePct}% fee)` : ""}</div>
           <div className="small muted">{c.submittedAt ? `Sent ${timeAgo(c.submittedAt)}` : ""}{c.launchedAt ? ` · live since ${timeAgo(c.launchedAt)}` : ""}{c.status !== "review" ? ` · ${c.leads} leads · ${rs(c.chargedPaise)} charged` : ""}{c.endReason ? ` · ${c.endReason}` : ""}</div>
         </div>
-        <Link href={`/listings/${c.listingId}`} target="_blank" className="btn btn-g sm">Listing ↗</Link>
+        {view ? <Link href={view.href} target="_blank" className="btn btn-g sm">{view.label}</Link> : null}
       </div>
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(260px,1fr))", gap: 12, marginTop: 10 }}>
@@ -64,7 +74,7 @@ export function CampaignReviewCard({ c }: { c: AdminCampaign }) {
           <div className="row" style={{ gap: 4, overflowX: "auto" }}>
             {c.photos.map((p) => <img key={p} src={p} alt="" style={{ width: 96, height: 72, objectFit: "cover", borderRadius: 8 }} />)}
           </div>
-          <div className="small" style={{ marginTop: 6 }}><b>{c.listingTitle}</b> · {c.locality}, {c.city}{c.priceInr ? ` · ${inr(c.priceInr)}` : ""}</div>
+          <div className="small" style={{ marginTop: 6 }}>{what}</div>
           <div className="small" style={{ background: "var(--soft)", borderRadius: 8, padding: "6px 8px", marginTop: 6 }}>
             <b>{c.ownerName}</b> · {c.ownerType}{c.phone || c.email ? ` · ${[c.phone, c.email].filter(Boolean).join(" · ")}` : ""}
           </div>

@@ -392,9 +392,11 @@ export class AdsService {
       select c.id, c.name, c.status, c.goal, c.budget_inr as "budgetInr", c.days, c.platforms, c.media_ids as "mediaIds", c.hold_paise as "holdPaise",
              c.charged_paise as "chargedPaise", c.fee_pct as "feePct", c.submitted_at as "submittedAt", c.reviewed_at as "reviewedAt", c.review_note as "reviewNote",
              c.launched_at as "launchedAt", c.ends_at as "endsAt", c.end_reason as "endReason", c.creatives, c.advanced, c.leads_count as "leads", c.spend_inr as "spendInr",
-             l.id as "listingId", l.title as "listingTitle", l.status as "listingStatus", l.city, l.locality, l.price_inr as "priceInr", l.rera_number as "reraNumber", l.possession,
+             l.id as "listingId", l.title as "listingTitle", l.status as "listingStatus", coalesce(l.city, c.city) as city, l.locality, l.price_inr as "priceInr", l.rera_number as "reraNumber", l.possession,
+             c.business_listing_id as "businessListingId", bl.name as "businessListingName", bl.status as "businessListingStatus", b.name as "businessName", c.link,
              u.id as "ownerId", u.name as "ownerName", u.type as "ownerType", u.kyc_verified as "kycVerified", u.rera_verified as "reraVerified", u.phone, u.email
-        from campaigns c left join listings l on l.id = c.listing_id join users u on u.id = c.owner_id
+        from campaigns c left join listings l on l.id = c.listing_id left join business_listings bl on bl.id = c.business_listing_id
+        left join businesses b on b.id = c.business_id join users u on u.id = c.owner_id
        where c.status = $1 order by coalesce(c.submitted_at, c.updated_at) ${st === "review" ? "asc" : "desc"} limit 100`, [st]);
     const ids = rows.map((r) => r.id);
     const [ds, counts, media] = await Promise.all([
