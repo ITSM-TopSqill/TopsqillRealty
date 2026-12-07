@@ -117,7 +117,7 @@ export function AudiencePicker({ businessId, value, onChange, editable, property
           </div>
           <label className="small" style={{ display: "flex", gap: 6, fontWeight: 400 }}><input type="checkbox" checked={qualifiedOnly} onChange={(e) => setQualifiedOnly(e.target.checked)} /> Only qualified leads</label>
           {businessId ? <label className="small" style={{ display: "flex", gap: 6, fontWeight: 400 }}><input type="checkbox" checked={thisBusiness} onChange={(e) => setThisBusiness(e.target.checked)} /> Only this business&apos;s leads</label> : null}
-          <p className="small" style={{ margin: 0 }}>{count == null ? "Counting…" : <><b>{count.toLocaleString("en-IN")}</b> people with a phone or email{count < minimum ? <span className="muted"> · Facebook needs about {minimum} matched people before it shows ads to a list</span> : null}</>}</p>
+          <p className="small" style={{ margin: 0 }}>{count == null ? "Counting…" : <><b>{count.toLocaleString("en-IN")}</b> {count === 1 ? "person" : "people"} with a phone or email{count < minimum ? <span className="muted"> · Facebook needs about {minimum} matched people before it shows ads to a list</span> : null}</>}</p>
           <label className="small" style={{ display: "flex", gap: 6, fontWeight: 400, alignItems: "flex-start" }}>
             <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} style={{ marginTop: 3 }} />
             These people gave me their details and agreed to hear from me. I&apos;m allowed to use them for advertising.

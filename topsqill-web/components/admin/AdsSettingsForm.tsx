@@ -28,6 +28,9 @@ const SECRET_HELP: Record<string, string> = {
   "meta-capi-token": "Optional: the CRM dataset's Conversions API token (Events Manager → Settings). Without it the Meta system user token is used",
 };
 
+// Google is optional (Facebook/Instagram alone is enough) and the Conversions API key falls back to the Meta token.
+const OPTIONAL_KEYS = new Set(["meta-capi-token", "google-ads-developer-token", "google-ads-oauth"]);
+
 function Field({ label, children, hint }: { label: string; children: React.ReactNode; hint?: string }) {
   return <label className="small" style={{ display: "grid", gap: 3 }}><b>{label}</b>{children}{hint ? <span className="muted">{hint}</span> : null}</label>;
 }
@@ -174,7 +177,7 @@ export function AdsSettingsForm({ initial, apiBase }: { initial: AdsAdmin; apiBa
         <b>Keys and tokens (set on the server)</b>
         <ul className="small" style={{ margin: 0, paddingLeft: 0, listStyle: "none", display: "grid", gap: 4 }}>
           {Object.entries(secrets).map(([k, v]) => (
-            <li key={k}><b style={{ color: v.set ? "#12B76A" : "#E5484D" }}>{v.set ? "✓ Set" : "✕ Missing"}</b> <code>{v.id}</code> <span className="muted">· {SECRET_HELP[k]}</span></li>
+            <li key={k}><b style={{ color: v.set ? "#12B76A" : OPTIONAL_KEYS.has(k) ? "var(--ink3)" : "#E5484D" }}>{v.set ? "✓ Set" : OPTIONAL_KEYS.has(k) ? "– Not set (optional)" : "✕ Missing"}</b> <code>{v.id}</code> <span className="muted">· {SECRET_HELP[k]}</span></li>
           ))}
         </ul>
         <p className="small muted" style={{ margin: 0 }}>Razorpay webhook (Dashboard → Webhooks, events <b>payment.captured</b>, <b>payment.failed</b>, <b>order.paid</b>): <code>{apiBase}/v1/payments/razorpay/webhook</code></p>
