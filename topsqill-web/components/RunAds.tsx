@@ -14,6 +14,8 @@ type Info = {
   reviewNote?: string | null; submittedAt?: string | null; launchedAt?: string | null; endsAt?: string | null; endReason?: string | null;
   autoOptimize: boolean; optimizedAt?: string | null; optimizeNote?: string | null;
   results: { spendInr: number; clicks: number; impressions: number; leads: number; qualifiedLeads: number; costPerQualifiedLeadInr: number | null };
+  /** What the Facebook/Instagram ads do: the results that matter follow it. */
+  objective?: "leads" | "traffic" | "awareness";
   deliveries: { platform: string; status: string; error?: string | null; stats?: Record<string, number>; spendPaise: number; budgetInr: number; syncedAt?: string | null }[];
   photos: { id: string; kind: string; thumb: string | null }[]; hasMapPin: boolean; problems: string[]; errors?: string[];
   versions?: { n: number; headline: string | null; primaryText: string | null; on: boolean }[];
@@ -121,9 +123,17 @@ export function RunAds({ campaignId, budgetInr, days, listingId, listingMediaIds
           </div>
         </div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(130px,1fr))", gap: 10, marginTop: 12 }}>
-          {[["Leads", String(info.results.leads)], ["Qualified", String(info.results.qualifiedLeads)], ["Spent", rs(info.chargedPaise)], ["Cost per lead", cpl ? rs(cpl) : "—"],
-            ["Cost per qualified lead", info.results.costPerQualifiedLeadInr ? `₹${info.results.costPerQualifiedLeadInr.toLocaleString("en-IN")}` : "—"],
-            ["Clicks", compact(info.results.clicks)], ["Seen", compact(info.results.impressions)]].map(([k, v], i) => (
+          {(info.objective === "traffic"
+            // Visits: clicks to the page are the result; enquiries from the page still count.
+            ? [["Clicks", compact(info.results.clicks)], ["Cost per click", info.results.clicks && info.chargedPaise ? rs(Math.round(info.chargedPaise / info.results.clicks)) : "—"],
+                ["Spent", rs(info.chargedPaise)], ["Seen", compact(info.results.impressions)], ["Enquiries", String(info.results.leads)]]
+            : info.objective === "awareness"
+            // Reach: how many times it was seen, and what 1,000 views cost.
+            ? [["Seen", compact(info.results.impressions)], ["Cost per 1,000 seen", info.results.impressions && info.chargedPaise ? rs(Math.round((info.chargedPaise * 1000) / info.results.impressions)) : "—"],
+                ["Spent", rs(info.chargedPaise)], ["Clicks", compact(info.results.clicks)], ["Enquiries", String(info.results.leads)]]
+            : [["Leads", String(info.results.leads)], ["Qualified", String(info.results.qualifiedLeads)], ["Spent", rs(info.chargedPaise)], ["Cost per lead", cpl ? rs(cpl) : "—"],
+                ["Cost per qualified lead", info.results.costPerQualifiedLeadInr ? `₹${info.results.costPerQualifiedLeadInr.toLocaleString("en-IN")}` : "—"],
+                ["Clicks", compact(info.results.clicks)], ["Seen", compact(info.results.impressions)]]).map(([k, v], i) => (
             <div key={k} style={{ background: i === 0 ? "var(--brand)" : "var(--soft)", color: i === 0 ? "#fff" : undefined, borderRadius: 12, padding: "10px 12px" }}>
               <div className="small" style={{ fontWeight: 700, opacity: .85 }}>{k}</div>
               <div style={{ font: '800 22px/1.1 "Bricolage Grotesque",system-ui,sans-serif', marginTop: 4 }}>{v}</div>

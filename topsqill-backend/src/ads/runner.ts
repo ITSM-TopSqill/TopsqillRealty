@@ -114,6 +114,9 @@ export async function launchCampaign(pool: Pool, campaignId: string) {
           variants: c.advanced?.textVariants ? textVersions(cr).slice(1) : [], audienceIds,
         }, async (partial) => { await q("update campaign_deliveries set external = $2 where id = $1", [deliveryId, JSON.stringify(partial)]); });
         await q("update campaign_deliveries set status = 'live', external = $2, external_campaign_id = $3, daily_budget_paise = $4, synced_at = now(), error = null where id = $1", [deliveryId, JSON.stringify(ids), ids.campaignId, daily]);
+        // Keep what Meta was actually asked for, so the summary never changes if goal rules change later.
+        await q(`update campaigns set advanced = coalesce(advanced, '{}'::jsonb) || jsonb_build_object('objective', $2::text)
+                  where id = $1 and (advanced is null or advanced->>'objective' is null)`, [campaignId, effectiveAdvanced(c.advanced, c.goal).objective]);
       } else {
         const ctx = await googleCtx(s);
         if (!ctx) throw new Error("Google Ads isn't set up (Admin → Ads).");

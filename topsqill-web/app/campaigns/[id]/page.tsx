@@ -10,7 +10,7 @@ import { ReelPlayer } from "@/components/ReelPlayer";
 import { CampaignPodcast } from "@/components/CampaignPodcast";
 import { CampaignHeader } from "@/components/CampaignHeader";
 import { CampaignPerformance, type Performance } from "@/components/CampaignPerformance";
-import { AdvancedSettings } from "@/components/AdvancedSettings";
+import { AdvancedSettings, objectiveForGoal } from "@/components/AdvancedSettings";
 import { inr, compact, imageUrl } from "@/lib/format";
 import type { Campaign, Listing } from "@/lib/types";
 
@@ -29,6 +29,7 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
   if (!user) redirect(`/signin?next=/campaigns/${id}`);
   const c = await api<Campaign>(`/v1/campaigns/${id}`, { token }).catch(() => null);
   if (!c) notFound();
+  const objective = (c.advanced as { objective?: "leads" | "traffic" | "awareness" } | null | undefined)?.objective ?? objectiveForGoal(c.goal);
   const listing = c.listingId ? await api<Listing>(`/v1/listings/${c.listingId}`, { token }).catch(() => null) : null;
   const ads = !listing ? await api<{ photos: { thumb: string | null }[] }>(`/v1/campaigns/${id}/ads`, { token }).catch(() => null) : null;
   const photos = listing
@@ -56,9 +57,17 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
         <p className="muted small" style={{ marginTop: 4 }}>{inr(c.budgetInr)} over {c.days} days · goal: {c.goal}{c.listingId ? <> · <Link href={`/listings/${c.listingId}`}>view listing</Link></> : c.city ? <> · targeting {c.city}</> : null}{c.businessListingId ? <> · <Link href={`/business-listings/${c.businessListingId}`}>view listing</Link></> : null}</p>
       </div>
 
+      {/* What the Facebook/Instagram ads do (stored at launch, else from the goal): picks the result tiles. */}
       {f ? (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))", gap: 12, marginBottom: 16 }}>
-          {([
+          {(c.status !== "draft" && objective !== "leads" ? [
+            // Visits and reach campaigns: what they're for is clicks or views, not form leads.
+            ["People reached", compact(f.reach), true],
+            ...(objective === "traffic"
+              ? [["Clicks", compact(c.clicksCount ?? 0), false], ["Cost per click", c.clicksCount && c.spendInr ? inr(Math.round(c.spendInr / c.clicksCount)) : "—", false]]
+              : [["Seen", compact(c.impressionsCount ?? 0), false], ["Cost per 1,000 seen", c.impressionsCount && c.spendInr ? inr(Math.round((c.spendInr * 1000) / c.impressionsCount)) : "—", false]]),
+            ["Enquiries", String(c.leadsCount), false],
+          ] as [string, string, boolean][] : [
             // Reach is only ever the forecast (results come from the platforms as impressions); a cost with nothing to divide is "—".
             ["People reached", compact(f.reach), true], ["Leads", String(c.status === "draft" ? f.leads : c.leadsCount), c.status === "draft"],
             ["Qualified", String(c.status === "draft" ? f.qualified : c.qualifiedCount), c.status === "draft"],

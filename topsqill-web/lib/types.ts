@@ -143,6 +143,7 @@ export type Campaign = {
   ctaOptions?: string[];
   forecast?: { reach: number; clicks: number; leads: number; qualified: number; qualifiedRatePct: number; costPerLead: number; costPerQualifiedLead: number } | null;
   spendInr: number; leadsCount: number; qualifiedCount: number; launchedAt?: string | null; createdAt: string;
+  clicksCount?: number; impressionsCount?: number;
 };
 
 export type Differentiator = {

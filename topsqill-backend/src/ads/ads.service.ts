@@ -197,6 +197,8 @@ export class AdsService {
       }),
       hasMapPin: l?.lat != null, problems,
       advanced: c.advanced ?? null, advancedSummary: describeAdvanced(effectiveAdvanced(c.advanced, c.goal)),
+      /** What the Facebook/Instagram ads do (enquiries, visits or reach): picks which results matter on the page. */
+      objective: effectiveAdvanced(c.advanced, c.goal).objective ?? "leads",
       versions: await this.versionsOf(c),
     };
   }
