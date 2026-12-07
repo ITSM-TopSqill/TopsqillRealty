@@ -73,7 +73,7 @@ export type PublicBusinessRequirement = {
 export type Lead = {
   id: string; name: string; phone?: string | null; email?: string | null;
   stage: string; score: number; qualified: boolean; source: string;
-  listingId?: string | null; listingTitle?: string | null; locality?: string | null;
+  listingId?: string | null; listingTitle?: string | null; locality?: string | null; businessId?: string | null;
   budgetMax?: number | null; note?: string | null; createdAt: string; lastActivityAt?: string | null;
   activities?: { id: string; kind: string; body?: string | null; createdAt: string }[];
   /** Set when the lead's gone quiet: an AI-drafted nudge, ready to review and send. */

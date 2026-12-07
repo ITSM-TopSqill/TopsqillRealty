@@ -178,7 +178,7 @@ function LeadDrawer({ lead: initialLead, kind, onClose, onMove, onChange }: {
     try {
       const res = await clientApi<{ text: string }>("/v1/ai/write/follow-up", {
         method: "POST",
-        body: { channel, lead: { name: lead.name, listingTitle: lead.listingTitle, budgetMax: lead.budgetMax, note: lead.note } },
+        body: { channel, lead: { name: lead.name, listingTitle: lead.listingTitle, budgetMax: lead.budgetMax, note: lead.note, listingId: lead.listingId ?? undefined, businessId: lead.businessId ?? undefined } },
       });
       setDraft(res.text);
     } catch (e) { setDraft((e as Error).message); }

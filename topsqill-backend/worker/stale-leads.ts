@@ -16,6 +16,8 @@ type StaleLeadRow = {
   id: string; owner_id: string; assignee_id: string | null; name: string; phone: string | null;
   stage: string; budget_max: number | null; locality: string | null;
   listing_title: string | null; sender_name: string | null; sender_agency: string | null;
+  /** Set for a business's own enquiry (a product or service, not a property): the message must not talk about site visits. */
+  business_name: string | null;
 };
 
 /**
@@ -28,9 +30,12 @@ export async function remindStaleLeads(pool: Pool, notifyQueue?: Queue, staleDay
   const staleDays = staleDaysOverride ?? STALE_DAYS;
   const { rows } = await pool.query<StaleLeadRow>(
     `select l.id, l.owner_id, l.assignee_id, l.name, l.phone, l.stage, l.budget_max, l.locality,
-            lst.title as listing_title, u.name as sender_name, u.agency as sender_agency
+            coalesce(lst.title, bl.name) as listing_title, u.name as sender_name, u.agency as sender_agency,
+            case when l.listing_id is null and l.business_id is not null then b.name end as business_name
        from leads l
        left join listings lst on lst.id = l.listing_id
+       left join business_listings bl on bl.id = l.business_listing_id
+       left join businesses b on b.id = l.business_id
        left join users u on u.id = coalesce(l.assignee_id, l.owner_id)
       where l.stage not in ('booked','lost')
         and l.last_activity_at < now() - ($1 || ' days')::interval
@@ -69,7 +74,10 @@ export async function remindStaleLeads(pool: Pool, notifyQueue?: Queue, staleDay
 /** Same prompt and shape as the member's own "write a follow-up" button, run here without the API's DI container. */
 async function draftFollowUp(pool: Pool, r: StaleLeadRow): Promise<string> {
   const first = (r.name || "there").split(" ")[0];
-  const fallback = `Hi ${first}! 👋 Just checking in about ${r.listing_title ?? "the property"} — still interested? Happy to arrange a site visit whenever suits you. – ${r.sender_name ?? "Your Topsqill.ai advisor"}`;
+  const biz = r.business_name;
+  const fallback = biz
+    ? `Hi ${first}! 👋 Just checking in about ${r.listing_title ?? "your enquiry"} — still interested? Happy to answer any questions or take your order. – ${r.sender_name ?? biz}`
+    : `Hi ${first}! 👋 Just checking in about ${r.listing_title ?? "the property"} — still interested? Happy to arrange a site visit whenever suits you. – ${r.sender_name ?? "Your Topsqill.ai advisor"}`;
   if (!env.ANTHROPIC_API_KEY) return fallback;
 
   const settingsRow = await pool.query("select value from app_settings where key = 'ai'").catch(() => ({ rows: [] as { value: unknown }[] }));
@@ -89,7 +97,11 @@ async function draftFollowUp(pool: Pool, r: StaleLeadRow): Promise<string> {
       output_config: { effort: "low" },
       messages: [{
         role: "user",
-        content: `Write a short WhatsApp message (max 60 words, 1 emoji) re-engaging a property lead who has gone quiet for a few days.
+        content: biz
+          ? `Write a short WhatsApp message (max 60 words, 1 emoji) re-engaging a customer who enquired with the business "${biz}" about "${r.listing_title ?? "its products or services"}" and has gone quiet for a few days.
+Return ONLY JSON {"text": the message}. Warm, not pushy, with one clear next step (a reply, a call or placing the order). It is not real estate: never mention properties or site visits, and don't invent prices or offers.
+Lead: ${JSON.stringify({ name: r.name, item: r.listing_title, stage: r.stage })}. Sender: ${JSON.stringify({ name: r.sender_name, business: biz })}`
+          : `Write a short WhatsApp message (max 60 words, 1 emoji) re-engaging a property lead who has gone quiet for a few days.
 Return ONLY JSON {"text": the message}. Warm, not pushy, with one clear next step (a call or a site visit).
 Lead: ${JSON.stringify({ name: r.name, listingTitle: r.listing_title, budgetMax: r.budget_max, locality: r.locality, stage: r.stage })}. Sender: ${JSON.stringify({ name: r.sender_name, agency: r.sender_agency })}`,
       }],

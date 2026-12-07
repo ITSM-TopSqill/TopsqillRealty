@@ -82,8 +82,26 @@ ${context ? `Context: ${JSON.stringify(context)}\n` : ""}${current ? `Current po
     return { text: String((data as { text?: string }).text ?? fallback().text), source };
   }
 
+  private async businessFollowUp(userId: string, channel: "whatsapp" | "email" | "call", lead: Record<string, unknown>, sender: Record<string, unknown>, first: string) {
+    const item = String(lead.listingTitle ?? "your enquiry");
+    const fallback = () => ({
+      text: channel === "whatsapp"
+        ? `Hi ${first}! 👋 Thanks for your enquiry about ${item}. Happy to answer any questions or take your order. When would suit you? – ${sender.name}`
+        : channel === "email"
+        ? `Subject: Your enquiry about ${item}\n\nHi ${first},\n\nThank you for your enquiry about ${item}. I'd be glad to answer any questions or take your order.\n\nWhen would suit you?\n\nBest,\n${sender.name}`
+        : `Opening: "Hi ${first}, this is ${String(sender.name).split(" ")[0]}. You enquired about ${item}. Is this a good time?"\n\n1. What do you need it for, and by when?\n2. Which option or quantity suits you?\n3. Any questions before you order?\n\nClose: "Shall I go ahead and confirm it for you?"`,
+    });
+    const prompt = `Write a ${channel === "whatsapp" ? "short WhatsApp message (max 60 words, 1 emoji)" : channel === "email" ? "short email with a subject line (max 120 words)" : "30-second phone call script with 3 qualifying questions"} replying to a customer who enquired about "${item}" with a business on Topsqill.
+Return ONLY JSON {"text": the message}. Friendly, specific, with a clear next step. It is not real estate: never mention properties, site visits or floor plans, and don't invent prices or offers.
+Lead: ${JSON.stringify(lead)}. Sender: ${JSON.stringify(sender)}`;
+    const { data, source } = await this.claude.json(prompt, fallback, { userId, feature: "write.followup", maxTokens: 700 });
+    return { text: String((data as { text?: string }).text ?? fallback().text), source };
+  }
+
   async leadFollowUp(userId: string, channel: "whatsapp" | "email" | "call", lead: Record<string, unknown>, sender: Record<string, unknown>) {
     const first = String(lead.name ?? "there").split(" ")[0];
+    // A business's own enquiry (a cake, a phone, a service) is not a property lead: no site visits or floor plans.
+    if (lead.businessId && !lead.listingId) return this.businessFollowUp(userId, channel, lead, sender, first);
     const fallback = () => ({
       text: channel === "whatsapp"
         ? `Hi ${first}! 👋 Thanks for your interest in ${lead.listingTitle ?? "the property"}. I have sent the brochure and floor plan. Would Saturday or Sunday suit you for a site visit? – ${sender.name}`
