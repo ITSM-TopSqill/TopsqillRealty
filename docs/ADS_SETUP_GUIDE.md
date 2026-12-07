@@ -1,175 +1,129 @@
-# Topsqill ads: every key and id, and how to get each one
+# Topsqill ads: where to find each key and id you already have
 
-Each item below gives the key or id first, then where it goes, then the steps to get it.
+You already have the Meta ad account, the Facebook Page, the Meta app and Razorpay. **Nothing needs creating**: this guide only shows where to find each existing key or id, and where to put it.
 
 Where things go:
 - **Admin → Ads** means https://topsqill-realty.vercel.app/admin/ads. Type the value, then press **Save**.
-- **Server .env** is the file `~/apps/TopsqillRealty/topsqill-backend/.env` on the Hostinger server. Secrets go only here, never in chat or email.
+- **Server .env** is `~/apps/TopsqillRealty/topsqill-backend/.env` on the Hostinger server. Secrets go only here.
 
-To edit the server .env:
+## Step 0: see which keys the server already has
+This prints only "set" or "MISSING", never the values:
+```bash
+ssh -i ~/.ssh/topsqill_vps deploy@189.72.150.192 'cd ~/apps/TopsqillRealty/topsqill-backend && for k in WEB_URL META_APP_ID META_APP_SECRET ADS_META_ADS_TOKEN ADS_RAZORPAY_KEY_SECRET ADS_RAZORPAY_WEBHOOK_SECRET; do grep -q "^$k=." .env && echo "$k set" || echo "$k MISSING"; done'
+```
+Skip every item below that shows **set**.
+
+To add a missing one:
 ```bash
 ssh -i ~/.ssh/topsqill_vps deploy@189.72.150.192
 ```
 ```bash
 nano ~/apps/TopsqillRealty/topsqill-backend/.env
 ```
-1. Add one line per key, like `NAME=value`, with no quotes and no spaces.
+1. Add a line `NAME=value`, with no quotes and no spaces.
 2. Save with **Ctrl+O** then **Enter**, and exit with **Ctrl+X**.
-3. After all keys are in, restart (see the end of this guide).
 
 ---
-
-## Required
 
 ### 1. `WEB_URL`
 **Goes in:** server .env
 
-**Steps:**
-1. There's nothing to fetch. Use your live website address: `WEB_URL=https://topsqill-realty.vercel.app`
-2. When your own domain is live, change it to that.
+**Where to find it:** it's your website address: `WEB_URL=https://topsqill-realty.vercel.app`
 
 ### 2. Meta ad account id
 **Goes in:** Admin → Ads → "Ad account id"
 
-**Steps:**
+**Where to find it:**
 1. Open **business.facebook.com/settings**, then **Accounts → Ad accounts**.
-2. If there's no ad account for Topsqill, click **Add → Create a new ad account** and choose:
-   - **Currency:** INR.
-   - **Time zone:** Asia/Kolkata (GMT+05:30).
-   - Neither can be changed later.
-3. Click the ad account and copy the **ID** number shown under its name.
-4. In **Ads Manager → Billing & payments**, add a payment method. Otherwise the account isn't active.
+2. Click Topsqill's ad account and copy the **ID** number under its name.
+   - Or in **Ads Manager**, it's the number after `act=` in the address bar.
+3. While you're there, check it shows **INR** and an active **payment method**.
 
 ### 3. Facebook Page id
 **Goes in:** Admin → Ads → "Facebook Page id"
 
-**Steps:**
+**Where to find it:**
 1. In **business.facebook.com/settings**, open **Accounts → Pages** and click Topsqill's Page.
-2. Copy the **ID** shown under the Page name.
-3. Accept the lead ads terms once: open **facebook.com/ads/leadgen/tos**, pick Topsqill's Page, and accept.
+2. Copy the **ID** under the Page name.
+   - Or on the Page itself: **About → Page transparency → Page ID**.
 
-### 4. `META_APP_SECRET` (and `META_APP_ID`)
-**Goes in:** server .env
+### 4. `META_APP_ID` and `META_APP_SECRET`
+**Goes in:** server .env (probably already set: the "Connect Facebook" and WhatsApp features use them)
 
-First, check the .env. If it already has `META_APP_ID` and `META_APP_SECRET`, they're done: use that same app in items 5 and 6.
-
-**Steps, only if they aren't there:**
-1. Open **developers.facebook.com/apps** and click **Create app**. Choose the use case **Other**, then the type **Business**, and connect it to Topsqill's business portfolio.
+**Where to find them:**
+1. Open **developers.facebook.com/apps** and click Topsqill's app.
 2. Go to **App settings → Basic**:
-   - Set **Privacy policy URL** to `https://topsqill-realty.vercel.app/privacy`.
-   - Add an icon and a category, then **Save**.
-3. On the same page, copy the **App ID** and the **App secret** (click **Show**):
-   - `META_APP_ID=…`
-   - `META_APP_SECRET=…`
-4. With **Add product**, add **Marketing API** and **Webhooks**.
-5. Switch the app to **Live** using the toggle at the top. Meta only sends real leads to Live apps.
+   - **App ID** is at the top.
+   - **App secret:** click **Show**.
+3. Use this **same app** for the leads webhook in item 6.
 
 ### 5. `ADS_META_ADS_TOKEN` (system user token)
 **Goes in:** server .env
 
-**Steps:**
-1. In **business.facebook.com/settings**, open **Users → System users**, click **Add**, name it `topsqill-ads`, and choose the role **Admin**.
-2. Click the user, then **Assign assets**, and give it full control of each:
-   - your **app**
-   - the **ad account**
-   - the **Page**
+**Where to find it:** a token is shown only once when it's made, so if it isn't in .env, generate a new one from your existing system user:
+1. Open **business.facebook.com/settings**, then **Users → System users**, and click your system user.
+2. Check that under **Assigned assets** it has the **ad account**, the **Page** and the **app**. If one is missing, add it with **Assign assets** and give it full control.
 3. Click **Generate new token**:
-   - **App:** your app.
+   - **App:** Topsqill's app.
    - **Expiration:** **Never**.
    - Tick: `ads_management`, `ads_read`, `business_management`, `leads_retrieval`, `pages_manage_ads`, `pages_manage_metadata`, `pages_read_engagement`, `pages_show_list`.
-4. Copy the token now; it's shown only once. It starts with `EAA`:
-   - `ADS_META_ADS_TOKEN=…`
-5. Let the app read the Page's leads: go to **Business settings → Integrations → Leads access**, choose the Page, and allow your app (CRMs tab) and `topsqill-ads` (People tab). If access is unrestricted, skip this.
-6. If Meta says a permission needs **Advanced Access**, request it in the app under **App Review → Permissions and features**.
+4. Copy the token (it starts with `EAA`) and add it to .env as `ADS_META_ADS_TOKEN=…`
 
 ### 6. Webhook verify word
 **Goes in:** Admin → Ads → "Webhook verify word", AND the Meta app
 
-**Steps:**
-1. Make up any word, for example `tsq-leads-7342`. Type it in Admin → Ads and **Save**.
-2. In **developers.facebook.com**, open your app → **Webhooks**, choose **Page**, then **Subscribe to this object**:
+**Where to find it:** you make it up. It's any word, for example `tsq-leads-7342`.
+1. Type it in Admin → Ads and **Save**.
+2. In **developers.facebook.com**, open Topsqill's app → **Webhooks**, choose **Page**, then **Subscribe to this object** (or **Edit subscription** if it's already there):
    - **Callback URL:** `https://topsqill-realty.vercel.app/v1/ads/meta/webhook`
    - **Verify token:** the same word.
-   - Click **Verify and save**.
-3. In the field list, find **leadgen** and click **Subscribe**.
-4. After the restart, if Check connections shows "Page sends leads to Topsqill ✕", press **Subscribe the Page** there.
+   - Click **Verify and save**, then **Subscribe** on the **leadgen** field.
 
-### 7. Custom Audience terms (an acceptance, not a key)
-**Goes in:** nothing to copy; you accept once
+### 7. Two one-time acceptances (no key to copy)
+1. **Lead ads terms:** open **facebook.com/ads/leadgen/tos**, pick Topsqill's Page, and accept, if it isn't accepted already.
+2. **Custom Audience terms:** open `https://business.facebook.com/ads/manage/customaudiences/tos/?act=AD_ACCOUNT_ID`, with the id from item 2 in place of `AD_ACCOUNT_ID`, and accept.
 
-**Steps:**
-1. Open `https://business.facebook.com/ads/manage/customaudiences/tos/?act=AD_ACCOUNT_ID`, putting your ad account id (item 2) in place of `AD_ACCOUNT_ID`.
-2. Click **Accept**. This lets members build audiences from their leads.
+Check connections tells you whether either is still needed.
 
 ### 8. Razorpay key id
 **Goes in:** Admin → Ads → "Razorpay key id"
 
-**Steps:**
-1. Open **dashboard.razorpay.com**. The account must be activated (KYC) under **Account & Settings → Activation**.
-2. Switch to **Live mode** using the toggle at the top.
-3. Go to **Account & Settings → API Keys → Generate key**.
-4. Copy the **Key Id** (`rzp_live_…`). The key secret is shown on the same screen, so keep that screen open for item 9.
+**Where to find it:**
+1. Open **dashboard.razorpay.com** in **Live mode** (the toggle at the top).
+2. Go to **Account & Settings → API Keys**. The **Key Id** (`rzp_live_…`) is listed there.
 
 ### 9. `ADS_RAZORPAY_KEY_SECRET`
 **Goes in:** server .env
 
-**Steps:**
-1. On the screen from item 8, copy the **Key Secret**. It's shown once; download it if offered.
-   - `ADS_RAZORPAY_KEY_SECRET=…`
+**Where to find it:** Razorpay shows the secret only once, when the key is made.
+1. If you saved it then, use that.
+2. If not, on the same **API Keys** page click **Regenerate key**. This gives a new Key Id and secret, and the old ones stop working.
+3. Put the new Key Id in item 8 and the secret in .env as `ADS_RAZORPAY_KEY_SECRET=…`
 
 ### 10. `ADS_RAZORPAY_WEBHOOK_SECRET`
-**Goes in:** server .env, AND Razorpay's webhook page
+**Goes in:** server .env, AND Razorpay's webhook
 
-**Steps:**
-1. Make one on your Mac:
+**Where to find it:**
+1. In Razorpay, go to **Account & Settings → Webhooks**.
+2. **If a webhook with this URL already exists:** `https://topsqill-realty.vercel.app/v1/payments/razorpay/webhook`
+   - Use the secret you gave it, if you know it.
+   - If you don't, click **Edit** and set a new one.
+3. **If there's none:** click **Add new webhook** with that URL and the events `payment.captured`, `payment.failed` and `order.paid`.
+4. To make a new secret:
    ```bash
    openssl rand -hex 24
    ```
-2. In Razorpay, go to **Account & Settings → Webhooks → Add new webhook**:
-   - **URL:** `https://topsqill-realty.vercel.app/v1/payments/razorpay/webhook`
-   - **Secret:** the value from step 1.
-   - **Events:** `payment.captured`, `payment.failed`, `order.paid`.
-   - Click **Create**.
-3. Put the same value in .env:
-   - `ADS_RAZORPAY_WEBHOOK_SECRET=…`
+5. Put the same value in Razorpay and in .env as `ADS_RAZORPAY_WEBHOOK_SECRET=…`
 
 ### 11. Invoice details
 **Goes in:** Admin → Ads → "Invoice details"
 
-**Steps:**
-1. From Topsqill's GST registration:
-   - business name
-   - GSTIN
-   - registered address
-   - billing email
-   - state code (the first 2 digits of the GSTIN)
-2. **SAC code:** ask your CA.
+**Where to find them:** Topsqill's GST certificate has the business name, GSTIN and registered address. The state code is the first 2 digits of the GSTIN. Ask your CA for the SAC code.
 
----
-
-## Optional (skip for now)
-
-### 12. Instagram account id
-**Goes in:** Admin → Ads → "Instagram account id"
-
-**Steps:**
-1. In **business.facebook.com/settings**, open **Accounts → Instagram accounts**. The account must be a professional account linked to the Page.
-2. Copy the **ID**.
-
-Leaving it empty is fine: Instagram ads then show under the Facebook Page's name and picture.
-
-### 13. CRM dataset id and `ADS_META_CAPI_TOKEN`
-**Goes in:** Admin → Ads → "CRM dataset id"; the token in server .env
-
-Only needed once campaigns bring about 200 leads a month.
-
-**Steps:**
-1. In **Events Manager**, choose **Connect data sources → CRM → Manual code**, and share the dataset with the ad account.
-2. Copy the dataset id into Admin → Ads.
-3. Only if Check connections says the token can't reach it: generate a token under the dataset's **Settings → Conversions API**, then add `ADS_META_CAPI_TOKEN=…` to .env.
-
-### 14. Google Ads keys
-Skip for now. Facebook and Instagram are enough to start.
+**Optional, skip for now:**
+- Instagram account id: Business settings → Accounts → Instagram accounts → ID.
+- CRM dataset.
+- Google Ads keys.
 
 ---
 
@@ -179,5 +133,4 @@ ssh -i ~/.ssh/topsqill_vps deploy@189.72.150.192 'pm2 restart topsqill-api topsq
 ```
 1. In Admin → Ads, press **Check connections** and fix each ✕ using the text under it.
 2. When it says **Ready to run ads**, tick **Members can run ads** and **Save**.
-3. Run one small test campaign (₹5,000, default settings) and approve it in **Admin → Campaign reviews**.
-4. Send a test lead from **developers.facebook.com/tools/lead-ads-testing**. It should appear in **My Business → Leads** within a minute.
+3. Run one small test campaign, then send a test lead from **developers.facebook.com/tools/lead-ads-testing**. It should appear in **My Business → Leads** within a minute.
