@@ -101,7 +101,8 @@ export function AdStudio({ campaignId, creatives, media = [], advertiser, link, 
                   <span className="small" style={{ position: "absolute", top: 8, right: 8, background: "rgba(0,0,0,.6)", color: "#fff", borderRadius: 8, padding: "1px 7px", fontSize: 11 }}>{at + 1}/{pics.length}</span>
                 </>
               ) : null}
-              <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, padding: "40px 14px 12px", background: "linear-gradient(transparent, rgba(0,0,0,.72))", color: "#fff", pointerEvents: "none" }}>
+              {/* A video ad shows the video as it is (headline sits below), so nothing covers it or its controls. */}
+              <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, padding: "40px 14px 12px", background: "linear-gradient(transparent, rgba(0,0,0,.72))", color: "#fff", pointerEvents: "none", display: video ? "none" : undefined }}>
                 <b style={{ font: '800 20px/1.15 "Bricolage Grotesque",system-ui,sans-serif', display: "block" }}>{h1 || "Your headline"}</b>
                 <span className="small" style={{ opacity: .92 }}>{h2}</span>
               </div>
