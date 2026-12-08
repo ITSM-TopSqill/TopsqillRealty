@@ -273,7 +273,12 @@ export function describeAdvanced(a: Advanced | null | undefined): string[] {
   if (a.genders === "men") out.push("Men only");
   if (a.genders === "women") out.push("Women only");
   if (a.interests?.length) out.push(`Interests: ${a.interests.map((i) => i.name).join(", ")}`);
-  if (a.placements && a.placements !== "automatic") out.push(`Placements: ${[...a.placements.facebook.map((p) => `Facebook ${p}`), ...a.placements.instagram.map((p) => `Instagram ${p}`)].join(", ")}`);
+  if (a.placements && a.placements !== "automatic") {
+    // The names members see on the settings page, not Meta's internal ones ("stream" is Instagram's feed).
+    const FB: Record<string, string> = { feed: "feed", story: "Stories", facebook_reels: "Reels", marketplace: "Marketplace", video_feeds: "video feeds", search: "search results", right_hand_column: "right column", instream_video: "in-stream videos" };
+    const IG: Record<string, string> = { stream: "feed", story: "Stories", reels: "Reels", profile_feed: "profile feed", ig_search: "search results" };
+    out.push(`Placements: ${[...a.placements.facebook.map((p) => `Facebook ${FB[p] ?? p}`), ...a.placements.instagram.map((p) => `Instagram ${IG[p] ?? p}`)].join(", ")}`);
+  }
   if (a.bidStrategy === "cost_cap" && a.costCapInr && a.objective !== "awareness") out.push(`Cost cap ₹${a.costCapInr} per result`);
   if (a.advantageAudience === false) out.push("Advantage+ audience off");
   if (a.budgetType === "lifetime") out.push("Lifetime budget");
@@ -296,7 +301,7 @@ export function describeAdvanced(a: Advanced | null | undefined): string[] {
   }
   if (a.form) {
     const f = a.form;
-    const bits = [f.introTitle ? "custom intro" : "", f.extraFields?.length ? `asks ${f.extraFields.map((x) => x.toLowerCase().replace(/_/g, " ")).join(", ")}` : "",
+    const bits = [f.introTitle ? "custom intro" : "", f.extraFields?.length ? `asks ${f.extraFields.map((x) => ({ CITY: "city", POST_CODE: "PIN code", WHATSAPP_NUMBER: "WhatsApp number", COMPANY_NAME: "company name", JOB_TITLE: "job title" } as Record<string, string>)[x] ?? x.toLowerCase().replace(/_/g, " ")).join(", ")}` : "",
       f.questions?.length ? `${f.questions.length} own question${f.questions.length > 1 ? "s" : ""}` : "", f.askTimeline === false ? "no timeline question" : "",
       f.thanksButton === "call" ? "Call button after sending" : ""].filter(Boolean);
     if (bits.length) out.push(`Lead form: ${bits.join(", ")}`);

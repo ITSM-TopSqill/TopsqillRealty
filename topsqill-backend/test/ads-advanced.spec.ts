@@ -81,6 +81,15 @@ describe("city targeting and failed launches", () => {
   });
 });
 
+describe("thank-you page call button", () => {
+  it("sends the number and the country code separately", async () => {
+    await metaLaunch(ctx, { ...ad, advanced: { form: { thanksButton: "call", phone: "+919876543210" } } });
+    const form = calls.find((c) => c.url.includes("leadgen_forms"))!;
+    const ty = typeof form.body.thank_you_page === "string" ? JSON.parse(form.body.thank_you_page) : form.body.thank_you_page;
+    expect(ty).toMatchObject({ button_type: "CALL_BUSINESS", business_phone_number: "9876543210", country_code: "+91" });
+  });
+});
+
 describe("currentDeliveries", () => {
   it("hides failed attempts once one worked, and keeps only the latest failure otherwise", () => {
     const rows = [{ platform: "meta", status: "failed", e: 1 }, { platform: "meta", status: "failed", e: 2 }, { platform: "meta", status: "live", e: 3 },
@@ -215,7 +224,7 @@ describe("the member's own lead form", () => {
       { type: "CUSTOM", key: "q2", label: "Any message on the cake?" },
     ]);
     expect(f.context_card).toMatchObject({ title: "Fresh cakes", content: ["We bake to order."], style: "PARAGRAPH_STYLE" });
-    expect(f.thank_you_page).toMatchObject({ title: "Got it!", button_type: "CALL_BUSINESS", business_phone_number: "+919876543210" });
+    expect(f.thank_you_page).toMatchObject({ title: "Got it!", button_type: "CALL_BUSINESS", business_phone_number: "9876543210", country_code: "+91" });
   });
 
   it("keeps the old form when nothing is set", async () => {

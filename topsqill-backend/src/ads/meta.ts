@@ -170,8 +170,11 @@ function thankYouPage(ad: MetaAd) {
     ? { title: "Thanks! We'll be in touch shortly.", body: `${ad.businessName ?? "The business"} will contact you on the number you shared.`.slice(0, 160), button_text: "See the details" }
     : { title: "Thanks! We'll call you shortly.", body: "The property expert will contact you on the number you shared.", button_text: "See the property" };
   const title = f.thanksTitle ?? base.title, body = f.thanksBody ?? base.body;
-  return f.thanksButton === "call" && f.phone
-    ? { title, body, button_type: "CALL_BUSINESS", button_text: "Call now", business_phone_number: f.phone }
+  // Meta takes the country code on its own: "+919876543210" goes as +91 and 9876543210 (stored numbers are +91 Indian mobiles).
+  const phone = String(f.phone ?? "").replace(/[^\d+]/g, "");
+  const local = phone.startsWith("+91") ? phone.slice(3) : phone.replace(/^\+/, "").slice(-10);
+  return f.thanksButton === "call" && local
+    ? { title, body, button_type: "CALL_BUSINESS", button_text: "Call now", business_phone_number: local, country_code: "+91" }
     : { title, body, button_type: "VIEW_WEBSITE", button_text: base.button_text, website_url: ad.link };
 }
 
