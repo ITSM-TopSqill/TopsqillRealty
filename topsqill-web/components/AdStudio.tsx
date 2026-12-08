@@ -11,8 +11,10 @@ const PROPERTY_CTAS = ["Book a site visit", "Get the price sheet", "Learn more",
  * ad and a Google search ad, updating as you type, with the platforms'
  * length limits counted. Saving keeps the edits on the campaign.
  */
-export function AdStudio({ campaignId, creatives, media = [], advertiser, link, ctaOptions }: {
-  campaignId: string; creatives: Cr; advertiser: string; link: string;
+export function AdStudio({ campaignId, creatives, media = [], advertiser, instagram, link, ctaOptions }: {
+  campaignId: string; creatives: Cr; link: string;
+  /** The Facebook Page the ads run under, and its Instagram handle. */
+  advertiser: string; instagram?: string | null;
   /** The campaign's photos and video, as the ads use them: a video plays (first photo is its cover); several photos are a carousel. */
   media?: { kind: "image" | "video"; url: string }[];
   /** The buttons that fit the business's industry ("Order now" for a bakery); property buttons otherwise. */
@@ -87,7 +89,7 @@ export function AdStudio({ campaignId, creatives, media = [], advertiser, link, 
           <div style={{ border: "1px solid var(--line)", borderRadius: 14, overflow: "hidden", background: "var(--card)", maxWidth: 380 }} aria-label="Instagram and Facebook preview">
             <div className="row" style={{ gap: 8, padding: "10px 12px" }}>
               <span style={{ width: 30, height: 30, borderRadius: "50%", background: "linear-gradient(135deg,#7B3DFF,#E5487A)", color: "#fff", display: "grid", placeItems: "center", fontSize: 13, fontWeight: 800 }}>{advertiser[0]}</span>
-              <div style={{ lineHeight: 1.1 }}><b className="small">{advertiser}</b><div className="small muted" style={{ fontSize: 11 }}>Sponsored</div></div>
+              <div style={{ lineHeight: 1.1 }}><b className="small">{advertiser}</b><div className="small muted" style={{ fontSize: 11 }}>Sponsored{instagram ? ` · @${instagram} on Instagram` : ""}</div></div>
             </div>
             <div style={{ aspectRatio: "1", position: "relative", background: !video && pics[at] ? `center/cover no-repeat url(${pics[at].url})` : "linear-gradient(135deg,#1F1D33,#3A2E7A 55%,#2F6FD0)" }}>
               {video ? (

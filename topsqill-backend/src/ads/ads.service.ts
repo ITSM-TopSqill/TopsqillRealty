@@ -9,7 +9,7 @@ import { loadAds, forgetAds, normaliseAds, type AdsSettings } from "./settings";
 import { adsSecret, clearAdsSecrets, ADS_SECRET_NAMES, secretLabel } from "./secrets";
 import { createOrder, checkoutSignatureOk, webhookSignatureOk } from "./razorpay";
 import { launchCampaign, indiaToday, setLive, syncCampaign, endCampaign, readyPlatforms, metaCtx, googleCtx, liveBudgetPlan, applyLiveBudget, adVersions, setVersionLive, textVersions, type Notify } from "./runner";
-import { metaLead, metaInterestSearch, metaLocaleSearch, metaSubscribePageLeads } from "./meta";
+import { metaLead, metaInterestSearch, metaLocaleSearch, metaSubscribePageLeads, metaRead } from "./meta";
 import { sanitizeAdvanced, describeAdvanced, effectiveAdvanced } from "../campaigns/advanced";
 import { queueConversion, conversionStats } from "./conversions";
 import { readinessReport, recordWebhookDelivery } from "./readiness";
@@ -157,6 +157,24 @@ export class AdsService {
     return c;
   }
 
+  private advertiserCache: { key: string; name: string; ig: string | null; at: number } | null = null;
+  /** Name of the Page the ads run under (and its Instagram handle), read from Meta and kept for an hour. */
+  async advertiser(): Promise<{ name: string; instagram: string | null }> {
+    const s = await loadAds(this.q);
+    const key = `${s.meta.pageId}:${s.meta.instagramUserId}`;
+    const hit = this.advertiserCache;
+    if (hit && hit.key === key && Date.now() - hit.at < 3600_000) return { name: hit.name, instagram: hit.ig };
+    const ctx = await metaCtx(s);
+    if (!ctx) return { name: "Topsqill", instagram: null };
+    const [p, ig] = await Promise.all([
+      metaRead<{ name?: string }>(ctx, ctx.pageId, "name").catch(() => null),
+      s.meta.instagramUserId ? metaRead<{ username?: string }>(ctx, s.meta.instagramUserId, "username").catch(() => null) : null,
+    ]);
+    if (!p?.name) return { name: hit?.name ?? "Topsqill", instagram: hit?.ig ?? null };   // Meta unreachable: last known, never cached
+    this.advertiserCache = { key, name: p.name, ig: ig?.username ?? null, at: Date.now() };
+    return { name: p.name, instagram: ig?.username ?? null };
+  }
+
   /** Everything the campaign page needs to run ads: platforms, costs, wallet, and the ads' current state. */
   async adsInfo(userId: string, id: string) {
     const c = await this.campaign(userId, id);
@@ -202,6 +220,8 @@ export class AdsService {
       advanced: c.advanced ?? null, advancedSummary: describeAdvanced(effectiveAdvanced(c.advanced, c.goal), { qualityLeads: !!(await loadAds(this.q)).meta.crmDatasetId }),
       /** What the Facebook/Instagram ads do (enquiries, visits or reach): picks which results matter on the page. */
       objective: effectiveAdvanced(c.advanced, c.goal).objective ?? "leads",
+      /** The Facebook Page (and Instagram account) the ads run under, for the ad preview. */
+      advertiser: await this.advertiser(),
       versions: await this.versionsOf(c),
     };
   }

@@ -32,7 +32,7 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
   if (!c) notFound();
   const objective = (c.advanced as { objective?: "leads" | "traffic" | "awareness" } | null | undefined)?.objective ?? objectiveForGoal(c.goal);
   const listing = c.listingId ? await api<Listing>(`/v1/listings/${c.listingId}`, { token }).catch(() => null) : null;
-  const ads = !listing ? await api<{ photos: { kind: string; thumb: string | null; url?: string | null }[]; mediaIds?: string[] }>(`/v1/campaigns/${id}/ads`, { token }).catch(() => null) : null;
+  const ads = await api<{ photos: { kind: string; thumb: string | null; url?: string | null }[]; mediaIds?: string[]; advertiser?: { name: string; instagram: string | null } }>(`/v1/campaigns/${id}/ads`, { token }).catch(() => null);
   const photos = listing
     ? ((listing.media ?? []).filter((m) => m.kind === "image").map((m) => imageUrl(m, "large")).filter(Boolean) as string[])
     : ((ads?.photos ?? []).filter((p) => p.kind === "image").map((p) => p.url ?? p.thumb).filter(Boolean) as string[]);
@@ -152,7 +152,7 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
       {cr.headlines?.length ? (
         <>
           {/* Managed ads run from Topsqill's own Facebook Page, so that's the name people see above the ad. */}
-          <AdStudio campaignId={c.id} creatives={cr} media={previewMedia.filter((m) => m.url) as { kind: "image" | "video"; url: string }[]} advertiser="Topsqill.ai" link={adLink} ctaOptions={c.ctaOptions} />
+          <AdStudio campaignId={c.id} creatives={cr} media={previewMedia.filter((m) => m.url) as { kind: "image" | "video"; url: string }[]} advertiser={ads?.advertiser?.name ?? "Topsqill"} instagram={ads?.advertiser?.instagram ?? null} link={adLink} ctaOptions={c.ctaOptions} />
           {c.business ? <p className="small muted" style={{ marginTop: -6, marginBottom: 12 }}>The ad runs from Topsqill&apos;s Page; {c.business.name} is named in the ad itself, and enquiries go to {c.business.name}&apos;s Leads tab.</p> : null}
         </>
       ) : null}
