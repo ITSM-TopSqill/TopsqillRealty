@@ -11,6 +11,7 @@ import { CampaignPodcast } from "@/components/CampaignPodcast";
 import { CampaignHeader } from "@/components/CampaignHeader";
 import { CampaignPerformance, type Performance } from "@/components/CampaignPerformance";
 import { AdvancedSettings } from "@/components/AdvancedSettings";
+import { MetaCheck } from "@/components/MetaCheck";
 import { objectiveForGoal } from "@/lib/objective";
 import { inr, compact, imageUrl } from "@/lib/format";
 import type { Campaign, Listing } from "@/lib/types";
@@ -93,6 +94,8 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
       <AdvancedSettings campaignId={c.id} goal={c.goal} initial={c.advanced ?? null} editable={c.status === "draft" || c.status === "rejected"} property={c.property ?? true}
         businessId={c.businessId ?? null} metaOptions={ads?.metaOptions} hasVideo={previewMedia.some((m) => m.kind === "video")}
         texts={{ headlines: c.creatives?.headlines ?? [], primaryTexts: c.creatives?.primaryTexts ?? [] }} />
+
+      {ran ? <MetaCheck campaignId={c.id} /> : null}
 
       <RunAds campaignId={c.id} budgetInr={c.budgetInr} days={c.days} listingId={c.listingId} listingMediaIds={(listing?.media ?? []).map((m) => m.id)} />
 

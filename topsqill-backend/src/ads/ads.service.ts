@@ -8,7 +8,7 @@ import { ledger, InsufficientFunds, rupees } from "./ledger";
 import { loadAds, forgetAds, normaliseAds, type AdsSettings } from "./settings";
 import { adsSecret, clearAdsSecrets, ADS_SECRET_NAMES, secretLabel } from "./secrets";
 import { createOrder, checkoutSignatureOk, webhookSignatureOk } from "./razorpay";
-import { launchCampaign, indiaToday, setLive, syncCampaign, endCampaign, readyPlatforms, metaCtx, googleCtx, liveBudgetPlan, applyLiveBudget, adVersions, setVersionLive, textVersions, pushLiveText, type Notify } from "./runner";
+import { launchCampaign, indiaToday, setLive, syncCampaign, endCampaign, readyPlatforms, metaCtx, googleCtx, liveBudgetPlan, applyLiveBudget, adVersions, setVersionLive, textVersions, pushLiveText, checkOnMeta, type Notify } from "./runner";
 import { metaLead, metaInterestSearch, metaLocaleSearch, metaSubscribePageLeads, metaRead } from "./meta";
 import { sanitizeAdvanced, describeAdvanced, effectiveAdvanced } from "../campaigns/advanced";
 import { queueConversion, conversionStats } from "./conversions";
@@ -285,6 +285,12 @@ export class AdsService {
     const [biz] = c.business_id ? await this.q<{ industry_id: string | null }>("select industry_id from businesses where id = $1", [c.business_id]) : [null];
     const property = !!c.listing_id || !biz || String(biz.industry_id ?? "").startsWith("real_estate_");
     return { qualityLeads: !!s.meta.crmDatasetId, housing: !!s.meta.housingCategory && property };
+  }
+
+  /** Each setting the member chose beside what Meta actually has for the running campaign. */
+  async metaCheck(userId: string, id: string) {
+    await this.campaign(userId, id);
+    try { return await checkOnMeta(this.pool, id); } catch (e) { throw new BadRequestException((e as Error).message); }
   }
 
   /** Pauses or restarts one text version's ad. */

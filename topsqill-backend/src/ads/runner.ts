@@ -8,6 +8,9 @@ import { AudiencesService } from "./audiences.service";
 import { flushConversions } from "./conversions";
 import { adsSecret } from "./secrets";
 import { metaLaunch, metaCleanupPartial, metaSetStatus, metaUpdateAdText, metaSetBudget, metaUpdateAdset, metaStats, metaAdStates, metaDaily, metaBreakdowns, type MetaCtx, type DailyInsight, type BreakdownInsight } from "./meta";
+import { metaReadBack, compareMeta, type CheckRow } from "./meta-check";
+import { ctaType } from "./buttons";
+import { metaFields, creativeFeatures } from "../campaigns/advanced";
 import { googleLaunch, googleSetStatus, googleSetBudget, googleStats, googleDaily, googleBreakdowns, type GoogleCtx } from "./google";
 
 /**
@@ -322,6 +325,46 @@ export async function pushLiveText(pool: Pool, campaignId: string) {
   }
   await q("update campaign_deliveries set external = $2 where id = $1", [d.id, JSON.stringify(external)]);
   return updated;
+}
+
+/**
+ * Reads the campaign back from Meta and sets each setting beside what was chosen. The expected side is
+ * built exactly as the launch builds it (same goal fallback, button, radius and text rules).
+ */
+export async function checkOnMeta(pool: Pool, campaignId: string): Promise<{ rows: CheckRow[]; checkedAt: string }> {
+  const q = queryOn(pool);
+  const s = await loadAds(q);
+  const [c] = await q<CampaignRow>("select * from campaigns where id = $1", [campaignId]);
+  if (!c) throw new Error("Campaign not found.");
+  const [d] = await q<CampaignRow>("select * from campaign_deliveries where campaign_id = $1 and platform = 'meta' and external_campaign_id is not null order by created_at desc limit 1", [campaignId]);
+  if (!d) throw new Error("This campaign hasn't been created on Facebook/Instagram yet.");
+  const ctx = await metaCtx(s);
+  if (!ctx) throw new Error("Meta isn't set up.");
+  const [l] = c.listing_id ? await q<CampaignRow>("select lat, lng from listings where id = $1", [c.listing_id]) : [null];
+  const [biz] = c.business_id ? await q<CampaignRow>("select industry_id from businesses where id = $1", [c.business_id]) : [null];
+  const property = !!c.listing_id || !biz || String(biz.industry_id ?? "").startsWith("real_estate_");
+  const housing = !!s.meta.housingCategory && property;
+  const adv = effectiveAdvanced(c.advanced, c.goal);
+  const f = metaFields(adv, housing);
+  let goal = String(f.adset.optimization_goal);
+  if (goal === "QUALITY_LEAD" && !s.meta.crmDatasetId) goal = "LEAD_GENERATION";
+  const r = housing ? Math.max(s.meta.radiusKm, 25) : s.meta.radiusKm;
+  const radiusKm = l?.lat != null && l?.lng != null ? Math.min(Math.max(r, 1), 80) : Math.min(Math.max(r, 17), 80);
+  const cr = (c.creatives ?? {}) as Record<string, any>;
+  const first = (xs?: string[]) => (xs ?? []).find((x) => x?.trim()) ?? null;
+  const audiences = await AudiencesService.forCampaign(q, c.owner_id, adv.audiences, housing);
+  const leadForm = f.objective === "leads";
+  const got = await metaReadBack(ctx, d.external_campaign_id);
+  const rows = compareMeta({
+    campaignObjective: f.campaignObjective, optimizationGoal: goal, housing, targeting: f.targeting, adset: f.adset, lifetime: f.lifetime,
+    budgetPaise: f.lifetime ? Number(d.budget_inr) * 100 : Number(d.daily_budget_paise) || 0,
+    endsAt: c.ends_at ? new Date(c.ends_at) : null, radiusKm, cta: ctaType(cr.cta, leadForm), leadForm,
+    headline: first(cr.headlines)?.slice(0, 60) ?? null,
+    primaryText: (first(cr.primaryTexts) ?? (c.listing_id ? null : first(cr.headlines)))?.slice(0, 500) ?? null,
+    features: (creativeFeatures(adv)?.creative_features_spec as Record<string, { enroll_status: string }>) ?? null,
+    ownAudiences: audiences.include.length,
+  }, got);
+  return { rows, checkedAt: new Date().toISOString() };
 }
 
 /**

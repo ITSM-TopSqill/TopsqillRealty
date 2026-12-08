@@ -87,6 +87,9 @@ export class CampaignAdsController {
   @Get(":id/ads") @ApiOperation({ summary: "Where the ads can run, what it costs, the wallet, and live results" })
   info(@CurrentUser() u: AuthUser, @Param("id") id: string) { return this.ads.adsInfo(u.id, id); }
 
+  @Get(":id/meta-check") @ApiOperation({ summary: "Each chosen setting beside what Meta actually has for the running ads" })
+  metaCheck(@CurrentUser() u: AuthUser, @Param("id") id: string) { return this.ads.metaCheck(u.id, id); }
+
   @Post(":id/submit") @ApiOperation({ summary: "Send the campaign for review (sets the budget aside)" })
   submit(@CurrentUser() u: AuthUser, @Param("id") id: string, @Body() dto: SubmitDto) { return this.ads.submit(u.id, id, dto); }
 
