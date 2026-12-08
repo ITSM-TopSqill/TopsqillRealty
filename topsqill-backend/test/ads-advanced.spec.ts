@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { metaLaunch, metaCleanupPartial, setMetaRetryDelays, setMetaVideoWait } from "../src/ads/meta";
+import { metaLaunch, metaCleanupPartial, setMetaRetryDelays, setMetaVideoWait, ctaType } from "../src/ads/meta";
 import { sanitizeAdvanced, metaFields, describeAdvanced, objectiveForGoal, effectiveAdvanced } from "../src/campaigns/advanced";
 import { formAnswersNote, currentDeliveries } from "../src/ads/ads.service";
 import { textVersions } from "../src/ads/runner";
@@ -359,5 +359,34 @@ describe("video ads", () => {
     await metaLaunch(ctx, { ...ad, video: { url: "https://cdn/v.mp4", thumbnail: "https://cdn/x.jpg" } });
     expect(calls.some((c) => c.url.includes("fields=status"))).toBe(false);
     expect(spec().video_data.image_url).toBe("https://cdn/x.jpg");
+  });
+});
+
+describe("ad buttons", () => {
+  it("lead-form ads only get buttons Meta allows on them", () => {
+    expect(ctaType("Book a site visit", true)).toBe("BOOK_TRAVEL");
+    expect(ctaType("Call now", true)).toBe("LEARN_MORE");
+    expect(ctaType("Get the price sheet", true)).toBe("GET_QUOTE");
+    expect(ctaType("Order now", true)).toBe("LEARN_MORE");
+    expect(ctaType("Book a site visit", false)).toBe("REQUEST_TIME");
+  });
+  it("a lead ad with 'Book a site visit' goes out as Book now", async () => {
+    await metaLaunch(ctx, { ...ad, ctaLabel: "Book a site visit" });
+    const spec = calls.find((c) => c.url.endsWith("act_111/adcreatives"))!.body.object_story_spec;
+    expect(spec.link_data.call_to_action.type).toBe("BOOK_TRAVEL");
+  });
+  it("if Meta still refuses the button, the ad goes out with Learn more", async () => {
+    let tries = 0;
+    vi.stubGlobal("fetch", async (url: string | URL, init?: RequestInit) => {
+      const u = String(url);
+      calls.push({ url: u, body: init?.body ? JSON.parse(String(init.body)) : null });
+      if (u.includes("fields=access_token")) return new Response(JSON.stringify({ access_token: "page-token" }));
+      if (u.endsWith("/adcreatives") && tries++ === 0) return new Response(JSON.stringify({ error: { message: "Invalid value field lead_gen_form_id for CTA type: BOOK_TRAVEL.", code: 100 } }), { status: 400 });
+      return new Response(JSON.stringify({ id: `id${++n}` }));
+    });
+    await metaLaunch(ctx, { ...ad, ctaLabel: "Book a site visit" });
+    const made = calls.filter((c) => c.url.endsWith("/adcreatives"));
+    expect(made).toHaveLength(2);
+    expect(made[1].body.object_story_spec.link_data.call_to_action.type).toBe("LEARN_MORE");
   });
 });

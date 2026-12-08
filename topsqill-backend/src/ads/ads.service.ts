@@ -408,9 +408,10 @@ export class AdsService {
     const [ds, counts, media] = await Promise.all([
       ids.length ? this.q(`select campaign_id as "campaignId", platform, status, error, spend_paise as "spendPaise", stats from campaign_deliveries where campaign_id = any($1) order by created_at`, [ids]) : [],
       this.q(`select status, count(*)::int as n from campaigns where status in ('review','scheduled','active','paused','completed','rejected') group by status`),
-      ids.length ? this.q(`select id, variants from media where id in (select jsonb_array_elements_text(media_ids) from campaigns where id = any($1))`, [ids]) : [],
+      ids.length ? this.q(`select id, kind, variants from media where id in (select jsonb_array_elements_text(media_ids) from campaigns where id = any($1))`, [ids]) : [],
     ]);
-    const mediaById = new Map(media.map((m) => [m.id, m.variants?.card_jpeg ?? m.variants?.thumb_jpeg ?? null]));
+    const mediaById = new Map(media.filter((m) => m.kind !== "video").map((m) => [m.id, m.variants?.card_jpeg ?? m.variants?.thumb_jpeg ?? null]));
+    const videoById = new Map(media.filter((m) => m.kind === "video").map((m) => [m.id, m.variants?.mp4 ?? null]));
     const { publicBase } = await import("../media/storage");
     const base = publicBase();
     const qualityLeads = !!(await loadAds(this.q)).meta.crmDatasetId;
@@ -419,6 +420,7 @@ export class AdsService {
       items: rows.map((r) => ({
         ...r, advancedSummary: describeAdvanced(effectiveAdvanced(r.advanced, r.goal), { qualityLeads }), holdPaise: Number(r.holdPaise), chargedPaise: Number(r.chargedPaise), feePct: Number(r.feePct),
         photos: (r.mediaIds ?? []).map((id: string) => mediaById.get(id)).filter(Boolean).map((v: string) => (v.startsWith("http") ? v : `${base}/${v}`)),
+        videos: (r.mediaIds ?? []).map((id: string) => videoById.get(id)).filter(Boolean).map((v: string) => (v.startsWith("http") ? v : `${base}/${v}`)),
         deliveries: currentDeliveries(ds.filter((d) => d.campaignId === r.id)).map((d) => ({ ...d, spendPaise: Number(d.spendPaise) })),
       })),
     };

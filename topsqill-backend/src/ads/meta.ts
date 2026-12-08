@@ -176,6 +176,16 @@ const CTA_TYPES: Record<string, string> = {
   "Book now": "BOOK_TRAVEL",
 };
 
+/** The buttons Meta accepts on a lead-form ad; any other button would make it refuse the ad. */
+const LEAD_FORM_CTAS = new Set(["APPLY_NOW", "BOOK_TRAVEL", "DOWNLOAD", "GET_OFFER", "GET_QUOTE", "LEARN_MORE", "SIGN_UP", "SUBSCRIBE"]);
+/** Nearest lead-form button for one that only works on link ads ("Book a site visit" shows as "Book now"). */
+const LEAD_FORM_FALLBACK: Record<string, string> = { REQUEST_TIME: "BOOK_TRAVEL", CALL_NOW: "LEARN_MORE", ORDER_NOW: "LEARN_MORE", CONTACT_US: "LEARN_MORE" };
+export function ctaType(label: string | null | undefined, leadForm: boolean) {
+  const t = CTA_TYPES[label ?? ""] ?? "LEARN_MORE";
+  if (!leadForm || LEAD_FORM_CTAS.has(t)) return t;
+  return LEAD_FORM_FALLBACK[t] ?? "LEARN_MORE";
+}
+
 /** The form's questions: name, phone and email always; then the member's choices. Question keys are what the lead webhook reads back. */
 function leadQuestions(ad: MetaAd) {
   const f = ad.advanced?.form ?? {};
@@ -318,7 +328,7 @@ export async function metaLaunch(ctx: MetaCtx, ad: MetaAd, onStep?: (ids: Record
 
   // 4. Creative: video, carousel, or one photo, with our text and the lead form. With text versions,
   //    each version is its own creative and ad in the same ad set, and Meta favours the best one.
-  const cta = { type: CTA_TYPES[ad.ctaLabel ?? ""] ?? "LEARN_MORE", value: ids.formId ? { lead_gen_form_id: ids.formId } : { link: ad.link } };
+  const cta = { type: ctaType(ad.ctaLabel, !!ids.formId), value: ids.formId ? { lead_gen_form_id: ids.formId } : { link: ad.link } };
   const ig = ctx.instagramUserId ? { instagram_user_id: ctx.instagramUserId } : {};
   let videoId: string | null = null;
   if (ad.video) {
@@ -347,10 +357,15 @@ export async function metaLaunch(ctx: MetaCtx, ad: MetaAd, onStep?: (ids: Record
   for (const [i, v] of versions.entries()) {
     const n = i === 0 ? "" : `_${i + 1}`;
     const label = versions.length > 1 ? `version ${i + 1}` : "ad";
-    const creative = await graph<{ id: string }>(ctx, `${act}/adcreatives`, { body: {
+    const makeCreative = () => graph<{ id: string }>(ctx, `${act}/adcreatives`, { body: {
       name: `${ad.name} · creative${versions.length > 1 ? ` ${i + 1}` : ""}`.slice(0, 100), object_story_spec: specFor(v.headline, v.primaryText),
       ...(features ? { degrees_of_freedom_spec: features } : {}),
     } });
+    const creative = await makeCreative().catch((err) => {
+      // Meta still refused the button for this kind of ad: use "Learn more" rather than fail the launch.
+      if (cta.type !== "LEARN_MORE" && /CTA type|call_to_action/i.test(String((err as Error)?.message))) { cta.type = "LEARN_MORE"; return makeCreative(); }
+      throw err;
+    });
     ids[`creativeId${n}`] = creative.id; await save();
 
     // 5. The ad (paused until everything exists).

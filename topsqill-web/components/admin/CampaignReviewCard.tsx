@@ -17,7 +17,7 @@ export type AdminCampaign = {
   /** Business campaigns: the business listing (product or service) or just the business, and the ad's own link. */
   businessListingId?: string | null; businessListingName?: string | null; businessListingStatus?: string | null; businessName?: string | null; link?: string | null; priceInr?: number | null; reraNumber?: string | null; possession?: string | null;
   ownerId: string; ownerName: string; ownerType: string; kycVerified: boolean; reraVerified: boolean; phone?: string | null; email?: string | null;
-  photos: string[]; deliveries: { platform: string; status: string; error?: string | null; spendPaise: number }[];
+  photos: string[]; videos?: string[]; deliveries: { platform: string; status: string; error?: string | null; spendPaise: number }[];
 };
 const rs = (p: number) => `₹${Math.round(p / 100).toLocaleString("en-IN")}`;
 const NAME: Record<string, string> = { meta: "Facebook + Instagram", google: "Google Search" };
@@ -29,7 +29,8 @@ export function CampaignReviewCard({ c }: { c: AdminCampaign }) {
   const [done, setDone] = useState("");
   const [error, setError] = useState("");
   const cr = c.creatives ?? {};
-  const photos = { ok: c.photos.length > 0, label: `${c.photos.length} photo${c.photos.length === 1 ? "" : "s"} chosen` };
+  const nv = c.videos?.length ?? 0;
+  const photos = { ok: c.photos.length + nv > 0, label: [c.photos.length || !nv ? `${c.photos.length} photo${c.photos.length === 1 ? "" : "s"}` : "", nv ? `${nv} video${nv === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ") + " chosen" };
   // Property ads have Topsqill's property rules (live listing, KYC, RERA); other businesses' ads only need their item live.
   const checks = c.listingId ? [
     { ok: c.listingStatus === "active", label: "Listing is live" },
@@ -72,6 +73,7 @@ export function CampaignReviewCard({ c }: { c: AdminCampaign }) {
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(260px,1fr))", gap: 12, marginTop: 10 }}>
         <div>
           <div className="row" style={{ gap: 4, overflowX: "auto" }}>
+            {(c.videos ?? []).map((v) => <video key={v} src={v} muted controls preload="metadata" style={{ width: 128, height: 72, objectFit: "cover", borderRadius: 8, background: "#000" }} />)}
             {c.photos.map((p) => <img key={p} src={p} alt="" style={{ width: 96, height: 72, objectFit: "cover", borderRadius: 8 }} />)}
           </div>
           <div className="small" style={{ marginTop: 6 }}>{what}</div>
