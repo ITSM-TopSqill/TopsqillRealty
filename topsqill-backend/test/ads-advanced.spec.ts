@@ -173,10 +173,15 @@ describe("meta launch with advanced settings", () => {
     expect(find("act_111/adsets").body).toMatchObject({ optimization_goal: "REACH", billing_event: "IMPRESSIONS" });
   });
 
-  it("higher-intent form and quality leads", async () => {
-    await metaLaunch(ctx, { ...ad, advanced: { leadForm: "intent", optimizeFor: "quality_leads" } });
+  it("higher-intent form and quality leads (with the CRM dataset set)", async () => {
+    await metaLaunch({ ...ctx, crmDatasetId: "999" }, { ...ad, advanced: { leadForm: "intent", optimizeFor: "quality_leads" } });
     expect(find("222/leadgen_forms").body.is_optimized_for_quality).toBe(true);
     expect(find("act_111/adsets").body.optimization_goal).toBe("QUALITY_LEAD");
+  });
+
+  it("quality leads without a CRM dataset optimise for leads", async () => {
+    await metaLaunch(ctx, { ...ad, advanced: { leadForm: "intent", optimizeFor: "quality_leads" } });
+    expect(find("act_111/adsets").body.optimization_goal).toBe("LEAD_GENERATION");
   });
 
   it("the member's own audience becomes firm limits with Advantage+ audience off", async () => {

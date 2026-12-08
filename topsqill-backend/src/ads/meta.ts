@@ -10,7 +10,7 @@ import { createHash } from "node:crypto";
 import { metaFields, creativeFeatures, type Advanced } from "../campaigns/advanced";
 
 /** testLaunch: build everything on Meta (so Meta checks it) but never switch anything on: no spend, no public ad. */
-export type MetaCtx = { token: string; version: string; adAccountId: string; pageId: string; instagramUserId?: string; housing: boolean; testLaunch?: boolean };
+export type MetaCtx = { token: string; version: string; adAccountId: string; pageId: string; instagramUserId?: string; housing: boolean; testLaunch?: boolean; crmDatasetId?: string };
 
 export class MetaError extends Error {
   constructor(message: string, public code?: number, public subcode?: number) { super(message); }
@@ -201,6 +201,9 @@ export async function metaLaunch(ctx: MetaCtx, ad: MetaAd, onStep?: (ids: Record
 
   const housing = ctx.housing && ad.property !== false;
   const adv = metaFields(ad.advanced, housing);
+  // Optimising for quality leads ("conversion leads") needs Topsqill's CRM dataset sending lead stages back
+  // to Meta; without it Meta refuses the goal, so the ad set optimises for leads instead.
+  if (adv.adset.optimization_goal === "QUALITY_LEAD" && !ctx.crmDatasetId) adv.adset.optimization_goal = "LEAD_GENERATION";
   const leadsObjective = adv.objective === "leads";
 
   // 1. Lead form on Topsqill's Page: name and phone are filled in from the person's profile.
@@ -268,12 +271,12 @@ export async function metaLaunch(ctx: MetaCtx, ad: MetaAd, onStep?: (ids: Record
   const excludedGeo = !housing && ad.excludePlaces?.length
     ? { custom_locations: ad.excludePlaces.map((p) => ({ latitude: p.lat, longitude: p.lng, radius: Math.min(Math.max(p.radiusKm, 1), 50), distance_unit: "kilometer" })) }
     : undefined;
-  const adsetBody = (geoLocations: Record<string, unknown>) => ({
+  const adsetBody = (geoLocations: Record<string, unknown>, goal = adv.adset.optimization_goal) => ({
     name: `${ad.name} · audience`.slice(0, 100), campaign_id: campaign.id, status: "PAUSED",
     ...(adv.lifetime && ad.totalBudgetPaise
       ? { lifetime_budget: Math.max(ad.totalBudgetPaise, 10000) }
       : { daily_budget: Math.max(ad.dailyBudgetPaise, 10000) }),
-    ...adv.adset,
+    ...adv.adset, optimization_goal: goal,
     ...(leadsObjective ? { promoted_object: { page_id: ctx.pageId } } : {}),
     start_time: new Date().toISOString(), end_time: ad.endsAt.toISOString(),
     targeting: {
@@ -287,8 +290,11 @@ export async function metaLaunch(ctx: MetaCtx, ad: MetaAd, onStep?: (ids: Record
     },
   });
   const adset = await graph<{ id: string }>(ctx, `${act}/adsets`, { body: adsetBody(geo) }).catch((err) => {
+    const msg = String((err as Error)?.message);
     // When the main area's centre isn't known, an extra place inside it is only found out here.
-    if (extra.length && /conflicting location/i.test(String((err as Error)?.message))) return graph<{ id: string }>(ctx, `${act}/adsets`, { body: adsetBody(baseGeo) });
+    if (extra.length && /conflicting location/i.test(msg)) return graph<{ id: string }>(ctx, `${act}/adsets`, { body: adsetBody(baseGeo) });
+    // The account isn't set up for quality-lead optimisation yet: optimise for leads rather than fail.
+    if (adv.adset.optimization_goal === "QUALITY_LEAD" && /performance goal|optimization_goal/i.test(msg)) return graph<{ id: string }>(ctx, `${act}/adsets`, { body: adsetBody(geo, "LEAD_GENERATION") });
     throw err;
   });
   ids.adsetId = adset.id; await save();
