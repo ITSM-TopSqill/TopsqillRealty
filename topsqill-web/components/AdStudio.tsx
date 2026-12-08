@@ -11,8 +11,10 @@ const PROPERTY_CTAS = ["Book a site visit", "Get the price sheet", "Learn more",
  * ad and a Google search ad, updating as you type, with the platforms'
  * length limits counted. Saving keeps the edits on the campaign.
  */
-export function AdStudio({ campaignId, creatives, photo, advertiser, link, ctaOptions }: {
-  campaignId: string; creatives: Cr; photo?: string | null; advertiser: string; link: string;
+export function AdStudio({ campaignId, creatives, media = [], advertiser, link, ctaOptions }: {
+  campaignId: string; creatives: Cr; advertiser: string; link: string;
+  /** The campaign's photos and video, as the ads use them: a video plays (first photo is its cover); several photos are a carousel. */
+  media?: { kind: "image" | "video"; url: string }[];
   /** The buttons that fit the business's industry ("Order now" for a bakery); property buttons otherwise. */
   ctaOptions?: string[];
 }) {
@@ -26,6 +28,11 @@ export function AdStudio({ campaignId, creatives, photo, advertiser, link, ctaOp
   const [state, setState] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [error, setError] = useState("");
   const dirty = () => state !== "idle" && setState("idle");
+  // Mirrors the launch: a video makes a video ad; otherwise one photo, or a carousel of up to 10.
+  const video = media.find((m) => m.kind === "video") ?? null;
+  const pics = media.filter((m) => m.kind === "image").slice(0, 10);
+  const [slide, setSlide] = useState(0);
+  const at = Math.min(slide, Math.max(pics.length - 1, 0));
 
   async function save() {
     setState("saving"); setError("");
@@ -82,8 +89,19 @@ export function AdStudio({ campaignId, creatives, photo, advertiser, link, ctaOp
               <span style={{ width: 30, height: 30, borderRadius: "50%", background: "linear-gradient(135deg,#7B3DFF,#E5487A)", color: "#fff", display: "grid", placeItems: "center", fontSize: 13, fontWeight: 800 }}>{advertiser[0]}</span>
               <div style={{ lineHeight: 1.1 }}><b className="small">{advertiser}</b><div className="small muted" style={{ fontSize: 11 }}>Sponsored</div></div>
             </div>
-            <div style={{ aspectRatio: "1", position: "relative", background: photo ? `center/cover no-repeat url(${photo})` : "linear-gradient(135deg,#1F1D33,#3A2E7A 55%,#2F6FD0)" }}>
-              <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, padding: "40px 14px 12px", background: "linear-gradient(transparent, rgba(0,0,0,.72))", color: "#fff" }}>
+            <div style={{ aspectRatio: "1", position: "relative", background: !video && pics[at] ? `center/cover no-repeat url(${pics[at].url})` : "linear-gradient(135deg,#1F1D33,#3A2E7A 55%,#2F6FD0)" }}>
+              {video ? (
+                <video src={video.url} poster={pics[0]?.url} muted loop autoPlay playsInline controls aria-label="The ad's video"
+                  style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", background: "#000" }} />
+              ) : null}
+              {!video && pics.length > 1 ? (
+                <>
+                  <button type="button" aria-label="Previous photo" disabled={at === 0} onClick={() => setSlide(at - 1)} style={arrow("left")}>‹</button>
+                  <button type="button" aria-label="Next photo" disabled={at >= pics.length - 1} onClick={() => setSlide(at + 1)} style={arrow("right")}>›</button>
+                  <span className="small" style={{ position: "absolute", top: 8, right: 8, background: "rgba(0,0,0,.6)", color: "#fff", borderRadius: 8, padding: "1px 7px", fontSize: 11 }}>{at + 1}/{pics.length}</span>
+                </>
+              ) : null}
+              <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, padding: "40px 14px 12px", background: "linear-gradient(transparent, rgba(0,0,0,.72))", color: "#fff", pointerEvents: "none" }}>
                 <b style={{ font: '800 20px/1.15 "Bricolage Grotesque",system-ui,sans-serif', display: "block" }}>{h1 || "Your headline"}</b>
                 <span className="small" style={{ opacity: .92 }}>{h2}</span>
               </div>
@@ -107,3 +125,8 @@ export function AdStudio({ campaignId, creatives, photo, advertiser, link, ctaOp
     </section>
   );
 }
+
+const arrow = (side: "left" | "right"): React.CSSProperties => ({
+  position: "absolute", top: "50%", [side]: 8, transform: "translateY(-50%)", width: 30, height: 30, borderRadius: "50%",
+  border: 0, background: "rgba(255,255,255,.9)", color: "#1F1D33", fontSize: 20, lineHeight: "28px", cursor: "pointer", zIndex: 1,
+});

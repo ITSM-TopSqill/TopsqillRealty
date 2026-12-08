@@ -191,6 +191,23 @@ describe("meta launch with advanced settings", () => {
     expect(t.flexible_spec).toEqual([{ interests: [{ id: "6003107902433", name: "Baking" }] }]);
   });
 
+  it("with Advantage+ ticked, their ages and interests become suggestions Meta may go beyond", async () => {
+    await metaLaunch(ctx, { ...ad, advanced: { ageMin: 30, ageMax: 50, genders: "women", interests: [{ id: "6003107902433", name: "Baking" }], advantageAudience: true } });
+    const t = find("act_111/adsets").body.targeting;
+    expect(t).toMatchObject({ age_min: 25, age_range: [30, 50], targeting_automation: { advantage_audience: 1 } });
+    expect(t.age_max).toBeUndefined();
+    expect(t.genders).toBeUndefined();
+    expect(t.flexible_spec).toEqual([{ interests: [{ id: "6003107902433", name: "Baking" }] }]);
+    expect(describeAdvanced({ interests: [{ id: "1", name: "x" }], advantageAudience: true })).toContain("Meta may reach beyond these ages and interests (Advantage+ audience)");
+  });
+
+  it("interests alone with Advantage+ ticked keep a plain age floor", async () => {
+    await metaLaunch(ctx, { ...ad, advanced: { interests: [{ id: "6003107902433", name: "Baking" }], advantageAudience: true } });
+    const t = find("act_111/adsets").body.targeting;
+    expect(t).toMatchObject({ age_min: 18, targeting_automation: { advantage_audience: 1 } });
+    expect(t.age_range).toBeUndefined();
+  });
+
   it("manual placements and a cost cap in paise", async () => {
     await metaLaunch(ctx, { ...ad, advanced: { placements: { facebook: [], instagram: ["story", "reels"] }, bidStrategy: "cost_cap", costCapInr: 150 } });
     const a = find("act_111/adsets").body;

@@ -214,9 +214,17 @@ export function metaFields(a: Advanced | null | undefined, housing: boolean) {
   const adv = a ?? {};
   const objective = adv.objective ?? "leads";
   const audienceSet = !housing && narrowed(adv);
+  // The member narrowed the audience but still asked Meta to find more people: Meta takes their
+  // ages and interests as suggestions and may go beyond them (Advantage+ audience). Meta only keeps
+  // a minimum age of up to 25 as a firm limit; anything else goes in as a suggested age range.
+  const suggest = audienceSet && adv.advantageAudience === true;
   const targeting: Record<string, unknown> = {};
   if (!housing) {
-    if (audienceSet) {
+    if (suggest) {
+      const lo = adv.ageMin ?? 18, hi = adv.ageMax ?? 65;
+      targeting.age_min = Math.min(lo, 25);
+      if (lo > 25 || hi < 65) targeting.age_range = [lo, hi];
+    } else if (audienceSet) {
       targeting.age_min = adv.ageMin ?? 18;
       if (adv.ageMax != null && adv.ageMax < 65) targeting.age_max = adv.ageMax;
       if (adv.genders === "men") targeting.genders = [1];
@@ -236,7 +244,7 @@ export function metaFields(a: Advanced | null | undefined, housing: boolean) {
     targeting.publisher_platforms = ["facebook", "instagram"];
   }
   // A member's own age/gender/interests are firm limits only with Advantage+ audience off.
-  const advantage = audienceSet || (adv.interests?.length ?? 0) > 0 ? false : adv.advantageAudience ?? true;
+  const advantage = suggest ? true : audienceSet ? false : adv.advantageAudience ?? true;
   targeting.targeting_automation = { advantage_audience: advantage ? 1 : 0 };
 
   const campaignObjective = objective === "traffic" ? "OUTCOME_TRAFFIC" : objective === "awareness" ? "OUTCOME_AWARENESS" : "OUTCOME_LEADS";
@@ -282,6 +290,7 @@ export function describeAdvanced(a: Advanced | null | undefined, opts: { quality
   }
   if (a.bidStrategy === "cost_cap" && a.costCapInr && a.objective !== "awareness") out.push(`Cost cap ₹${a.costCapInr} per result`);
   if (a.advantageAudience === false) out.push("Advantage+ audience off");
+  if (a.advantageAudience === true && narrowed(a)) out.push("Meta may reach beyond these ages and interests (Advantage+ audience)");
   if (a.budgetType === "lifetime") out.push("Lifetime budget");
   if (a.startDate) out.push(`Starts ${a.startDate}`);
   if (a.schedule) {

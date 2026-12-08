@@ -32,10 +32,15 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
   if (!c) notFound();
   const objective = (c.advanced as { objective?: "leads" | "traffic" | "awareness" } | null | undefined)?.objective ?? objectiveForGoal(c.goal);
   const listing = c.listingId ? await api<Listing>(`/v1/listings/${c.listingId}`, { token }).catch(() => null) : null;
-  const ads = !listing ? await api<{ photos: { thumb: string | null }[] }>(`/v1/campaigns/${id}/ads`, { token }).catch(() => null) : null;
+  const ads = !listing ? await api<{ photos: { kind: string; thumb: string | null; url?: string | null }[]; mediaIds?: string[] }>(`/v1/campaigns/${id}/ads`, { token }).catch(() => null) : null;
   const photos = listing
     ? ((listing.media ?? []).filter((m) => m.kind === "image").map((m) => imageUrl(m, "large")).filter(Boolean) as string[])
-    : ((ads?.photos ?? []).map((p) => p.thumb).filter(Boolean) as string[]);
+    : ((ads?.photos ?? []).filter((p) => p.kind === "image").map((p) => p.url ?? p.thumb).filter(Boolean) as string[]);
+  // What the ad preview shows, in the order the ads use them: photos, and a video if there is one.
+  const previewMedia = listing
+    ? (listing.media ?? []).filter((m) => m.kind === "image" || m.kind === "video")
+        .map((m) => ({ kind: m.kind as "image" | "video", url: m.kind === "video" ? m.urls?.mp4 ?? null : imageUrl(m, "large") }))
+    : (ads?.photos ?? []).map((p) => ({ kind: p.kind as "image" | "video", url: p.url ?? (p.kind === "image" ? p.thumb : null) }));
   // The address buyers actually land on: this site's own (ads are built from the same address on launch).
   const h = await headers();
   const site = process.env.NEXT_PUBLIC_SITE_URL ?? `https://${h.get("x-forwarded-host") ?? h.get("host") ?? "topsqill.ai"}`;
@@ -147,7 +152,7 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
       {cr.headlines?.length ? (
         <>
           {/* Managed ads run from Topsqill's own Facebook Page, so that's the name people see above the ad. */}
-          <AdStudio campaignId={c.id} creatives={cr} photo={photos[0] ?? null} advertiser="Topsqill.ai" link={adLink} ctaOptions={c.ctaOptions} />
+          <AdStudio campaignId={c.id} creatives={cr} media={previewMedia.filter((m) => m.url) as { kind: "image" | "video"; url: string }[]} advertiser="Topsqill.ai" link={adLink} ctaOptions={c.ctaOptions} />
           {c.business ? <p className="small muted" style={{ marginTop: -6, marginBottom: 12 }}>The ad runs from Topsqill&apos;s Page; {c.business.name} is named in the ad itself, and enquiries go to {c.business.name}&apos;s Leads tab.</p> : null}
         </>
       ) : null}

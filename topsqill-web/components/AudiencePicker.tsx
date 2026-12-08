@@ -130,6 +130,11 @@ export function AudiencePicker({ businessId, value, onChange, editable, property
               })}>{busy === "create" ? "Sending to Facebook…" : "Build audience"}</button>
             <button type="button" className="btn btn-g sm" onClick={() => setMaking(false)}>Cancel</button>
           </div>
+          {!busy && (!name.trim() || !consent || count === 0) ? (
+            <p className="small muted" style={{ margin: 0 }}>
+              To build it: {[!name.trim() && "give the audience a name", count === 0 && "pick leads that have a phone or email", !consent && "tick the box confirming you may use their details"].filter(Boolean).join(", ")}.
+            </p>
+          ) : null}
         </div>
       )}
       {err ? <p className="error small" role="alert" style={{ marginTop: 6 }}>{err}</p> : null}

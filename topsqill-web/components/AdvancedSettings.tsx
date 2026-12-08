@@ -216,6 +216,10 @@ export function AdvancedSettings({ campaignId, initial, editable, property, text
 
   const objective = a.objective ?? objectiveForGoal(goal);
   const manual = a.placements && a.placements !== "automatic" ? a.placements : null;
+  const ownAudience = !!a.audiences?.include?.length;
+  const narrowedSelf = (a.ageMin != null && a.ageMin !== 18 && a.ageMin !== 25) || (a.ageMax != null && a.ageMax < 65) || (a.genders != null && a.genders !== "all") || !!a.interests?.length;
+  // With their own choices set it's off unless they tick it; otherwise it's on unless they untick it.
+  const advantageOn = !ownAudience && (narrowedSelf ? a.advantageAudience === true : a.advantageAudience ?? true);
   const narrowed = useMemo(() => (a.ageMin != null && a.ageMin !== 18 && a.ageMin !== 25) || (a.ageMax != null && a.ageMax < 65) || (a.genders != null && a.genders !== "all") || !!a.interests?.length || !!a.audiences?.include?.length, [a]);
 
 
@@ -332,8 +336,12 @@ export function AdvancedSettings({ campaignId, initial, editable, property, text
           ) : a.languages?.length ? <p className="small" style={{ marginTop: 6 }}><b>Languages:</b> {a.languages.map((l) => l.name).join(", ")}</p> : null}
 
           <label style={{ display: "flex", gap: 8, alignItems: "flex-start", marginTop: 8, fontWeight: 400 }}>
-            <input type="checkbox" checked={!narrowed && (a.advantageAudience ?? true)} disabled={narrowed} onChange={(e) => set({ advantageAudience: e.target.checked })} style={{ marginTop: 3 }} />
-            <span><b>Let Meta find more people like this</b> <span className="muted small">(Advantage+ audience){narrowed ? " · off, so your age, gender and interests are kept exactly" : " · recommended"}</span></span>
+            <input type="checkbox" checked={advantageOn} disabled={ownAudience} onChange={(e) => set({ advantageAudience: e.target.checked })} style={{ marginTop: 3 }} />
+            <span><b>Let Meta find more people like this</b> <span className="muted small">(Advantage+ audience){
+              ownAudience ? " · off while ads show only to your own audience"
+              : !narrowed ? (advantageOn ? " · recommended" : " · off")
+              : advantageOn ? ` · on: your ages and interests are a starting point, and Meta may reach beyond them${a.genders && a.genders !== "all" ? " (gender is left open)" : ""}`
+              : " · off, so your age, gender and interests are kept exactly"}</span></span>
           </label>
         </div>
 

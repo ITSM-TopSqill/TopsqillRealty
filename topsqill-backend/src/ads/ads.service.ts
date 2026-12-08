@@ -192,8 +192,11 @@ export class AdsService {
       },
       deliveries: currentDeliveries(deliveries).map((d) => ({ ...d, spendPaise: Number(d.spendPaise) })),
       photos: photos.map((m) => {
+        const abs = (v: string | null | undefined) => (v ? (v.startsWith("http") ? v : `${base}/${v}`) : null);
         const v = m.variants?.thumb_jpeg ?? m.variants?.card_jpeg ?? m.variants?.thumb_webp ?? null;
-        return { id: m.id, kind: m.kind, thumb: v ? (v.startsWith("http") ? v : `${base}/${v}`) : null };
+        // `url` is what the ad preview shows: a large photo, or the video itself.
+        const big = m.kind === "video" ? m.variants?.mp4 : m.variants?.large_jpeg ?? m.variants?.card_jpeg ?? m.variants?.full_jpeg ?? v;
+        return { id: m.id, kind: m.kind, thumb: abs(v), url: abs(big) };
       }),
       hasMapPin: l?.lat != null, problems,
       advanced: c.advanced ?? null, advancedSummary: describeAdvanced(effectiveAdvanced(c.advanced, c.goal), { qualityLeads: !!(await loadAds(this.q)).meta.crmDatasetId }),
