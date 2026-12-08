@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { metaLaunch, metaCleanupPartial, setMetaRetryDelays, setMetaVideoWait, ctaType, metaAdStates } from "../src/ads/meta";
 import { sanitizeAdvanced, metaFields, describeAdvanced, objectiveForGoal, effectiveAdvanced } from "../src/campaigns/advanced";
 import { formAnswersNote, currentDeliveries } from "../src/ads/ads.service";
-import { textVersions } from "../src/ads/runner";
+import { textVersions, adName } from "../src/ads/runner";
 import { creativeFeatures } from "../src/campaigns/advanced";
 
 type Call = { url: string; body: any };
@@ -403,5 +403,13 @@ describe("Meta's own state of the ads", () => {
       { name: "Ad set: audience", status: "ACTIVE", issues: [] },
       { name: "Ad: ad", status: "DISAPPROVED", issues: ["Ad rejected", "Missing special ad category"] },
     ]);
+  });
+});
+
+describe("ad text never shows Topsqill's campaign-name suffixes", () => {
+  it("drops (copy) and the goal suffix", () => {
+    expect(adName("Your family next home is here (copy)")).toBe("Your family next home is here");
+    expect(adName("Black Forest Celebration Cake (1.5 kg) | Store visits (copy)")).toBe("Black Forest Celebration Cake (1.5 kg)");
+    expect(adName("Plain name")).toBe("Plain name");
   });
 });

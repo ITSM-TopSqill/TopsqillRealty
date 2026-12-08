@@ -105,8 +105,10 @@ export async function launchCampaign(pool: Pool, campaignId: string) {
         if (!ctx) throw new Error("Meta isn't set up (Admin → Ads).");
         const ids = await metaLaunch(ctx, {
           name: c.name, link, privacyUrl: `${webUrl()}/privacy`, purpose: l?.purpose ?? "sale", property, businessName: biz?.name ?? undefined,
-          headline: (cr.headlines?.[0] ?? (l ? `${bhk} in ${l.locality}` : c.name)).slice(0, 60),
-          primaryText: (cr.primaryTexts?.[0] ?? (l ? l.title : c.name)).slice(0, 500),
+          // Campaign names are internal ("… (copy)", "… | Store visits"), so the ad never shows one: an
+          // empty text falls back to the headline (or the listing's title).
+          headline: (cr.headlines?.find((x: string) => x?.trim()) ?? (l ? `${bhk} in ${l.locality}` : adName(c.name))).slice(0, 60),
+          primaryText: (cr.primaryTexts?.find((x: string) => x?.trim()) ?? (l ? l.title : cr.headlines?.find((x: string) => x?.trim()) ?? adName(c.name))).slice(0, 500),
           description: (l ? `${l.locality}, ${l.city}` : c.city || "").slice(0, 60),
           pictures, video: videoRow ? { url: url(videoRow.variants.mp4)!, thumbnail: pictures[0] ?? "" } : null,
           place: { ...place, radiusKm: s.meta.radiusKm }, extraPlaces, excludePlaces, dailyBudgetPaise: daily, endsAt, ctaLabel: cr.cta, advanced: effectiveAdvanced(c.advanced, c.goal),
@@ -296,6 +298,9 @@ export async function setVersionLive(pool: Pool, campaignId: string, n: number, 
  * Brings the latest spend and results back, charges the wallet for new spend
  * (plus Topsqill's fee), and ends the campaign when its time or money is up.
  */
+/** A campaign name with Topsqill's own suffixes taken off, for the rare ad that has no text of its own. */
+export const adName = (name: string) => String(name ?? "").replace(/\s*\(copy\)\s*$/i, "").replace(/\s*\|\s*[^|]*$/, "").trim() || String(name ?? "");
+
 export async function syncCampaign(pool: Pool, campaignId: string, notify?: Notify) {
   const q = queryOn(pool);
   const s = await loadAds(q);

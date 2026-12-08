@@ -113,7 +113,7 @@ export function AdStudio({ campaignId, creatives, media = [], advertiser, instag
               <span className="small" style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}><span className="muted" style={{ fontSize: 11 }}>{host.toUpperCase()}</span><br /><b>{h1 || "Your headline"}</b></span>
               <span style={{ background: "#0866FF", color: "#fff", fontWeight: 700, fontSize: 13, padding: "7px 12px", borderRadius: 8, whiteSpace: "nowrap" }}>{cta}</span>
             </div>
-            <p className="small" style={{ margin: 0, padding: "10px 12px", whiteSpace: "pre-wrap" }}><b>{advertiser}</b> {text || "Your primary text appears here."}</p>
+            <p className="small" style={{ margin: 0, padding: "10px 12px", whiteSpace: "pre-wrap" }}><b>{advertiser}</b> {text || h1 || "Your primary text appears here."}</p>
           </div>
 
           {/* Google search ad */}
