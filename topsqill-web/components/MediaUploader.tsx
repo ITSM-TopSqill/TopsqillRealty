@@ -67,7 +67,7 @@ export function MediaUploader({ items, onChange, max = 20, accept = "image/*,vid
       }
       try {
         // 1. Ask the API where to put it.
-        const ticket = await clientApi<{ mediaId: string; uploadUrl: string; method: string; headers: Record<string, string> }>(
+        const ticket = await clientApi<{ mediaId: string; uploadUrl: string; method: string; headers: Record<string, string>; chunkBytes?: number }>(
           "/v1/media/uploads", { method: "POST", body: { mimeType: file.type || (/\.glb$/i.test(file.name) ? "model/gltf-binary" : "application/octet-stream"), bytes: file.size, filename: file.name, ...(privateFiles ? { private: true } : {}), ...(category ? { category } : {}) } },
         );
         const entry: UploadedItem = {
@@ -77,7 +77,17 @@ export function MediaUploader({ items, onChange, max = 20, accept = "image/*,vid
         commit([...latest.current, entry]);
 
         // 2. Send the bytes straight to storage, reporting progress as it goes.
-        await putWithProgress(ticket.uploadUrl, file, ticket.headers, (pct) => update(ticket.mediaId, { progress: pct }));
+        //    Where the server says so, a big file goes in pieces (the website's domain refuses large requests).
+        if (ticket.chunkBytes && file.size > ticket.chunkBytes) {
+          const size = ticket.chunkBytes;
+          for (let at = 0; at < file.size; at += size) {
+            const sep = ticket.uploadUrl.includes("?") ? "&" : "?";
+            await putWithProgress(`${ticket.uploadUrl}${sep}offset=${at}`, file.slice(at, at + size), ticket.headers,
+              (pct) => update(ticket.mediaId, { progress: Math.min(99, Math.round(((at + (pct / 100) * Math.min(size, file.size - at)) / file.size) * 100)) }));
+          }
+        } else {
+          await putWithProgress(ticket.uploadUrl, file, ticket.headers, (pct) => update(ticket.mediaId, { progress: pct }));
+        }
 
         // 3. Tell the API, which queues resizing or video conversion.
         const done = await clientApi<{ status: string }>(`/v1/media/${ticket.mediaId}/confirm`, { method: "POST" });
@@ -186,13 +196,18 @@ export function MediaUploader({ items, onChange, max = 20, accept = "image/*,vid
 }
 
 /** XMLHttpRequest is used instead of fetch because it reports upload progress. */
-function putWithProgress(url: string, file: File, headers: Record<string, string>, onProgress: (pct: number) => void) {
+function putWithProgress(url: string, file: Blob, headers: Record<string, string>, onProgress: (pct: number) => void) {
   return new Promise<void>((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("PUT", url, true);
     for (const [k, v] of Object.entries(headers ?? {})) xhr.setRequestHeader(k, v);
     xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100)); };
-    xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new Error(`Upload failed (${xhr.status})`)));
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) return resolve();
+      let msg = "";
+      try { msg = JSON.parse(xhr.responseText)?.message ?? ""; } catch { /* not JSON */ }
+      reject(new Error(xhr.status === 413 ? "That file is too large to upload here." : msg || `Upload failed (${xhr.status})`));
+    };
     xhr.onerror = () => reject(new Error("The upload was interrupted. Please check your connection."));
     xhr.send(file);
   });

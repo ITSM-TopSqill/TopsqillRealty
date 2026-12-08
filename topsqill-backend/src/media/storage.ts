@@ -1,6 +1,6 @@
 import { Storage } from "@google-cloud/storage";
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { mkdir, readFile, writeFile, copyFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile, copyFile, open, stat } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 import { env } from "../common/env";
 
@@ -68,6 +68,24 @@ export async function saveLocalUpload(objectPath: string, body: Buffer) {
   const full = localPath("uploads", objectPath);
   await mkdir(dirname(full), { recursive: true });
   await writeFile(full, body);
+}
+
+/**
+ * Writes one piece of a browser upload at `offset`. Uploads reach the API through the website's
+ * domain, which refuses bodies over ~4.5 MB, so larger files arrive in pieces, in order.
+ * Returns the file's size so far. Offset 0 starts the file afresh.
+ */
+export async function saveLocalUploadPart(objectPath: string, offset: number, body: Buffer) {
+  const full = localPath("uploads", objectPath);
+  await mkdir(dirname(full), { recursive: true });
+  const have = offset === 0 ? 0 : await stat(full).then((s) => s.size).catch(() => -1);
+  if (have !== offset) throw new Error(`Expected the piece at ${have < 0 ? 0 : have}`);
+  const fh = await open(full, offset === 0 ? "w" : "r+");
+  try { await fh.write(body, 0, body.length, offset); } finally { await fh.close(); }
+  return offset + body.length;
+}
+export async function localUploadSize(objectPath: string) {
+  return stat(localPath("uploads", objectPath)).then((s) => s.size).catch(() => 0);
 }
 
 /** Saves an original the server fetched itself (an imported photo) where browser uploads go. */

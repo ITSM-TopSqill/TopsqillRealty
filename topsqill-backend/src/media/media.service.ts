@@ -4,7 +4,7 @@ import { DB, DB_READ, type Database } from "../db/db.module";
 import { media } from "../db/schema";
 import { QueueService, QUEUES } from "../queue/queue.module";
 import { newId } from "../common/ids";
-import { uploadUrl, publicBase, checkSignature, saveLocalUpload, isLocalStorage, privateReadUrl, writeUpload } from "./storage";
+import { uploadUrl, publicBase, checkSignature, saveLocalUpload, saveLocalUploadPart, localUploadSize, isLocalStorage, privateReadUrl, writeUpload } from "./storage";
 import { CacheService } from "../redis/redis.module";
 
 /** The real type of an image from its first bytes; a server's content-type header isn't trusted. */
@@ -34,6 +34,8 @@ const IMAGE = ["image/jpeg", "image/png", "image/webp", "image/heic", "image/avi
 const VIDEO = ["video/mp4", "video/quicktime", "video/webm"];
 const MODEL = ["model/gltf-binary", "application/octet-stream"];
 const DOC = ["application/pdf"];
+/** Under the website domain's ~4.5 MB request limit, with room for headers. */
+export const CHUNK_BYTES = 4 * 1024 * 1024;
 const MAX_BYTES: Record<string, number> = { image: 25e6, video: 500e6, model3d: 80e6, document: 25e6 };
 
 
@@ -112,16 +114,25 @@ export class MediaService {
       source: input.private ? null : "upload",
     });
     const url = await uploadUrl(id, objectPath, input.mimeType);
-    return { mediaId: id, uploadUrl: url, method: "PUT", headers: { "content-type": input.mimeType }, expiresInSeconds: 900 };
+    // Files stored on the API's own disk travel through the website's domain, which refuses bodies over
+    // ~4.5 MB, so the browser sends anything bigger in pieces of this size (`&offset=` on each).
+    return { mediaId: id, uploadUrl: url, method: "PUT", headers: { "content-type": input.mimeType }, expiresInSeconds: 900, ...(isLocalStorage ? { chunkBytes: CHUNK_BYTES } : {}) };
   }
 
   /** Local development only: the browser PUTs the file to the API, which keeps it on disk. */
-  async localUpload(mediaId: string, exp: string, sig: string, body: Buffer | undefined) {
+  async localUpload(mediaId: string, exp: string, sig: string, body: Buffer | undefined, offset?: string) {
     if (!isLocalStorage) throw new NotFoundException();
     if (!checkSignature(`up:${mediaId}:${exp}`, sig) || Number(exp) < Date.now()) throw new BadRequestException("This upload link has expired. Please try again.");
     if (!body?.length) throw new BadRequestException("The file was empty.");
     const [row] = await this.read.select().from(media).where(and(eq(media.id, mediaId), eq(media.status, "uploading"))).limit(1);
     if (!row) throw new NotFoundException("That upload could not be found.");
+    if (offset != null) {
+      const at = Number(offset);
+      if (!Number.isInteger(at) || at < 0 || body.length > CHUNK_BYTES) throw new BadRequestException("That piece of the upload isn't valid.");
+      if (row.bytes && at + body.length > row.bytes) throw new BadRequestException("The file is larger than announced.");
+      const received = await saveLocalUploadPart(row.objectPath, at, body).catch(() => { throw new BadRequestException("A piece of the upload went missing. Please try again."); });
+      return { ok: true, received };
+    }
     if (row.bytes && body.length > row.bytes * 1.05 + 1024) throw new BadRequestException("The file is larger than announced.");
     await saveLocalUpload(row.objectPath, body);
     return { ok: true };
@@ -129,8 +140,10 @@ export class MediaService {
 
   /** The app calls this once the upload finishes; processing then runs in the background. */
   async confirmUpload(userId: string, mediaId: string) {
-    const [current] = await this.read.select({ groupName: media.groupName }).from(media).where(and(eq(media.id, mediaId), eq(media.ownerId, userId))).limit(1);
+    const [current] = await this.read.select({ groupName: media.groupName, bytes: media.bytes, objectPath: media.objectPath }).from(media).where(and(eq(media.id, mediaId), eq(media.ownerId, userId))).limit(1);
     const isPrivate = current?.groupName === "private";
+    // A file sent in pieces must have all of them before it's processed.
+    if (isLocalStorage && current?.bytes && (await localUploadSize(current.objectPath)) < current.bytes) throw new BadRequestException("The upload didn't finish. Please try again.");
     // Private documents are kept exactly as uploaded and never copied anywhere public.
     const [row] = await this.db.update(media).set({ status: isPrivate ? "ready" : "processing" })
       .where(and(eq(media.id, mediaId), eq(media.ownerId, userId), eq(media.status, "uploading"))).returning();

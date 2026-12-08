@@ -40,8 +40,8 @@ export class MediaController {
   /* ------------- local development storage (no Cloud Storage) ------------- */
 
   @Public() @Put(":id/local-upload")
-  localUpload(@Param("id") id: string, @Query("exp") exp: string, @Query("sig") sig: string, @Req() req: FastifyRequest) {
-    return this.svc.localUpload(id, exp, sig, Buffer.isBuffer(req.body) ? req.body : undefined);
+  localUpload(@Param("id") id: string, @Query("exp") exp: string, @Query("sig") sig: string, @Query("offset") offset: string | undefined, @Req() req: FastifyRequest) {
+    return this.svc.localUpload(id, exp, sig, Buffer.isBuffer(req.body) ? req.body : undefined, offset);
   }
 
   @Public() @Get("local/public/*")
