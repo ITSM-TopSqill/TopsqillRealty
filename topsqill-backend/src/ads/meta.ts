@@ -393,7 +393,9 @@ export async function metaCleanupPartial(ctx: MetaCtx, partial: Record<string, s
 /** A creative's story with new text: everything else (video, photos, button, lead form) stays as it was. */
 export function withNewText(spec: Record<string, any>, headline: string, text: string) {
   const out = JSON.parse(JSON.stringify(spec ?? {}));
-  if (out.video_data) { out.video_data.message = text; out.video_data.title = headline; }
+  // Meta reads back both a cover link and its hash, but takes only one of them when creating.
+  if (out.video_data) { out.video_data.message = text; out.video_data.title = headline; if (out.video_data.image_url) delete out.video_data.image_hash; }
+  if (out.link_data?.picture) delete out.link_data.image_hash;
   if (out.link_data) {
     out.link_data.message = text;
     if (Array.isArray(out.link_data.child_attachments)) {

@@ -423,6 +423,8 @@ describe("new text on a running ad", () => {
     expect(car.link_data.message).toBe("T");
     expect(car.link_data.child_attachments.map((c: any) => [c.name, c.picture])).toEqual([["A long headline that goes past forty characters", "1"], ["A long headline that goes past forty cha", "2"]]);
     expect(withNewText({ link_data: { message: "old", name: "old", picture: "x" } }, "H", "T").link_data).toEqual({ message: "T", name: "H", picture: "x" });
+    expect(withNewText({ video_data: { video_id: "v", image_url: "i", image_hash: "h" } }, "H", "T").video_data.image_hash).toBeUndefined();
+    expect(withNewText({ link_data: { picture: "x", image_hash: "h" } }, "H", "T").link_data.image_hash).toBeUndefined();
   });
 
   it("copies the creative with new text and points the ad at it", async () => {
