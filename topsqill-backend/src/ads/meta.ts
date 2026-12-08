@@ -159,32 +159,8 @@ export type MetaAd = {
   ctaLabel?: string;                // the button text chosen in Ad studio, e.g. "Call now"
 };
 
-/** Ad studio's button labels, mapped to Meta's own call-to-action types. Anything not listed (or not yet supported, like WhatsApp) falls back to Learn More. */
-const CTA_TYPES: Record<string, string> = {
-  "Book a site visit": "REQUEST_TIME",
-  "Get the price sheet": "GET_QUOTE",
-  "Learn more": "LEARN_MORE",
-  "Call now": "CALL_NOW",
-  // Business calls to action (see campaigns/business-creatives.ts), mapped to the nearest lead-ad button.
-  "Get a quote": "GET_QUOTE",
-  "Book an appointment": "REQUEST_TIME",
-  "Book a visit": "REQUEST_TIME",
-  "Book a demo": "REQUEST_TIME",
-  "Book a test drive": "REQUEST_TIME",
-  "Check eligibility": "APPLY_NOW",
-  "Enquire now": "LEARN_MORE",
-  "Book now": "BOOK_TRAVEL",
-};
-
-/** The buttons Meta accepts on a lead-form ad; any other button would make it refuse the ad. */
-const LEAD_FORM_CTAS = new Set(["APPLY_NOW", "BOOK_TRAVEL", "DOWNLOAD", "GET_OFFER", "GET_QUOTE", "LEARN_MORE", "SIGN_UP", "SUBSCRIBE"]);
-/** Nearest lead-form button for one that only works on link ads ("Book a site visit" shows as "Book now"). */
-const LEAD_FORM_FALLBACK: Record<string, string> = { REQUEST_TIME: "BOOK_TRAVEL", CALL_NOW: "LEARN_MORE", ORDER_NOW: "LEARN_MORE", CONTACT_US: "LEARN_MORE" };
-export function ctaType(label: string | null | undefined, leadForm: boolean) {
-  const t = CTA_TYPES[label ?? ""] ?? "LEARN_MORE";
-  if (!leadForm || LEAD_FORM_CTAS.has(t)) return t;
-  return LEAD_FORM_FALLBACK[t] ?? "LEARN_MORE";
-}
+export { ctaType } from "./buttons";
+import { ctaType } from "./buttons";
 
 /** The form's questions: name, phone and email always; then the member's choices. Question keys are what the lead webhook reads back. */
 function leadQuestions(ad: MetaAd) {

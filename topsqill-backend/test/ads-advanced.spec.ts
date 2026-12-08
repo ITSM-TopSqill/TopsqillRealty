@@ -450,3 +450,21 @@ describe("new text on a running ad", () => {
     expect(liveTexts("x", { headlines: ["A", "B"], primaryTexts: ["1", "2"] }).map((t) => t.primaryText)).toEqual(["1", "2"]);
   });
 });
+
+describe("ad buttons are Meta's own", () => {
+  it("offers only lead-form buttons on enquiry ads, the industry's first", async () => {
+    const { buttonsFor, buttonLabel } = await import("../src/ads/buttons");
+    expect(buttonsFor(true, "Book a site visit")).toEqual(["Book now", "Learn more", "Get quote", "Apply now", "Sign up", "Get offer", "Subscribe", "Download"]);
+    expect(buttonsFor(false, "Shop now")[0]).toBe("Shop now");
+    expect(buttonsFor(false)).toContain("Request time");
+    expect(buttonLabel("Book a site visit", false)).toBe("Request time");
+    expect(buttonLabel("WhatsApp us", true)).toBe("Learn more");
+    expect(buttonLabel("Check eligibility", true)).toBe("Apply now");
+  });
+  it("maps every offered button to a type Meta takes", () => {
+    for (const l of ["Book now", "Get quote", "Sign up", "Download"]) expect(ctaType(l, true)).not.toBe("LEARN_MORE");
+    expect(ctaType("Shop now", false)).toBe("SHOP_NOW");
+    expect(ctaType("Shop now", true)).toBe("LEARN_MORE");
+    expect(ctaType("Call now", false)).toBe("CONTACT_US");
+  });
+});

@@ -4,27 +4,30 @@ import { useState } from "react";
 import { clientApi } from "@/lib/api";
 
 type Cr = { headlines?: string[]; primaryTexts?: string[]; cta?: string | null; googleAd?: { headlines: string[]; descriptions: string[] } };
-const PROPERTY_CTAS = ["Book a site visit", "Get the price sheet", "Learn more", "Call now", "WhatsApp us"];
+// Meta's own lead-form buttons, used until the campaign says which buttons fit its ads.
+const PROPERTY_CTAS = ["Book now", "Learn more", "Get quote", "Apply now", "Sign up", "Get offer", "Subscribe", "Download"];
 
 /**
  * Edit the ad text and see it as people will: an Instagram / Facebook feed
  * ad and a Google search ad, updating as you type, with the platforms'
  * length limits counted. Saving keeps the edits on the campaign.
  */
-export function AdStudio({ campaignId, creatives, media = [], advertiser, instagram, link, ctaOptions }: {
+export function AdStudio({ campaignId, creatives, media = [], advertiser, instagram, link, ctaOptions, ctaCurrent }: {
   campaignId: string; creatives: Cr; link: string;
   /** The Facebook Page the ads run under, and its Instagram handle. */
   advertiser: string; instagram?: string | null;
   /** The campaign's photos and video, as the ads use them: a video plays (first photo is its cover); several photos are a carousel. */
   media?: { kind: "image" | "video"; url: string }[];
-  /** The buttons that fit the business's industry ("Order now" for a bakery); property buttons otherwise. */
+  /** Meta's own buttons for this kind of ad (enquiry forms allow fewer), the one suiting the business first. */
   ctaOptions?: string[];
+  /** The saved button under the name Meta shows it (older campaigns saved Topsqill's own wording). */
+  ctaCurrent?: string;
 }) {
   const CTAS = ctaOptions?.length ? ctaOptions : PROPERTY_CTAS;
   const [h1, setH1] = useState(creatives.headlines?.[0] ?? "");
   const [h2, setH2] = useState(creatives.headlines?.[1] ?? "");
   const [text, setText] = useState(creatives.primaryTexts?.[0] ?? "");
-  const [cta, setCta] = useState(creatives.cta ?? CTAS[0]);
+  const [cta, setCta] = useState(creatives.cta && CTAS.includes(creatives.cta) ? creatives.cta : ctaCurrent && CTAS.includes(ctaCurrent) ? ctaCurrent : CTAS[0]);
   const [gh, setGh] = useState<string[]>([0, 1, 2].map((i) => creatives.googleAd?.headlines?.[i] ?? ""));
   const [gd, setGd] = useState(creatives.googleAd?.descriptions?.[0] ?? "");
   const [state, setState] = useState<"idle" | "saving" | "saved" | "error">("idle");
@@ -78,6 +81,7 @@ export function AdStudio({ campaignId, creatives, media = [], advertiser, instag
           {field("ad-text", "Primary text", text, setText, 280, 4)}
           <div className="field" style={{ marginTop: 8 }}><label htmlFor="ad-cta">Button</label>
             <select id="ad-cta" value={cta} onChange={(e) => { setCta(e.target.value); dirty(); }}>{CTAS.map((c) => <option key={c}>{c}</option>)}</select>
+            <p className="muted small" style={{ marginTop: 4 }}>Meta's own buttons for this kind of ad, shown exactly as people will see them.</p>
           </div>
           <b className="small" style={{ display: "block", marginTop: 14 }}>Google search</b>
           {gh.map((g, i) => field(`ad-gh${i}`, `Headline ${i + 1}`, g, (v) => setGh((xs) => xs.map((x, j) => (j === i ? v : x))), 30))}

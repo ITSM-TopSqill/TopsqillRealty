@@ -141,6 +141,8 @@ export type Campaign = {
   business?: { id: string; name: string; industryLabel: string | null } | null;
   /** Ad buttons that fit the business's industry. */
   ctaOptions?: string[];
+  /** The saved button, under the name Meta shows it. */
+  ctaCurrent?: string;
   forecast?: { reach: number; clicks: number; leads: number; qualified: number; qualifiedRatePct: number; costPerLead: number; costPerQualifiedLead: number } | null;
   spendInr: number; leadsCount: number; qualifiedCount: number; launchedAt?: string | null; createdAt: string;
   clicksCount?: number; impressionsCount?: number;

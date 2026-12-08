@@ -222,6 +222,8 @@ export class AdsService {
       objective: effectiveAdvanced(c.advanced, c.goal).objective ?? "leads",
       /** The Facebook Page (and Instagram account) the ads run under, for the ad preview. */
       advertiser: await this.advertiser(),
+      /** What Meta will really honour for this campaign, so settings it would ignore aren't offered. */
+      metaOptions: await this.metaOptions(c),
       versions: await this.versionsOf(c),
     };
   }
@@ -271,6 +273,18 @@ export class AdsService {
     await this.q("insert into audit_log (id, actor_id, action, target_type, target_id, meta) values ($1,$2,'campaign.topped_up','campaign',$3,$4)",
       [randomUUID(), userId, id, JSON.stringify({ addInr, addDays, hold, errors: r.errors })]).catch(() => null);
     return { ...(await this.adsInfo(userId, id)), errors: r.errors };
+  }
+
+  /**
+   * Quality leads need Topsqill's CRM dataset (else Meta optimises for leads); property ads under
+   * Meta's housing category can't choose age or gender.
+   */
+  private async metaOptions(c: Record<string, any>) {
+    const s = await loadAds(this.q);
+    // The same rule the launch uses: a listing, no business, or a real estate business.
+    const [biz] = c.business_id ? await this.q<{ industry_id: string | null }>("select industry_id from businesses where id = $1", [c.business_id]) : [null];
+    const property = !!c.listing_id || !biz || String(biz.industry_id ?? "").startsWith("real_estate_");
+    return { qualityLeads: !!s.meta.crmDatasetId, housing: !!s.meta.housingCategory && property };
   }
 
   /** Pauses or restarts one text version's ad. */

@@ -7,6 +7,8 @@ import { industryById } from "../business/industries";
 import { realtyBusinessFor } from "../business/realty-business";
 import { businessListingSummaryLine } from "../business/listing-fields";
 import { businessListingCreatives, fitCreatives, businessForecast, ctaFor } from "./business-creatives";
+import { buttonsFor, buttonLabel } from "../ads/buttons";
+import { effectiveAdvanced } from "./advanced";
 import { ClaudeService } from "../ai/claude.service";
 import { SearchService } from "../search/search.service";
 import { GeoService } from "../geo/geo.service";
@@ -491,11 +493,12 @@ Reply with JSON only: {"script":[{"host":"Priya","line":"..."},{"host":"Arjun","
       : [];
     const industry = b ? industryById(b.industryId) : null;
     const property = !!row.listingId || industry?.sector === "realty" || !b;
-    const ctaOptions = property
-      ? ["Book a site visit", "Get the price sheet", "Learn more", "Call now", "WhatsApp us"]
-      : [...new Set([ctaFor(industry).cta, "Learn more", "Call now", "WhatsApp us"])];
+    // Only buttons Meta really shows for this kind of ad, under the name Meta shows them.
+    const leadForm = effectiveAdvanced(row.advanced as never, row.goal).objective === "leads";
+    const ctaOptions = buttonsFor(leadForm, property ? "Book a site visit" : ctaFor(industry).cta);
+    const ctaCurrent = buttonLabel((row.creatives as { cta?: string } | null)?.cta ?? ctaOptions[0], leadForm);
     const forecast = row.forecast ?? (row.businessListingId ? businessForecast(row.budgetInr, industry?.sector) : null);
-    return { ...row, forecast, ctaOptions, property, business: b ? { id: b.id, name: b.name, industryLabel: industry?.label ?? null } : null };
+    return { ...row, forecast, ctaOptions, ctaCurrent, property, business: b ? { id: b.id, name: b.name, industryLabel: industry?.label ?? null } : null };
   }
 
   /**

@@ -196,8 +196,12 @@ function LeadFormEditor({ form, onChange }: { form: Form; onChange: (f: Form) =>
  * with the defaults (lead form, Advantage+ audience, automatic placements, lowest cost).
  * Editable while the campaign is a draft or sent back; read-only afterwards.
  */
-export function AdvancedSettings({ campaignId, initial, editable, property, texts, businessId, goal }: {
+export function AdvancedSettings({ campaignId, initial, editable, property, texts, businessId, goal, metaOptions, hasVideo }: {
   campaignId: string; initial: Advanced | null; editable: boolean; property: boolean;
+  /** What Meta will honour: quality leads need Topsqill's CRM dataset; housing ads can't choose age or gender. */
+  metaOptions?: { qualityLeads: boolean; housing: boolean };
+  /** A video ad: photo-only touch-ups don't apply. */
+  hasVideo?: boolean;
   /** The campaign's goal: it picks what the ads do until the member chooses otherwise below. */
   goal?: string | null;
   /** The business the campaign is for (its leads are offered first for audiences). */
@@ -220,6 +224,9 @@ export function AdvancedSettings({ campaignId, initial, editable, property, text
   const narrowedSelf = (a.ageMin != null && a.ageMin !== 18 && a.ageMin !== 25) || (a.ageMax != null && a.ageMax < 65) || (a.genders != null && a.genders !== "all") || !!a.interests?.length;
   // With their own choices set it's off unless they tick it; otherwise it's on unless they untick it.
   const advantageOn = !ownAudience && (narrowedSelf ? a.advantageAudience === true : a.advantageAudience ?? true);
+  const housing = !!metaOptions?.housing;
+  // Meta's "find more people" takes ages and interests as suggestions but can't keep a gender.
+  const genderLocked = !ownAudience && a.advantageAudience === true;
   const narrowed = useMemo(() => (a.ageMin != null && a.ageMin !== 18 && a.ageMin !== 25) || (a.ageMax != null && a.ageMax < 65) || (a.genders != null && a.genders !== "all") || !!a.interests?.length || !!a.audiences?.include?.length, [a]);
 
 
@@ -289,20 +296,20 @@ export function AdvancedSettings({ campaignId, initial, editable, property, text
                 ["intent", "Higher intent", "adds a review step, so fewer but more serious"],
               ]} />
             </div>
-            <div>
+            {metaOptions?.qualityLeads || a.optimizeFor === "quality_leads" ? <div>
               <h3 style={{ fontSize: 14, marginBottom: 8 }}>Find people who</h3>
               <Choice name="optimizeFor" value={a.optimizeFor ?? "leads"} onChange={(v) => set({ optimizeFor: v })} options={[
                 ["leads", "Are likely to enquire"],
-                ["quality_leads", "Are likely to follow through", "Meta's quality-lead goal"],
+                ["quality_leads", "Are likely to follow through", metaOptions?.qualityLeads ? "Meta's quality-lead goal" : "not set up yet, so Meta finds people likely to enquire"],
               ]} />
-            </div>
+            </div> : null}
           </div>
         ) : null}
 
         <div>
           <h3 style={{ fontSize: 14, marginBottom: 8 }}>Who should see them</h3>
-          {property ? <p className="muted small" style={{ marginBottom: 8 }}>Property ads can run under Meta&apos;s housing rules. Then age and gender stay open to everyone, whatever you pick here.</p> : null}
-          <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "end" }}>
+          {housing ? <p className="muted small" style={{ marginBottom: 8 }}>Property ads run under Meta&apos;s housing rules: everyone aged 18 and over sees them, whatever their gender, and the area is at least 25 km around the property. So age and gender can&apos;t be chosen here, and places you leave out apply to Google ads only.</p> : null}
+          {!housing ? <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "end" }}>
             <div className="field" style={{ margin: 0 }}>
               <label htmlFor="ageMin">Age from</label>
               <select id="ageMin" value={a.ageMin ?? ""} onChange={(e) => set({ ageMin: e.target.value ? Number(e.target.value) : undefined })}>
@@ -317,11 +324,12 @@ export function AdvancedSettings({ campaignId, initial, editable, property, text
             </div>
             <div className="field" style={{ margin: 0 }}>
               <label htmlFor="genders">Gender</label>
-              <select id="genders" value={a.genders ?? "all"} onChange={(e) => set({ genders: e.target.value as Advanced["genders"] })}>
+              <select id="genders" value={genderLocked ? "all" : a.genders ?? "all"} disabled={genderLocked} onChange={(e) => set({ genders: e.target.value as Advanced["genders"] })}>
                 <option value="all">Everyone</option><option value="women">Women</option><option value="men">Men</option>
               </select>
             </div>
-          </div>
+            {genderLocked ? <p className="muted small" style={{ margin: 0, flexBasis: "100%" }}>Gender stays open while Meta finds more people. Untick that below to choose one.</p> : null}
+          </div> : null}
 
           {editable ? (
             <MetaSearch id="interest" label="Interests (optional, up to 10)" path="/v1/campaigns/targeting/interests" placeholder="e.g. baking, home loans, weddings"
@@ -336,11 +344,11 @@ export function AdvancedSettings({ campaignId, initial, editable, property, text
           ) : a.languages?.length ? <p className="small" style={{ marginTop: 6 }}><b>Languages:</b> {a.languages.map((l) => l.name).join(", ")}</p> : null}
 
           <label style={{ display: "flex", gap: 8, alignItems: "flex-start", marginTop: 8, fontWeight: 400 }}>
-            <input type="checkbox" checked={advantageOn} disabled={ownAudience} onChange={(e) => set({ advantageAudience: e.target.checked })} style={{ marginTop: 3 }} />
+            <input type="checkbox" checked={advantageOn} disabled={ownAudience} onChange={(e) => set({ advantageAudience: e.target.checked, ...(e.target.checked ? { genders: undefined } : {}) })} style={{ marginTop: 3 }} />
             <span><b>Let Meta find more people like this</b> <span className="muted small">(Advantage+ audience){
               ownAudience ? " · off while ads show only to your own audience"
               : !narrowed ? (advantageOn ? " · recommended" : " · off")
-              : advantageOn ? ` · on: your ages and interests are a starting point, and Meta may reach beyond them${a.genders && a.genders !== "all" ? " (gender is left open)" : ""}`
+              : advantageOn ? ` · on: your ages and interests are a starting point, and Meta may reach beyond them`
               : " · off, so your age, gender and interests are kept exactly"}</span></span>
           </label>
         </div>
@@ -414,7 +422,7 @@ export function AdvancedSettings({ campaignId, initial, editable, property, text
           <h3 style={{ fontSize: 14, marginBottom: 4 }}>Meta AI touch-ups</h3>
           <p className="muted small" style={{ marginBottom: 8 }}>Meta can polish the ad for each person. It never adds or invents picture content here: AI backgrounds and image expansion are kept off so the ad shows only what&apos;s real.</p>
           <div style={{ display: "grid", gap: 6 }}>
-            {ENH.map(([k, label, hint]) => {
+            {ENH.filter(([k]) => !(hasVideo && (k === "touchups" || k === "animation"))).map(([k, label, hint]) => {
               const v = a.enhancements?.[k];
               return (
                 <div key={k} style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }} className="small">
