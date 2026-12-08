@@ -321,7 +321,8 @@ export class AdsService {
     if (budget / days < 300) throw new BadRequestException("That's under ₹300 a day: add budget or shorten the campaign, or the ads barely show.");
     const allowed = new Set(info.photos.map((p) => p.id));
     const mediaIds = input.mediaIds.filter((m) => allowed.has(m)).slice(0, 6);
-    if (!mediaIds.some((m) => info.photos.find((p) => p.id === m)?.kind === "image")) throw new BadRequestException("Pick at least one photo for the ads.");
+    // A video on its own is enough: Meta uses a frame from it as the cover.
+    if (!mediaIds.length) throw new BadRequestException("Pick at least one photo or a video for the ads.");
     const hold = Math.round(budget * 100 * (1 + s.feePct / 100));
     try {
       await inTx(this.pool, async (q) => {

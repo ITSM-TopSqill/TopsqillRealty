@@ -70,7 +70,7 @@ export async function launchCampaign(pool: Pool, campaignId: string) {
     .map((m) => url(m.variants.full_jpeg ?? m.variants.large_jpeg ?? m.variants.card_jpeg ?? m.variants.thumb_jpeg ?? m.variants.original))
     .filter(Boolean) as string[];
   const videoRow = ordered.find((m) => m.kind === "video" && m.variants.mp4);
-  if (!pictures.length && !videoRow) throw new Error("Pick at least one photo for the ads.");
+  if (!pictures.length && !videoRow) throw new Error("Pick at least one photo or a video for the ads.");
 
   const cr = (c.creatives ?? {}) as Record<string, any>;
   const days = Math.max(Number(c.days) || 15, 1);
