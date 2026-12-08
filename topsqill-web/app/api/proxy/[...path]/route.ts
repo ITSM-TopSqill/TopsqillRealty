@@ -11,6 +11,8 @@ import { getToken, getRefreshToken, setSession, clearSession } from "@/lib/sessi
  * once and retries, so members are not signed out mid-action.
  */
 export const dynamic = "force-dynamic";
+// Approving a video campaign waits for Meta to process the video (up to ~40 s), so give the proxy room.
+export const maxDuration = 120;
 
 async function forward(req: NextRequest, path: string, token: string | null) {
   const url = new URL(req.url);
