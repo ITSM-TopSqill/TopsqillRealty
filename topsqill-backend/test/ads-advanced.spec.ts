@@ -65,6 +65,40 @@ describe("city targeting and failed launches", () => {
     const t = typeof adset.body.targeting === "string" ? JSON.parse(adset.body.targeting) : adset.body.targeting;
     expect(t.geo_locations.cities[0].radius).toBe(17);
   });
+  it("leaves out extra places inside the city and keeps ones outside it", async () => {
+    calls = [];
+    vi.stubGlobal("fetch", async (url: string | URL, init?: RequestInit) => {
+      const u = String(url);
+      calls.push({ url: u, body: init?.body ? JSON.parse(String(init.body)) : null });
+      if (u.includes("adgeolocationmeta")) return new Response(JSON.stringify({ data: { cities: { "1035921": { latitude: 18.975, longitude: 72.826 } } } }));
+      if (u.includes("adgeolocation")) return new Response(JSON.stringify({ data: [{ key: "1035921", name: "Mumbai", type: "city" }] }));
+      if (u.includes("fields=access_token")) return new Response(JSON.stringify({ access_token: "page-token" }));
+      return new Response(JSON.stringify({ id: `id${++n}` }));
+    });
+    await metaLaunch(ctx, { ...ad, place: { lat: null, lng: null, city: "Mumbai", radiusKm: 10 },
+      extraPlaces: [{ lat: 19.136, lng: 72.829, radiusKm: 4 }, { lat: 18.52, lng: 73.856, radiusKm: 10 }] });
+    const adset = calls.find((c) => c.url.includes("/adsets"))!;
+    const t = typeof adset.body.targeting === "string" ? JSON.parse(adset.body.targeting) : adset.body.targeting;
+    expect(t.geo_locations.custom_locations).toEqual([{ latitude: 18.52, longitude: 73.856, radius: 10, distance_unit: "kilometer" }]);
+  });
+  it("tries again without the extra places when Meta says they conflict", async () => {
+    calls = [];
+    let tries = 0;
+    vi.stubGlobal("fetch", async (url: string | URL, init?: RequestInit) => {
+      const u = String(url);
+      calls.push({ url: u, body: init?.body ? JSON.parse(String(init.body)) : null });
+      if (u.includes("adgeolocation")) return new Response(JSON.stringify({ data: [{ key: "1035921", name: "Mumbai", type: "city" }] }));
+      if (u.includes("fields=access_token")) return new Response(JSON.stringify({ access_token: "page-token" }));
+      if (u.includes("/adsets") && tries++ === 0) return new Response(JSON.stringify({ error: { message: "Invalid parameter", error_user_msg: "Remove a conflicting location to continue.", code: 100 } }), { status: 400 });
+      return new Response(JSON.stringify({ id: `id${++n}` }));
+    });
+    await metaLaunch(ctx, { ...ad, place: { lat: null, lng: null, city: "Mumbai", radiusKm: 10 }, extraPlaces: [{ lat: 19.136, lng: 72.829, radiusKm: 4 }] });
+    const sets = calls.filter((c) => c.url.includes("/adsets"));
+    expect(sets).toHaveLength(2);
+    const t = typeof sets[1].body.targeting === "string" ? JSON.parse(sets[1].body.targeting) : sets[1].body.targeting;
+    expect(t.geo_locations.custom_locations).toBeUndefined();
+    expect(t.geo_locations.cities[0].key).toBe("1035921");
+  });
   it("removes the half-built campaign and archives the form", async () => {
     calls = [];
     const del: string[] = [];

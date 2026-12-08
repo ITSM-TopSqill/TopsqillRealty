@@ -92,6 +92,20 @@ export async function pageToken(ctx: MetaCtx) {
   return p.access_token;
 }
 
+/** Where Meta puts a city's centre, to tell which extra places already sit inside it. */
+async function cityCentre(ctx: MetaCtx, key: string) {
+  const r = await graph<{ data?: { cities?: Record<string, { latitude?: number; longitude?: number }> } }>(ctx, "search", {
+    query: { type: "adgeolocationmeta", cities: JSON.stringify([key]) },
+  });
+  const c = r.data?.cities?.[key];
+  return c?.latitude != null && c?.longitude != null ? { lat: c.latitude, lng: c.longitude } : null;
+}
+function kmBetween(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
+  const rad = (d: number) => (d * Math.PI) / 180;
+  const h = Math.sin(rad(b.lat - a.lat) / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lng - a.lng) / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.sqrt(h));
+}
+
 /** Meta's id for a city, when the listing has no map pin. */
 async function cityKey(ctx: MetaCtx, city: string) {
   const r = await graph<{ data?: { key: string; name: string; country_code: string }[] }>(ctx, "search", {
@@ -227,25 +241,34 @@ export async function metaLaunch(ctx: MetaCtx, ad: MetaAd, onStep?: (ids: Record
   // 3. Ad set: where (around the property, or the city), how much a day, until when.
   const radius = housing ? Math.max(ad.place.radiusKm, 25) : ad.place.radiusKm;   // housing ads need a wider area
   let geo: Record<string, unknown>;
+  let centre: { lat: number; lng: number; km: number } | null = null;
   if (ad.place.lat != null && ad.place.lng != null) {
-    geo = { custom_locations: [{ latitude: ad.place.lat, longitude: ad.place.lng, radius: Math.min(Math.max(radius, 1), 80), distance_unit: "kilometer" }] };
+    const km = Math.min(Math.max(radius, 1), 80);
+    geo = { custom_locations: [{ latitude: ad.place.lat, longitude: ad.place.lng, radius: km, distance_unit: "kilometer" }] };
+    centre = { lat: ad.place.lat, lng: ad.place.lng, km };
   } else {
     const key = await cityKey(ctx, ad.place.city);
     // Meta only takes 17-80 km (10-50 miles) around a city; a smaller setting is rounded up to its minimum.
-    geo = key ? { cities: [{ key, radius: Math.min(Math.max(radius, 17), 80), distance_unit: "kilometer" }] } : { countries: ["IN"] };
+    const km = Math.min(Math.max(radius, 17), 80);
+    geo = key ? { cities: [{ key, radius: km, distance_unit: "kilometer" }] } : { countries: ["IN"] };
+    const c = key ? await cityCentre(ctx, key).catch(() => null) : null;
+    if (c) centre = { ...c, km };
   }
   // Extra localities targeted alongside the primary point/city (India has no postal-code
   // targeting on Meta, so each extra locality is its own point+radius, same as the primary one).
-  if (ad.extraPlaces?.length) {
-    const extra = ad.extraPlaces.map((p) => ({ latitude: p.lat, longitude: p.lng, radius: Math.min(Math.max(p.radiusKm, 1), 50), distance_unit: "kilometer" }));
-    geo = { ...geo, custom_locations: [...((geo.custom_locations as unknown[]) ?? []), ...extra] };
-  }
+  // Meta refuses a place that overlaps another targeted one ("Remove a conflicting location"). A city
+  // reaches its own edge plus the radius, so a place that touches the main circle is already covered.
+  const extra = (ad.extraPlaces ?? [])
+    .filter((p) => !centre || kmBetween(centre, p) > centre.km + p.radiusKm)
+    .map((p) => ({ latitude: p.lat, longitude: p.lng, radius: Math.min(Math.max(p.radiusKm, 1), 50), distance_unit: "kilometer" }));
+  const baseGeo = geo;
+  if (extra.length) geo = { ...geo, custom_locations: [...((geo.custom_locations as unknown[]) ?? []), ...extra] };
   // Meta refuses location exclusions under the housing category (a hard error that would fail the
   // whole launch), so those areas are left out on Facebook/Instagram; Google still excludes them.
   const excludedGeo = !housing && ad.excludePlaces?.length
     ? { custom_locations: ad.excludePlaces.map((p) => ({ latitude: p.lat, longitude: p.lng, radius: Math.min(Math.max(p.radiusKm, 1), 50), distance_unit: "kilometer" })) }
     : undefined;
-  const adset = await graph<{ id: string }>(ctx, `${act}/adsets`, { body: {
+  const adsetBody = (geoLocations: Record<string, unknown>) => ({
     name: `${ad.name} · audience`.slice(0, 100), campaign_id: campaign.id, status: "PAUSED",
     ...(adv.lifetime && ad.totalBudgetPaise
       ? { lifetime_budget: Math.max(ad.totalBudgetPaise, 10000) }
@@ -254,7 +277,7 @@ export async function metaLaunch(ctx: MetaCtx, ad: MetaAd, onStep?: (ids: Record
     ...(leadsObjective ? { promoted_object: { page_id: ctx.pageId } } : {}),
     start_time: new Date().toISOString(), end_time: ad.endsAt.toISOString(),
     targeting: {
-      geo_locations: geo,
+      geo_locations: geoLocations,
       ...(excludedGeo ? { excluded_geo_locations: excludedGeo } : {}),
       ...adv.targeting,
       ...(ad.audienceIds?.include.length ? { custom_audiences: ad.audienceIds.include.map((id) => ({ id })) } : {}),
@@ -262,7 +285,12 @@ export async function metaLaunch(ctx: MetaCtx, ad: MetaAd, onStep?: (ids: Record
       // Showing only to the member's own audience is a firm limit, so Meta's audience expansion is off.
       ...(ad.audienceIds?.include.length ? { targeting_automation: { advantage_audience: 0 } } : {}),
     },
-  } });
+  });
+  const adset = await graph<{ id: string }>(ctx, `${act}/adsets`, { body: adsetBody(geo) }).catch((err) => {
+    // When the main area's centre isn't known, an extra place inside it is only found out here.
+    if (extra.length && /conflicting location/i.test(String((err as Error)?.message))) return graph<{ id: string }>(ctx, `${act}/adsets`, { body: adsetBody(baseGeo) });
+    throw err;
+  });
   ids.adsetId = adset.id; await save();
 
   // 4. Creative: video, carousel, or one photo, with our text and the lead form. With text versions,
