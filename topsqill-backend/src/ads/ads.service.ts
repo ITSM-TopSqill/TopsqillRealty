@@ -8,7 +8,7 @@ import { ledger, InsufficientFunds, rupees } from "./ledger";
 import { loadAds, forgetAds, normaliseAds, type AdsSettings } from "./settings";
 import { adsSecret, clearAdsSecrets, ADS_SECRET_NAMES, secretLabel } from "./secrets";
 import { createOrder, checkoutSignatureOk, webhookSignatureOk } from "./razorpay";
-import { launchCampaign, indiaToday, setLive, syncCampaign, endCampaign, readyPlatforms, metaCtx, googleCtx, liveBudgetPlan, applyLiveBudget, adVersions, setVersionLive, textVersions, type Notify } from "./runner";
+import { launchCampaign, indiaToday, setLive, syncCampaign, endCampaign, readyPlatforms, metaCtx, googleCtx, liveBudgetPlan, applyLiveBudget, adVersions, setVersionLive, textVersions, pushLiveText, type Notify } from "./runner";
 import { metaLead, metaInterestSearch, metaLocaleSearch, metaSubscribePageLeads, metaRead } from "./meta";
 import { sanitizeAdvanced, describeAdvanced, effectiveAdvanced } from "../campaigns/advanced";
 import { queueConversion, conversionStats } from "./conversions";
@@ -279,6 +279,15 @@ export class AdsService {
     if (c.status !== "active" && c.status !== "paused") throw new BadRequestException("Only a running or paused campaign's versions can be switched.");
     try { await setVersionLive(this.pool, id, n, on); } catch (e) { throw new BadRequestException((e as Error).message); }
     return this.adsInfo(userId, id);
+  }
+
+  /** Admin only: puts the campaign's current saved text on its running ads (skips Topsqill's review; Meta reviews again). */
+  async pushText(adminId: string, id: string) {
+    let updated;
+    try { updated = await pushLiveText(this.pool, id); } catch (e) { throw new BadRequestException((e as Error).message); }
+    await this.q("insert into audit_log (id, actor_id, action, target_type, target_id, meta) values ($1,$2,'campaign.text_pushed','campaign',$3,$4)",
+      [randomUUID(), adminId, id, JSON.stringify({ updated })]).catch(() => null);
+    return { updated };
   }
 
   /** A new draft with the same listing, texts, pictures, audience and settings (but no start date). */

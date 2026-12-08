@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { metaLaunch, metaCleanupPartial, setMetaRetryDelays, setMetaVideoWait, ctaType, metaAdStates } from "../src/ads/meta";
+import { metaLaunch, metaCleanupPartial, setMetaRetryDelays, setMetaVideoWait, ctaType, metaAdStates, metaUpdateAdText, withNewText } from "../src/ads/meta";
 import { sanitizeAdvanced, metaFields, describeAdvanced, objectiveForGoal, effectiveAdvanced } from "../src/campaigns/advanced";
 import { formAnswersNote, currentDeliveries } from "../src/ads/ads.service";
-import { textVersions, adName } from "../src/ads/runner";
+import { textVersions, adName, liveTexts } from "../src/ads/runner";
 import { creativeFeatures } from "../src/campaigns/advanced";
 
 type Call = { url: string; body: any };
@@ -411,5 +411,40 @@ describe("ad text never shows Topsqill's campaign-name suffixes", () => {
     expect(adName("Your family next home is here (copy)")).toBe("Your family next home is here");
     expect(adName("Black Forest Celebration Cake (1.5 kg) | Store visits (copy)")).toBe("Black Forest Celebration Cake (1.5 kg)");
     expect(adName("Plain name")).toBe("Plain name");
+  });
+});
+
+describe("new text on a running ad", () => {
+  it("changes only the text of a video, carousel or photo story", () => {
+    const cta = { type: "SIGN_UP", value: { lead_gen_form_id: "f1" } };
+    expect(withNewText({ page_id: "p", video_data: { video_id: "v", image_url: "i", message: "old", title: "old h", call_to_action: cta } }, "H", "T"))
+      .toEqual({ page_id: "p", video_data: { video_id: "v", image_url: "i", message: "T", title: "H", call_to_action: cta } });
+    const car = withNewText({ link_data: { message: "old", child_attachments: [{ name: "a", picture: "1" }, { name: "b", picture: "2" }] } }, "A long headline that goes past forty characters", "T");
+    expect(car.link_data.message).toBe("T");
+    expect(car.link_data.child_attachments.map((c: any) => [c.name, c.picture])).toEqual([["A long headline that goes past forty characters", "1"], ["A long headline that goes past forty cha", "2"]]);
+    expect(withNewText({ link_data: { message: "old", name: "old", picture: "x" } }, "H", "T").link_data).toEqual({ message: "T", name: "H", picture: "x" });
+  });
+
+  it("copies the creative with new text and points the ad at it", async () => {
+    const spec = { page_id: "222", video_data: { video_id: "v1", image_url: "i", message: "Your family next home is here (copy)", title: "Your family next home is here", call_to_action: { type: "BOOK_TRAVEL" } } };
+    vi.stubGlobal("fetch", async (url: string | URL, init?: RequestInit) => {
+      const u = String(url);
+      calls.push({ url: u, body: init?.body ? JSON.parse(String(init.body)) : null });
+      if (u.includes("/ad1?")) return new Response(JSON.stringify({ name: "x · ad", creative: { id: "cr1", name: "x · creative", object_story_spec: spec, degrees_of_freedom_spec: { bad: true } } }));
+      if (u.endsWith("/adcreatives") && calls.filter((c) => c.url.endsWith("/adcreatives")).length === 1) return new Response(JSON.stringify({ error: { message: "Invalid parameter" } }), { status: 400 });
+      return new Response(JSON.stringify({ id: "cr2" }));
+    });
+    expect(await metaUpdateAdText(ctx, "ad1", { headline: "Your family next home is here", primaryText: "Book a site visit today" })).toBe("cr2");
+    const made = calls.filter((c) => c.url.endsWith("act_111/adcreatives"));
+    expect(made).toHaveLength(2);
+    expect(made[1].body.degrees_of_freedom_spec).toBeUndefined();
+    expect(made[1].body.object_story_spec.video_data).toMatchObject({ video_id: "v1", message: "Book a site visit today", call_to_action: { type: "BOOK_TRAVEL" } });
+    expect(calls.at(-1)).toMatchObject({ url: expect.stringMatching(/\/ad1$/), body: { creative: { creative_id: "cr2" } } });
+  });
+
+  it("uses the headline when there's no text, never the campaign name", () => {
+    expect(liveTexts("Your family next home is here (copy)", { headlines: ["Your family next home is here"], primaryTexts: [] }))
+      .toEqual([{ headline: "Your family next home is here", primaryText: "Your family next home is here" }]);
+    expect(liveTexts("x", { headlines: ["A", "B"], primaryTexts: ["1", "2"] }).map((t) => t.primaryText)).toEqual(["1", "2"]);
   });
 });

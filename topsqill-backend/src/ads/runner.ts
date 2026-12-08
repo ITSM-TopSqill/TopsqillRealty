@@ -7,7 +7,7 @@ import { loadAds, type AdsSettings } from "./settings";
 import { AudiencesService } from "./audiences.service";
 import { flushConversions } from "./conversions";
 import { adsSecret } from "./secrets";
-import { metaLaunch, metaCleanupPartial, metaSetStatus, metaSetBudget, metaUpdateAdset, metaStats, metaAdStates, metaDaily, metaBreakdowns, type MetaCtx, type DailyInsight, type BreakdownInsight } from "./meta";
+import { metaLaunch, metaCleanupPartial, metaSetStatus, metaUpdateAdText, metaSetBudget, metaUpdateAdset, metaStats, metaAdStates, metaDaily, metaBreakdowns, type MetaCtx, type DailyInsight, type BreakdownInsight } from "./meta";
 import { googleLaunch, googleSetStatus, googleSetBudget, googleStats, googleDaily, googleBreakdowns, type GoogleCtx } from "./google";
 
 /**
@@ -292,6 +292,36 @@ export async function setVersionLive(pool: Pool, campaignId: string, n: number, 
   await metaSetStatus(ctx, v.adId, on);
   if (on) paused.delete(n); else paused.add(n);
   await q("update campaign_deliveries set external = $2 where id = $1", [d.id, JSON.stringify({ ...d.external, pausedVersions: [...paused].sort() })]);
+}
+
+/** The text each running ad should show now: the first version as at launch, then the other versions. */
+export function liveTexts(campaignName: string, cr: Record<string, any>) {
+  const first = (xs?: string[]) => (xs ?? []).find((x) => x?.trim());
+  const headline = (first(cr.headlines) ?? adName(campaignName)).slice(0, 60);
+  const one = { headline, primaryText: (first(cr.primaryTexts) ?? headline).slice(0, 500) };
+  return [one, ...textVersions(cr).slice(1)];
+}
+
+/** Puts the campaign's saved text on its running Facebook/Instagram ads (Meta reviews them again). */
+export async function pushLiveText(pool: Pool, campaignId: string) {
+  const q = queryOn(pool);
+  const [c] = await q<Record<string, any>>("select name, creatives from campaigns where id = $1", [campaignId]);
+  if (!c) throw new Error("Campaign not found.");
+  const [d] = await q<CampaignRow>("select * from campaign_deliveries where campaign_id = $1 and platform = 'meta' and status in ('live','paused') limit 1", [campaignId]);
+  if (!d) throw new Error("This campaign has no Facebook/Instagram ads running.");
+  const ctx = await metaCtx(await loadAds(q));
+  if (!ctx) throw new Error("Meta isn't set up.");
+  const texts = liveTexts(c.name, (c.creatives ?? {}) as Record<string, any>);
+  const external = { ...(d.external ?? {}) } as Record<string, any>;
+  const updated: { n: number; headline: string; primaryText: string }[] = [];
+  for (const v of adVersions(d.external)) {
+    const t = texts[v.n - 1];
+    if (!t) continue;
+    external[`creativeId${v.n === 1 ? "" : `_${v.n}`}`] = await metaUpdateAdText(ctx, v.adId, t);
+    updated.push({ n: v.n, ...t });
+  }
+  await q("update campaign_deliveries set external = $2 where id = $1", [d.id, JSON.stringify(external)]);
+  return updated;
 }
 
 /**

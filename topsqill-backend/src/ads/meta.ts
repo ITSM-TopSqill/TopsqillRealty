@@ -390,6 +390,39 @@ export async function metaCleanupPartial(ctx: MetaCtx, partial: Record<string, s
   }
 }
 
+/** A creative's story with new text: everything else (video, photos, button, lead form) stays as it was. */
+export function withNewText(spec: Record<string, any>, headline: string, text: string) {
+  const out = JSON.parse(JSON.stringify(spec ?? {}));
+  if (out.video_data) { out.video_data.message = text; out.video_data.title = headline; }
+  if (out.link_data) {
+    out.link_data.message = text;
+    if (Array.isArray(out.link_data.child_attachments)) {
+      out.link_data.child_attachments = out.link_data.child_attachments.map((c: Record<string, unknown>, i: number) => ({ ...c, name: i === 0 ? headline : headline.slice(0, 40) }));
+    } else out.link_data.name = headline;
+  }
+  return out;
+}
+
+/**
+ * Meta doesn't let a running ad's text be edited, so this copies the ad's creative with new text and
+ * points the ad at the copy. Meta reviews the ad again; its results and spend so far stay with it.
+ */
+export async function metaUpdateAdText(ctx: MetaCtx, adId: string, v: { headline: string; primaryText: string }) {
+  const ad = await graph<{ name?: string; creative?: { id: string; name?: string; object_story_spec?: Record<string, any>; degrees_of_freedom_spec?: Record<string, unknown> } }>(
+    ctx, adId, { query: { fields: "name,creative{id,name,object_story_spec,degrees_of_freedom_spec}" } });
+  const cr = ad.creative;
+  if (!cr?.object_story_spec) throw new MetaError("Meta: couldn't read this ad's current creative.");
+  const spec = withNewText(cr.object_story_spec, v.headline, v.primaryText);
+  const name = `${(cr.name ?? ad.name ?? "creative").replace(/ · text \d+$/, "")} · text ${Date.now() % 100000}`.slice(0, 100);
+  const make = (withFeatures: boolean) => graph<{ id: string }>(ctx, `act_${ctx.adAccountId}/adcreatives`, { body: {
+    name, object_story_spec: spec, ...(withFeatures && cr.degrees_of_freedom_spec ? { degrees_of_freedom_spec: cr.degrees_of_freedom_spec } : {}),
+  } });
+  // What Meta reads back for creative features isn't always accepted as-is when sent again.
+  const created = await make(true).catch((err) => { if (cr.degrees_of_freedom_spec) return make(false); throw err; });
+  await graph(ctx, adId, { body: { creative: { creative_id: created.id } } });
+  return created.id;
+}
+
 /** Pause, resume or stop. A stopped campaign is paused (Meta keeps its results). */
 export async function metaSetStatus(ctx: Pick<MetaCtx, "token" | "version" | "testLaunch">, campaignId: string, on: boolean) {
   await graph(ctx, campaignId, { body: { status: on && !ctx.testLaunch ? "ACTIVE" : "PAUSED" } });

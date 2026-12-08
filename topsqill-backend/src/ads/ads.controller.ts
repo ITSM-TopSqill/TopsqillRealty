@@ -162,6 +162,9 @@ export class AdsAdminController {
   @Post("campaigns/:id/decide") @ApiOperation({ summary: "Approve (creates the ads now) or reject (money goes back)" })
   decide(@CurrentUser() u: AuthUser, @Param("id") id: string, @Body() dto: DecideDto) { return this.ads.decide(u.id, id, dto.decision, dto.note); }
 
+  @Post("campaigns/:id/push-text") @ApiOperation({ summary: "Put the campaign's saved text on its running Meta ads (Meta reviews them again)" })
+  pushText(@CurrentUser() u: AuthUser, @Param("id") id: string) { return this.ads.pushText(u.id, id); }
+
   @Get("ads/settings")
   settings() { return this.ads.adminSettings(); }
 
