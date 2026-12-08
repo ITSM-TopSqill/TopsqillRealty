@@ -262,13 +262,14 @@ export function metaFields(a: Advanced | null | undefined, housing: boolean) {
 }
 
 /** A short plain-English summary for the campaign page and the admin review queue. */
-export function describeAdvanced(a: Advanced | null | undefined): string[] {
+/** `qualityLeads: false` when Topsqill has no CRM dataset yet, so Meta optimises for leads instead. */
+export function describeAdvanced(a: Advanced | null | undefined, opts: { qualityLeads?: boolean } = {}): string[] {
   if (!a) return [];
   const out: string[] = [];
   if (a.objective === "traffic") out.push("Goal: visits to the listing page");
   if (a.objective === "awareness") out.push("Goal: reach as many people as possible");
   if (a.leadForm === "intent") out.push("Higher-intent lead form");
-  if (a.optimizeFor === "quality_leads") out.push("Optimised for quality leads");
+  if (a.optimizeFor === "quality_leads") out.push(opts.qualityLeads === false ? "Optimised for leads (quality leads start once lead feedback to Meta is set up)" : "Optimised for quality leads");
   if (a.ageMin != null || a.ageMax != null) out.push(`Ages ${a.ageMin ?? 18}–${a.ageMax == null || a.ageMax >= 65 ? "65+" : a.ageMax}`);
   if (a.genders === "men") out.push("Men only");
   if (a.genders === "women") out.push("Women only");

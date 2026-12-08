@@ -209,6 +209,10 @@ describe("meta launch with advanced settings", () => {
 });
 
 describe("describeAdvanced", () => {
+  it("says leads, not quality leads, until lead feedback to Meta is set up", () => {
+    expect(describeAdvanced({ optimizeFor: "quality_leads" }, { qualityLeads: false })[0]).toMatch(/^Optimised for leads/);
+    expect(describeAdvanced({ optimizeFor: "quality_leads" })).toContain("Optimised for quality leads");
+  });
   it("summarises in plain words", () => {
     expect(describeAdvanced({ objective: "traffic", ageMin: 25, ageMax: 65, bidStrategy: "cost_cap", costCapInr: 90 }))
       .toEqual(["Goal: visits to the listing page", "Ages 25–65+", "Cost cap ₹90 per result"]);

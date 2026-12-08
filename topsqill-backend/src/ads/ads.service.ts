@@ -196,7 +196,7 @@ export class AdsService {
         return { id: m.id, kind: m.kind, thumb: v ? (v.startsWith("http") ? v : `${base}/${v}`) : null };
       }),
       hasMapPin: l?.lat != null, problems,
-      advanced: c.advanced ?? null, advancedSummary: describeAdvanced(effectiveAdvanced(c.advanced, c.goal)),
+      advanced: c.advanced ?? null, advancedSummary: describeAdvanced(effectiveAdvanced(c.advanced, c.goal), { qualityLeads: !!(await loadAds(this.q)).meta.crmDatasetId }),
       /** What the Facebook/Instagram ads do (enquiries, visits or reach): picks which results matter on the page. */
       objective: effectiveAdvanced(c.advanced, c.goal).objective ?? "leads",
       versions: await this.versionsOf(c),
@@ -283,7 +283,7 @@ export class AdsService {
     }
     const empty = Object.keys(adv).length === 0;
     await this.q("update campaigns set advanced = $2, updated_at = now() where id = $1", [id, empty ? null : JSON.stringify(adv)]);
-    return { advanced: empty ? null : adv, summary: describeAdvanced(adv) };
+    return { advanced: empty ? null : adv, summary: describeAdvanced(adv, { qualityLeads: !!(await loadAds(this.q)).meta.crmDatasetId }) };
   }
 
   /** Facebook languages matching a word, from Meta. */
@@ -409,10 +409,11 @@ export class AdsService {
     const mediaById = new Map(media.map((m) => [m.id, m.variants?.card_jpeg ?? m.variants?.thumb_jpeg ?? null]));
     const { publicBase } = await import("../media/storage");
     const base = publicBase();
+    const qualityLeads = !!(await loadAds(this.q)).meta.crmDatasetId;
     return {
       counts: Object.fromEntries(counts.map((c) => [c.status, c.n])),
       items: rows.map((r) => ({
-        ...r, advancedSummary: describeAdvanced(effectiveAdvanced(r.advanced, r.goal)), holdPaise: Number(r.holdPaise), chargedPaise: Number(r.chargedPaise), feePct: Number(r.feePct),
+        ...r, advancedSummary: describeAdvanced(effectiveAdvanced(r.advanced, r.goal), { qualityLeads }), holdPaise: Number(r.holdPaise), chargedPaise: Number(r.chargedPaise), feePct: Number(r.feePct),
         photos: (r.mediaIds ?? []).map((id: string) => mediaById.get(id)).filter(Boolean).map((v: string) => (v.startsWith("http") ? v : `${base}/${v}`)),
         deliveries: currentDeliveries(ds.filter((d) => d.campaignId === r.id)).map((d) => ({ ...d, spendPaise: Number(d.spendPaise) })),
       })),
