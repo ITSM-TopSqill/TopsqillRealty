@@ -92,6 +92,23 @@ export async function pageToken(ctx: MetaCtx) {
   return p.access_token;
 }
 
+/** Waits (up to ~40 s, a launch runs while the admin waits) for Meta to process a video, then returns its preferred frame. */
+let videoWaitMs = 4000;
+export function setMetaVideoWait(ms: number) { videoWaitMs = ms; }
+async function metaVideoCover(ctx: MetaCtx, videoId: string) {
+  for (let i = 0; i < 10; i++) {
+    const v = await graph<{ status?: { video_status?: string } }>(ctx, videoId, { query: { fields: "status" } }).catch(() => null);
+    if (v?.status?.video_status === "error") throw new MetaError("Meta couldn't process the video. Try another file (MP4 works best).");
+    if (v?.status?.video_status === "ready") {
+      const th = await graph<{ data?: { uri: string; is_preferred?: boolean }[] }>(ctx, `${videoId}/thumbnails`).catch(() => null);
+      const pick = th?.data?.find((x) => x.is_preferred) ?? th?.data?.[0];
+      if (pick?.uri) return pick.uri;
+    }
+    await sleep(videoWaitMs);
+  }
+  throw new MetaError("Meta is still processing the video. Approve again in a minute, or add a photo to use as the video's cover.");
+}
+
 /** Where Meta puts a city's centre, to tell which extra places already sit inside it. */
 async function cityCentre(ctx: MetaCtx, key: string) {
   const r = await graph<{ data?: { cities?: Record<string, { latitude?: number; longitude?: number }> } }>(ctx, "search", {
@@ -308,9 +325,13 @@ export async function metaLaunch(ctx: MetaCtx, ad: MetaAd, onStep?: (ids: Record
     const v = await graph<{ id: string }>(ctx, `${act}/advideos`, { body: { file_url: ad.video.url, name: ad.name.slice(0, 80) } });
     ids.videoId = videoId = v.id;
   }
+  // Meta needs a cover image for every video ad. Without a photo in the campaign, Meta's own frame
+  // from the video is used, which exists once Meta has processed the video.
+  let videoCover = ad.video?.thumbnail || "";
+  if (ad.video && videoId && !videoCover) videoCover = await metaVideoCover(ctx, videoId);
   const specFor = (headline: string, text: string): Record<string, unknown> => {
     if (ad.video && videoId) {
-      return { page_id: ctx.pageId, ...ig, video_data: { video_id: videoId, image_url: ad.video.thumbnail, message: text, title: headline, link_description: ad.description, call_to_action: cta } };
+      return { page_id: ctx.pageId, ...ig, video_data: { video_id: videoId, image_url: videoCover, message: text, title: headline, link_description: ad.description, call_to_action: cta } };
     }
     if (ad.pictures.length > 1) {
       return { page_id: ctx.pageId, ...ig, link_data: {

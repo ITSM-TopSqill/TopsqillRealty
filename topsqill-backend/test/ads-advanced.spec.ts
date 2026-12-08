@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { metaLaunch, metaCleanupPartial, setMetaRetryDelays } from "../src/ads/meta";
+import { metaLaunch, metaCleanupPartial, setMetaRetryDelays, setMetaVideoWait } from "../src/ads/meta";
 import { sanitizeAdvanced, metaFields, describeAdvanced, objectiveForGoal, effectiveAdvanced } from "../src/campaigns/advanced";
 import { formAnswersNote, currentDeliveries } from "../src/ads/ads.service";
 import { textVersions } from "../src/ads/runner";
@@ -317,5 +317,30 @@ describe("text versions and Meta AI touch-ups", () => {
     } });
     expect(creativeFeatures({})).toBeNull();
     expect(sanitizeAdvanced({ enhancements: { touchups: true, image_background_gen: true } }).enhancements).toEqual({ touchups: true });
+  });
+});
+
+describe("video ads", () => {
+  const spec = () => calls.find((c) => c.url.endsWith("act_111/adcreatives"))!.body.object_story_spec;
+  it("a video with no photo uses Meta's own frame as its cover, once Meta has processed it", async () => {
+    setMetaVideoWait(0);
+    let polls = 0;
+    vi.stubGlobal("fetch", async (url: string | URL, init?: RequestInit) => {
+      const u = String(url);
+      calls.push({ url: u, body: init?.body ? JSON.parse(String(init.body)) : null });
+      if (u.includes("fields=access_token")) return new Response(JSON.stringify({ access_token: "page-token" }));
+      if (u.includes("/vid1?fields=status")) return new Response(JSON.stringify({ status: { video_status: ++polls < 2 ? "processing" : "ready" } }));
+      if (u.includes("/vid1/thumbnails")) return new Response(JSON.stringify({ data: [{ uri: "https://fb/a.jpg" }, { uri: "https://fb/b.jpg", is_preferred: true }] }));
+      if (u.endsWith("/advideos")) return new Response(JSON.stringify({ id: "vid1" }));
+      return new Response(JSON.stringify({ id: `id${++n}` }));
+    });
+    await metaLaunch(ctx, { ...ad, pictures: [], video: { url: "https://cdn/v.mp4", thumbnail: "" } });
+    expect(polls).toBe(2);
+    expect(spec().video_data).toMatchObject({ video_id: "vid1", image_url: "https://fb/b.jpg" });
+  });
+  it("a video with a photo uses the photo, without waiting on Meta", async () => {
+    await metaLaunch(ctx, { ...ad, video: { url: "https://cdn/v.mp4", thumbnail: "https://cdn/x.jpg" } });
+    expect(calls.some((c) => c.url.includes("fields=status"))).toBe(false);
+    expect(spec().video_data.image_url).toBe("https://cdn/x.jpg");
   });
 });

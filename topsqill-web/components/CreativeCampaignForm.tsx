@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { clientApi } from "@/lib/api";
 import { inr } from "@/lib/format";
 import { MediaUploader, type UploadedItem } from "./MediaUploader";
+import { MediaSources } from "./MediaSources";
 import { PlacesPicker, type PickedPlace } from "./PlacesPicker";
 import { AudienceSuggest } from "./AudienceSuggest";
 
@@ -35,11 +36,13 @@ export function CreativeCampaignForm({ kind, businessId, defaultCity }: { kind: 
   useEffect(() => { clientApi<{ minCampaignInr: number }>("/v1/wallet/minimums").then((m) => setMinBudget(m.minCampaignInr)).catch(() => {}); }, []);
 
   const ready = uploads.filter((u) => u.status === "ready");
+  const max = kind === "video" ? 1 : 6;
 
   async function build(e: React.FormEvent) {
     e.preventDefault();
     setError("");
-    if (!ready.length) { setError(kind === "video" ? "Add a video." : "Add a photo."); return; }
+    if (!ready.length) { setError(kind === "video" ? "Add a video." : "Add a photo or a video."); return; }
+    if (ready.filter((u) => u.media?.kind === "video" || /\.(mp4|mov|webm)$/i.test(u.name)).length > 1) { setError("Use one video per campaign."); return; }
     if (!headline.trim()) { setError("Give the ad a headline."); return; }
     if (!city.trim()) { setError("Choose a city to target."); return; }
     if (budget < minBudget) { setError(`The minimum budget is ${inr(minBudget)}.`); return; }
@@ -68,12 +71,15 @@ export function CreativeCampaignForm({ kind, businessId, defaultCity }: { kind: 
       }} />
       <form className="card pad" onSubmit={build}>
       <div className="field">
-        <label>{kind === "video" ? "Video for the ad" : "Photo for the ad"}</label>
-        <MediaUploader items={uploads} onChange={setUploads} max={kind === "video" ? 1 : 6}
-          accept={kind === "video" ? "video/*" : "image/*"}
-          category={kind === "video" ? "video" : "photo"}
-          title={kind === "video" ? "Add a video" : "Add a photo"}
+        <label>{kind === "video" ? "Video for the ad" : "Photos or a video for the ad"}</label>
+        <MediaSources room={max - uploads.length} have={uploads.map((u) => u.mediaId)} uploads={kind === "video" ? ["video"] : ["image", "video"]}
+          onAdd={(added) => setUploads((prev) => [...prev, ...added.filter((a) => !prev.some((x) => x.mediaId === a.mediaId))].slice(0, max))} />
+        <MediaUploader items={uploads} onChange={setUploads} max={max}
+          accept={kind === "video" ? "video/*" : "image/*,video/*"}
+          category={kind === "video" ? "video" : undefined}
+          title={kind === "video" ? "Add a video" : "Add photos or a video"}
           hint="Drag it here, or tap to choose" />
+        {kind === "creative" ? <p className="muted small" style={{ marginTop: 4 }}>Several photos become a swipeable carousel. With a video, the ad plays the video and the first photo is its cover.</p> : null}
       </div>
 
       <div className="field" style={{ marginTop: 12 }}><label htmlFor="headline">Headline</label>

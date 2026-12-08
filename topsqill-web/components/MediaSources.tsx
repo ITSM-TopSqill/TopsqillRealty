@@ -20,15 +20,21 @@ type FbItem = { id: string; type: "image" | "video"; url: string; thumb: string;
  *  - Facebook: they connect their own Page and pick its photos and videos.
  * Nothing is ever taken from another listing site.
  */
-export function MediaSources({ onAdd, room, have }: { onAdd: (items: UploadedItem[]) => void; room: number; have: string[] }) {
-  const [tab, setTab] = useState<"whatsapp" | "instagram" | "facebook" | null>(null);
+export function MediaSources({ onAdd, room, have, uploads }: {
+  onAdd: (items: UploadedItem[]) => void; room: number; have: string[];
+  /** Also offer the member's earlier uploads (e.g. their business's photos and videos), limited to these kinds. */
+  uploads?: ("image" | "video")[];
+}) {
+  const [tab, setTab] = useState<"uploads" | "whatsapp" | "instagram" | "facebook" | null>(null);
   return (
     <div style={{ marginBottom: 10 }}>
       <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+        {uploads ? <button type="button" className={`chip${tab === "uploads" ? " on" : ""}`} onClick={() => setTab(tab === "uploads" ? null : "uploads")}>🗂 Your uploads</button> : null}
         <button type="button" className={`chip${tab === "whatsapp" ? " on" : ""}`} onClick={() => setTab(tab === "whatsapp" ? null : "whatsapp")}>🟢 From WhatsApp</button>
         <button type="button" className={`chip${tab === "instagram" ? " on" : ""}`} onClick={() => setTab(tab === "instagram" ? null : "instagram")}>📸 From Instagram</button>
         <button type="button" className={`chip${tab === "facebook" ? " on" : ""}`} onClick={() => setTab(tab === "facebook" ? null : "facebook")}>📘 From Facebook</button>
       </div>
+      {tab === "uploads" && uploads ? <UploadsPanel onAdd={onAdd} room={room} have={have} kinds={uploads} /> : null}
       {tab === "whatsapp" ? <WhatsAppPanel onAdd={onAdd} room={room} have={have} /> : null}
       {tab === "instagram" ? <InstagramPanel onAdd={onAdd} room={room} /> : null}
       {tab === "facebook" ? <FacebookPanel onAdd={onAdd} room={room} /> : null}
@@ -47,6 +53,41 @@ function Tile({ on, onClick, thumb, video, label }: { on: boolean; onClick: () =
       {video && thumb ? <span style={{ position: "absolute", left: 4, bottom: 4, fontSize: 11, background: "rgba(0,0,0,.6)", borderRadius: 6, padding: "1px 5px" }}>▶</span> : null}
       <span style={{ position: "absolute", top: 4, right: 4, width: 22, height: 22, borderRadius: 6, background: on ? "var(--vio)" : "rgba(255,255,255,.85)", color: "#fff", display: "grid", placeItems: "center", fontSize: 14 }}>{on ? "✓" : ""}</span>
     </button>
+  );
+}
+
+/** Photos and videos the member uploaded before (to a business or listing), to use again. */
+function UploadsPanel({ onAdd, room, have, kinds }: { onAdd: (items: UploadedItem[]) => void; room: number; have: string[]; kinds: ("image" | "video")[] }) {
+  const [items, setItems] = useState<Media[] | null>(null);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [error, setError] = useState("");
+  useEffect(() => { clientApi<{ items: Media[] }>("/v1/media/mine?source=upload").then((r) => setItems(r.items)).catch((e) => setError((e as Error).message)); }, []);
+
+  if (error) return <div style={panel}><p className="small error" style={{ margin: 0 }}>{error}</p></div>;
+  if (!items) return <div style={panel}><p className="small muted" style={{ margin: 0 }}>Loading…</p></div>;
+  const fresh = items.filter((m) => kinds.includes(m.kind as "image" | "video") && m.status === "ready" && !have.includes(m.id));
+  const add = () => {
+    const chosen = fresh.filter((m) => picked.has(m.id)).slice(0, room);
+    onAdd(chosen.map((m) => ({ mediaId: m.id, name: m.label ?? (m.kind === "video" ? "Your video" : "Your photo"), progress: 100, status: "ready", media: m })));
+    setPicked(new Set());
+  };
+  return (
+    <div style={panel}>
+      {fresh.length ? (
+        <>
+          <p className="small" style={{ margin: 0 }}>Pick from {kinds.length > 1 ? "photos and videos" : kinds[0] === "video" ? "videos" : "photos"} you uploaded before.</p>
+          <div style={grid}>
+            {fresh.map((m) => (
+              <Tile key={m.id} on={picked.has(m.id)} thumb={m.kind === "image" ? imageUrl(m, "thumb") : null} video={m.kind === "video"} label={m.kind === "video" ? "Your video" : "Your photo"}
+                onClick={() => setPicked((p) => { const n = new Set(p); if (n.has(m.id)) n.delete(m.id); else if (n.size < room) n.add(m.id); return n; })} />
+            ))}
+          </div>
+          <button type="button" className="btn btn-o sm" style={{ marginTop: 10 }} disabled={!picked.size || room <= 0} onClick={add}>
+            {room <= 0 ? "No room for more" : `Add ${picked.size || ""}`.trim()}
+          </button>
+        </>
+      ) : <p className="small muted" style={{ margin: 0 }}>Nothing uploaded yet{kinds.length === 1 ? ` (${kinds[0] === "video" ? "videos" : "photos"})` : ""}.</p>}
+    </div>
   );
 }
 
