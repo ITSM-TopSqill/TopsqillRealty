@@ -7,7 +7,7 @@ import { loadAds, type AdsSettings } from "./settings";
 import { AudiencesService } from "./audiences.service";
 import { flushConversions } from "./conversions";
 import { adsSecret } from "./secrets";
-import { metaLaunch, metaCleanupPartial, metaSetStatus, metaSetBudget, metaUpdateAdset, metaStats, metaDaily, metaBreakdowns, type MetaCtx, type DailyInsight, type BreakdownInsight } from "./meta";
+import { metaLaunch, metaCleanupPartial, metaSetStatus, metaSetBudget, metaUpdateAdset, metaStats, metaAdStates, metaDaily, metaBreakdowns, type MetaCtx, type DailyInsight, type BreakdownInsight } from "./meta";
 import { googleLaunch, googleSetStatus, googleSetBudget, googleStats, googleDaily, googleBreakdowns, type GoogleCtx } from "./google";
 
 /**
@@ -306,7 +306,12 @@ export async function syncCampaign(pool: Pool, campaignId: string, notify?: Noti
   for (const d of ds) {
     try {
       const st = d.platform === "meta"
-        ? await (async () => { const ctx = await metaCtx(s); return ctx ? metaStats(ctx, d.external_campaign_id) : null; })()
+        ? await (async () => {
+            const ctx = await metaCtx(s);
+            if (!ctx) return null;
+            const [numbers, states] = await Promise.all([metaStats(ctx, d.external_campaign_id), metaAdStates(ctx, d.external_campaign_id).catch(() => null)]);
+            return { ...numbers, ...(states ? { meta: states } : {}) };
+          })()
         : await (async () => { const ctx = await googleCtx(s); return ctx ? googleStats(ctx, d.external_campaign_id) : null; })();
       if (st) {
         await q("update campaign_deliveries set stats = $2, spend_paise = $3, synced_at = now() where id = $1", [d.id, JSON.stringify(st), st.spendPaise]);

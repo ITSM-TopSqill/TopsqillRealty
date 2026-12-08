@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { metaLaunch, metaCleanupPartial, setMetaRetryDelays, setMetaVideoWait, ctaType } from "../src/ads/meta";
+import { metaLaunch, metaCleanupPartial, setMetaRetryDelays, setMetaVideoWait, ctaType, metaAdStates } from "../src/ads/meta";
 import { sanitizeAdvanced, metaFields, describeAdvanced, objectiveForGoal, effectiveAdvanced } from "../src/campaigns/advanced";
 import { formAnswersNote, currentDeliveries } from "../src/ads/ads.service";
 import { textVersions } from "../src/ads/runner";
@@ -388,5 +388,20 @@ describe("ad buttons", () => {
     const made = calls.filter((c) => c.url.endsWith("/adcreatives"));
     expect(made).toHaveLength(2);
     expect(made[1].body.object_story_spec.link_data.call_to_action.type).toBe("LEARN_MORE");
+  });
+});
+
+describe("Meta's own state of the ads", () => {
+  it("reads each ad set and ad with its issues and review notes", async () => {
+    vi.stubGlobal("fetch", async (url: string | URL) => {
+      const u = String(url);
+      if (u.includes("/c1/adsets")) return new Response(JSON.stringify({ data: [{ name: "audience", effective_status: "ACTIVE" }] }));
+      if (u.includes("/c1/ads")) return new Response(JSON.stringify({ data: [{ name: "ad", effective_status: "DISAPPROVED", issues_info: [{ error_summary: "Ad rejected" }], ad_review_feedback: { global: { "Housing": "Missing special ad category" } } }] }));
+      return new Response("{}");
+    });
+    expect(await metaAdStates(ctx, "c1")).toEqual([
+      { name: "Ad set: audience", status: "ACTIVE", issues: [] },
+      { name: "Ad: ad", status: "DISAPPROVED", issues: ["Ad rejected", "Missing special ad category"] },
+    ]);
   });
 });

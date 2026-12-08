@@ -16,12 +16,19 @@ type Info = {
   results: { spendInr: number; clicks: number; impressions: number; leads: number; qualifiedLeads: number; costPerQualifiedLeadInr: number | null };
   /** What the Facebook/Instagram ads do: the results that matter follow it. */
   objective?: "leads" | "traffic" | "awareness";
-  deliveries: { platform: string; status: string; error?: string | null; stats?: Record<string, number>; spendPaise: number; budgetInr: number; syncedAt?: string | null }[];
+  deliveries: { platform: string; status: string; error?: string | null; stats?: Record<string, number> & { meta?: { name: string; status: string; issues: string[] }[] }; spendPaise: number; budgetInr: number; syncedAt?: string | null }[];
   photos: { id: string; kind: string; thumb: string | null }[]; hasMapPin: boolean; problems: string[]; errors?: string[];
   versions?: { n: number; headline: string | null; primaryText: string | null; on: boolean }[];
 };
 const PLATFORM = { meta: { name: "Facebook and Instagram", icon: "📘", note: "Lead form ads: people send their name and number without leaving the app." },
   google: { name: "Google Search", icon: "🔎", note: "Shows when people search for homes in this locality." } } as const;
+/** Meta's own state for an ad set or ad, in plain words. */
+const META_STATUS: Record<string, string> = {
+  ACTIVE: "running", PENDING_REVIEW: "in Meta's review", IN_PROCESS: "being processed", PAUSED: "paused", CAMPAIGN_PAUSED: "paused",
+  ADSET_PAUSED: "paused", DISAPPROVED: "rejected by Meta", WITH_ISSUES: "has a problem", PENDING_BILLING_INFO: "waiting for a payment method on the ad account",
+  PREAPPROVED: "approved, starting soon", ARCHIVED: "archived", DELETED: "deleted",
+};
+const META_BAD = new Set(["DISAPPROVED", "WITH_ISSUES", "PENDING_BILLING_INFO"]);
 const rs = (paise: number) => `₹${Math.round(paise / 100).toLocaleString("en-IN")}`;
 
 /**
@@ -155,6 +162,17 @@ export function RunAds({ campaignId, budgetInr, days, listingId, listingMediaIds
               <span className="pill" style={{ fontSize: 11 }}>{d.status === "live" ? "Running" : d.status === "paused" ? "Paused" : d.status === "failed" ? "Couldn't start" : d.status}</span>
               <span className="muted">{rs(d.spendPaise)} spent · {d.stats?.clicks ?? 0} clicks · {d.stats?.leads ?? 0} leads{d.syncedAt ? ` · updated ${timeAgo(d.syncedAt)}` : ""}</span>
               {d.error ? <span className="error">{d.error}</span> : null}
+              {d.stats?.meta?.length ? (
+                <div className="small" style={{ flexBasis: "100%", display: "grid", gap: 2, marginTop: 2 }}>
+                  {d.stats.meta.map((m, i) => (
+                    <span key={i}>
+                      <span className="muted">On Meta, {m.name.split(":")[0].toLowerCase()}:</span>{" "}
+                      <b style={{ color: META_BAD.has(m.status) ? "var(--red, #c0392b)" : undefined }}>{META_STATUS[m.status] ?? m.status.toLowerCase().replace(/_/g, " ")}</b>
+                      {m.issues.length ? <span className="error"> · {m.issues.join(" · ")}</span> : null}
+                    </span>
+                  ))}
+                </div>
+              ) : null}
             </div>
           ))}
         </div>

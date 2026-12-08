@@ -421,6 +421,24 @@ export async function metaStats(ctx: Pick<MetaCtx, "token" | "version">, campaig
   return { spendPaise, impressions, clicks, leads };
 }
 
+/**
+ * What Meta is actually doing with the campaign's ads: in review, active, rejected, or stuck on an issue
+ * (e.g. billing). A campaign can be "on" in Ads Manager while none of its ads deliver; this says why.
+ */
+export type MetaAdState = { name: string; status: string; issues: string[] };
+export async function metaAdStates(ctx: Pick<MetaCtx, "token" | "version">, campaignId: string): Promise<MetaAdState[]> {
+  type Row = { name?: string; effective_status?: string; issues_info?: { error_summary?: string; error_message?: string }[]; ad_review_feedback?: { global?: Record<string, string> } };
+  const [sets, ads] = await Promise.all([
+    graph<{ data?: Row[] }>(ctx, `${campaignId}/adsets`, { query: { fields: "name,effective_status,issues_info", limit: "10" } }),
+    graph<{ data?: Row[] }>(ctx, `${campaignId}/ads`, { query: { fields: "name,effective_status,issues_info,ad_review_feedback", limit: "25" } }),
+  ]);
+  const one = (r: Row, kind: string): MetaAdState => ({
+    name: `${kind}: ${r.name ?? ""}`.slice(0, 120), status: r.effective_status ?? "UNKNOWN",
+    issues: [...(r.issues_info ?? []).map((i) => i.error_summary || i.error_message || ""), ...Object.values(r.ad_review_feedback?.global ?? {})].filter(Boolean).map((x) => x.slice(0, 300)),
+  });
+  return [...(sets.data ?? []).map((r) => one(r, "Ad set")), ...(ads.data ?? []).map((r) => one(r, "Ad"))];
+}
+
 type InsightRow = {
   spend?: string; impressions?: string; reach?: string; clicks?: string; date_start?: string;
   actions?: { action_type: string; value: string }[];
