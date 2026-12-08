@@ -99,6 +99,14 @@ export function RunAds({ campaignId, budgetInr, days, listingId, listingMediaIds
   const s = info.status;
   const holdPaise = Math.round(budget * 100 * (1 + info.feePct / 100));
   const short = Math.max(holdPaise - info.wallet.balancePaise, 0);
+  // Every reason "Send for review" is greyed out, said next to the button.
+  const blockers = [
+    ...info.problems,
+    ...(!platforms.length ? ["Choose where to run the ads."] : []),
+    ...(!picked.length ? ["Pick at least one photo or a video."] : []),
+    ...(short > 0 ? [`Add ${rs(short)} to your wallet.`] : []),
+    ...(!agree ? ["Tick the confirmation box."] : []),
+  ];
   const anyPlatform = info.platforms.meta || info.platforms.google;
 
   /* ---------------- running, paused, finished ---------------- */
@@ -337,6 +345,9 @@ export function RunAds({ campaignId, budgetInr, days, listingId, listingMediaIds
         onClick={() => act("submit", { platforms, budgetInr: budget, days: nDays, mediaIds: picked })}>
         {busy === "submit" ? "Sending…" : s === "rejected" ? "Send for review again" : "Send for review"}
       </button>
+      {!busy && (blockers.length) ? (
+        <p className="small muted" style={{ marginTop: 8 }}>Can&apos;t send yet: {blockers.join(" ")}</p>
+      ) : null}
       {error ? <p className="error small" role="alert" style={{ marginTop: 8 }}>{error}</p> : null}
     </section>
   );
