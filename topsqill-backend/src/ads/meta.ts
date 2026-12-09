@@ -528,9 +528,10 @@ export function hourLabel(v?: string) {
 export async function metaBreakdowns(ctx: Pick<MetaCtx, "token" | "version">, campaignId: string): Promise<BreakdownInsight[]> {
   const out: BreakdownInsight[] = [];
   for (const b of META_BREAKDOWNS) {
+    // One split Meta refuses (say, hours) mustn't cost the others; the first one still has to work.
     const r = await graph<{ data?: InsightRow[] }>(ctx, `${campaignId}/insights`, {
       query: { fields: "spend,impressions,clicks,actions", date_preset: "maximum", breakdowns: b.breakdowns, limit: "500" },
-    });
+    }).catch((e) => { if (b === META_BREAKDOWNS[0]) throw e; console.warn(`breakdown ${b.dimension} for ${campaignId}: ${(e as Error).message}`); return { data: [] as InsightRow[] }; });
     for (const x of r.data ?? []) {
       const { spendPaise, impressions, clicks, leads } = insightNumbers(x);
       out.push({ dimension: b.dimension, value: b.label(x).slice(0, 120), spendPaise, impressions, clicks, leads });

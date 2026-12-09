@@ -33,7 +33,7 @@ export default async function CustomerIntelligencePage() {
       <h1 style={{ fontSize: 26, margin: "6px 0" }}>Customer Intelligence</h1>
       <p className="muted small" style={{ marginBottom: 16, maxWidth: "70ch" }}>
         Build CRM segments from your real leads - stage, score, source, locality, budget, recency. Every segment is matched live against your actual data, nothing invented.
-        These are CRM segments only - Topsqill doesn&apos;t yet push custom audiences to Meta or Google.
+        To show ads to your own leads, or to people who opened your form, use &quot;Your own audiences&quot; in a campaign&apos;s Advanced settings.
       </p>
 
       <SegmentBuilder differentiators={differentiators} />
