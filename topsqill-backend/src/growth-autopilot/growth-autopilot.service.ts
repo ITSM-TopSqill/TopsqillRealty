@@ -1,0 +1,215 @@
+import { Injectable, Inject, NotFoundException, Logger } from "@nestjs/common";
+import type { Pool } from "pg";
+import { randomUUID } from "node:crypto";
+import { queryOn, type Q } from "../ads/db";
+import { loadAds } from "../ads/settings";
+import { AdsService } from "../ads/ads.service";
+import { CampaignsService } from "../campaigns/campaigns.service";
+import { CompetitiveStrategyService } from "../competitive-intelligence/competitive-strategy.service";
+import { CreativeOpportunityService } from "../competitive-intelligence/creative-opportunity.service";
+import { AutonomousGrowthService } from "../competitive-intelligence/autonomous-growth.service";
+import { NotificationsService } from "../notifications/notifications.service";
+import { pickStrategy, pickConcept, autopilotBudget, endEarlyReason } from "./plan";
+
+type Row = Record<string, any>;
+const DAY = 86_400_000;
+const CHECK_EVERY_MS = 6 * 3_600_000;   // how often each business is looked at
+const MAX_COMPETITORS = 5;
+
+/**
+ * Autopilot, one switch per business, start to end: researches the accepted rivals, picks the
+ * best-supported strategy, writes the ads, sets the money aside from the wallet within the monthly
+ * limit, launches (straight away for an admin's own business; through review otherwise), lets the
+ * campaign optimiser run it, ends one that gets nothing after a fair week, starts the next with a
+ * fresh angle, and reports weekly. Every step is logged with its reason; it never spends past the
+ * monthly limit or the wallet.
+ */
+@Injectable()
+export class GrowthAutopilotService {
+  private readonly log = new Logger("autopilot");
+  private readonly q: Q;
+  constructor(
+    @Inject("PG_POOLS") pools: { writePool: Pool },
+    private readonly ads: AdsService,
+    private readonly campaigns: CampaignsService,
+    private readonly strategies: CompetitiveStrategyService,
+    private readonly concepts: CreativeOpportunityService,
+    private readonly growth: AutonomousGrowthService,
+    private readonly notifs: NotificationsService,
+  ) { this.q = queryOn(pools.writePool); }
+
+  /* ------------------------------- settings ------------------------------- */
+
+  private async business(userId: string, businessId: string) {
+    const [b] = await this.q<Row>("select * from businesses where id = $1 and owner_id = $2", [businessId, userId]);
+    if (!b) throw new NotFoundException("That business profile could not be found.");
+    return b;
+  }
+
+  async status(userId: string, businessId: string) {
+    const b = await this.business(userId, businessId);
+    const [live] = await this.q<Row>(`select id, name, status, budget_inr, spend_inr, leads_count, ends_at from campaigns
+      where business_id = $1 and autopilot and status in ('review','scheduled','active','paused') order by created_at desc limit 1`, [businessId]);
+    const [{ n: rivals }] = await this.q<{ n: number }>("select count(*)::int as n from competitors where owner_id = $1 and status = 'accepted'", [userId]);
+    const log = await this.q<Row>("select kind, note, ok, campaign_id as \"campaignId\", created_at as at from autopilot_log where business_id = $1 order by created_at desc limit 20", [businessId]);
+    return {
+      enabled: !!b.autopilot_enabled, monthlyInr: Number(b.autopilot_monthly_inr), days: Number(b.autopilot_days),
+      committedInr: await this.committed(businessId), acceptedRivals: rivals,
+      current: live ? { id: live.id, name: live.name, status: live.status, budgetInr: Number(live.budget_inr), spendInr: Number(live.spend_inr), leads: Number(live.leads_count), endsAt: live.ends_at } : null,
+      log,
+    };
+  }
+
+  /** The one switch. On: research, ads and launch start within minutes. Off: its running campaign pauses. */
+  async setEnabled(userId: string, businessId: string, input: { enabled: boolean; monthlyInr?: number; days?: number }) {
+    await this.business(userId, businessId);
+    const monthly = input.monthlyInr != null ? Math.min(Math.max(Math.round(input.monthlyInr), 5000), 10_000_000) : null;
+    const days = input.days != null ? Math.min(Math.max(Math.round(input.days), 7), 90) : null;
+    await this.q(`update businesses set autopilot_enabled = $2, autopilot_monthly_inr = coalesce($3, autopilot_monthly_inr),
+                    autopilot_days = coalesce($4, autopilot_days), autopilot_checked_at = null, updated_at = now() where id = $1`,
+      [businessId, input.enabled, monthly, days]);
+    if (input.enabled) {
+      // The weekly rival research runs as part of autopilot.
+      await this.growth.setConfig(userId, businessId, { enabled: true, intervalDays: 7, mode: "recommendations" }).catch(() => null);
+      await this.note(businessId, null, "on", "Autopilot switched on. It researches your rivals, writes the ads and launches within your monthly limit.");
+    } else {
+      const running = await this.q<Row>("select id from campaigns where business_id = $1 and autopilot and status = 'active'", [businessId]);
+      for (const c of running) await this.ads.pause(userId, c.id).catch((e) => this.log.warn(`pause ${c.id}: ${(e as Error).message}`));
+      await this.note(businessId, null, "off", running.length ? "Autopilot switched off; its running campaign is paused. Resume it from the campaign page if you want it back." : "Autopilot switched off.");
+    }
+    return this.status(userId, businessId);
+  }
+
+  /* ------------------------------- the loop ------------------------------- */
+
+  /** Called every 15 minutes (src/main.ts): each switched-on business is worked at most every 6 hours. */
+  async tick() {
+    const due = await this.q<Row>(`update businesses set autopilot_checked_at = now()
+      where id in (select id from businesses where autopilot_enabled and (autopilot_checked_at is null or autopilot_checked_at < now() - interval '${CHECK_EVERY_MS / 3_600_000} hours') limit 3)
+        and autopilot_enabled and (autopilot_checked_at is null or autopilot_checked_at < now() - interval '${CHECK_EVERY_MS / 3_600_000} hours')
+      returning *`);
+    for (const b of due) await this.runOne(b).catch(async (e) => { this.log.error(`${b.id}: ${(e as Error).message}`); await this.note(b.id, null, "error", `Autopilot hit a problem and will try again in a few hours: ${(e as Error).message}`, false); });
+    return { ran: due.length };
+  }
+
+  private async runOne(b: Row) {
+    const owner = b.owner_id as string;
+    await this.weeklyReport(b);
+
+    // 1. A campaign that's had a fair week and brought nothing is ended; the next tries a new angle.
+    const [cur] = await this.q<Row>(`select * from campaigns where business_id = $1 and autopilot and status in ('review','scheduled','active','paused') order by created_at desc limit 1`, [b.id]);
+    if (cur) {
+      if (cur.status === "active" && cur.launched_at) {
+        const why = endEarlyReason({ daysRunning: (Date.now() - new Date(cur.launched_at).getTime()) / DAY, spendInr: Number(cur.spend_inr), budgetInr: Number(cur.budget_inr), leads: Number(cur.leads_count) });
+        if (why) {
+          await this.ads.end(owner, cur.id);
+          await this.note(b.id, cur.id, "ended", `"${cur.name}": ${why}`);
+          await this.tell(owner, b.id, "Autopilot ended a campaign that wasn't working", why);
+          return;   // the next campaign starts on the next pass
+        }
+      }
+      return;   // one autopilot campaign at a time
+    }
+
+    // 2. Money: the monthly limit's share, never past what's left of it.
+    const s = await loadAds(this.q);
+    const days = Number(b.autopilot_days) || 21;
+    const budget = autopilotBudget({ monthlyInr: Number(b.autopilot_monthly_inr) || 10000, days, committedInr: await this.committed(b.id), minCampaignInr: s.minCampaignInr });
+    if ("wait" in budget) { await this.noteOnce(b.id, "waiting_budget", `Waiting: ${budget.wait}`); return; }
+
+    // 3. Photos: the business's own (Meta needs at least one).
+    // The photos and video the business's earlier campaigns used come first (they were approved for
+    // ads), then the business profile's own; only ready ones the owner uploaded.
+    const [prevC] = await this.q<Row>("select media_ids from campaigns where business_id = $1 and jsonb_array_length(coalesce(media_ids, '[]'::jsonb)) > 0 order by created_at desc limit 1", [b.id]);
+    const wanted = [...new Set([...((prevC?.media_ids ?? []) as string[]), ...((b.media_ids ?? []) as string[])])];
+    const mediaIds = wanted.length ? (await this.q<Row>("select id from media where id = any($1) and owner_id = $2 and status = 'ready' and kind in ('image','video')", [wanted, owner])).map((m) => m.id as string).slice(0, 6) : [];
+    if (!mediaIds.length) { await this.noteOnce(b.id, "needs_photos", "Waiting: add at least one photo or video to the business profile so the ads have something to show.", false, true); return; }
+
+    // 4. Strategy: the best-supported one not used yet (fresh research when there's none).
+    const rivals = await this.q<Row>("select id from competitors where owner_id = $1 and status = 'accepted' order by updated_at desc limit $2", [owner, MAX_COMPETITORS]);
+    if (!rivals.length) { await this.noteOnce(b.id, "needs_rivals", "Waiting: accept at least one competitor on Competitive Intelligence so the ads are built against real rivals.", false, true); return; }
+    const used = new Set((await this.q<Row>("select autopilot_source->>'strategyItemId' as s from campaigns where business_id = $1 and autopilot and autopilot_source is not null", [b.id])).map((r) => r.s));
+    let batch = (await this.q<Row>("select * from competitive_strategies where business_id = $1 and created_at > now() - interval '14 days' order by created_at desc limit 1", [b.id]))[0];
+    let pick = batch ? pickStrategy(batch.strategies as Row[] as { id: string; confidence?: string }[], batch.decisions ?? {}, used) : null;
+    if (!pick) {
+      const fresh = await this.strategies.generate(owner, { businessId: b.id, competitorIds: rivals.map((r) => r.id) });
+      batch = fresh as Row;
+      pick = pickStrategy(fresh.strategies as unknown as { id: string; confidence?: string }[], (fresh.decisions ?? {}) as Record<string, string>, used);
+    }
+    if (!pick) { await this.noteOnce(b.id, "no_strategy", "Waiting: the rival research didn't produce a strategy this time; it tries again with the next research run.", false); return; }
+    const strategy = pick as Row;
+    await this.strategies.resolveStrategy(owner, batch.id, strategy.id, "approved");
+
+    // 5. Ads: concepts for that strategy, then the best one.
+    const conceptBatch = await this.concepts.generate(owner, { competitiveStrategyId: batch.id, strategyItemId: strategy.id });
+    const concept = pickConcept(conceptBatch.concepts as unknown as { id: string; angle: string; confidence?: string; headlines: string[]; primaryTexts: string[] }[]);
+    if (!concept) { await this.note(b.id, null, "no_concept", `No usable ad came out for "${strategy.label}"; trying another angle next time.`, false); return; }
+    await this.concepts.resolveConcept(owner, conceptBatch.id, (concept as Row).id, "approved");
+
+    // 6. The campaign: the concept's headlines and texts become the text versions; the optimiser is on.
+    const created = await this.campaigns.create(owner, {
+      businessId: b.id, mediaIds, headline: concept.headlines.find((h) => h?.trim())!, text: concept.primaryTexts.find((t) => t?.trim())!,
+      city: b.city || String(b.geographic_markets ?? "").split(",")[0]?.trim() || undefined, goal: "Qualified buyers", budgetInr: budget.budgetInr, days,
+    }) as Row;
+    const creatives = { headlines: concept.headlines.filter(Boolean).slice(0, 5), primaryTexts: concept.primaryTexts.filter(Boolean).slice(0, 5) };
+    await this.q(`update campaigns set creatives = $2, auto_optimize = true, autopilot = true, autopilot_source = $3, name = $4, updated_at = now() where id = $1`,
+      [created.id, JSON.stringify(creatives), JSON.stringify({ strategyBatchId: batch.id, strategyItemId: strategy.id, conceptBatchId: conceptBatch.id, conceptId: (concept as Row).id, angle: concept.angle }),
+        `${String(concept.angle || strategy.label).slice(0, 120)} · autopilot`]);
+
+    // 7. Money set aside from the wallet, then launch.
+    try {
+      await this.ads.submit(owner, created.id, { platforms: ["meta"], budgetInr: budget.budgetInr, days, mediaIds });
+    } catch (e) {
+      const msg = (e as Error).message;
+      await this.note(b.id, created.id, "waiting_wallet", `Ready to launch "${concept.angle}" for ₹${budget.budgetInr.toLocaleString("en-IN")} over ${days} days, but: ${msg}`, false);
+      await this.tell(owner, b.id, "Autopilot is waiting for money", `${msg} The ads are written and ready; it launches on its own once the wallet has enough.`);
+      await this.q("update campaigns set autopilot = false where id = $1 and status = 'draft'", [created.id]);   // the next pass writes fresh ads
+      return;
+    }
+    const [u] = await this.q<Row>("select is_admin from users where id = $1", [owner]);
+    if (u?.is_admin) await this.ads.decide(owner, created.id, "approve", "Launched by Topsqill autopilot");
+    const [after] = await this.q<Row>("select status from campaigns where id = $1", [created.id]);
+    const live = after?.status === "active";
+    const what = `"${concept.angle}" (${strategy.label}): ₹${budget.budgetInr.toLocaleString("en-IN")} over ${days} days on Facebook and Instagram, AI optimisation on.`;
+    await this.note(b.id, created.id, live ? "launched" : "sent_for_review", live ? `Launched ${what}` : `Sent for review: ${what}`);
+    await this.tell(owner, b.id, live ? "Autopilot launched new ads" : "Autopilot sent new ads for review", what, created.id);
+  }
+
+  /** What the last 30 days' autopilot campaigns have taken from the limit: spent for finished ones, budgeted for the rest. */
+  private async committed(businessId: string) {
+    const [r] = await this.q<{ inr: number }>(`select coalesce(sum(case when status = 'completed' then spend_inr else budget_inr end), 0)::float as inr
+      from campaigns where business_id = $1 and autopilot and submitted_at > now() - interval '30 days' and status not in ('draft','rejected')`, [businessId]);
+    return Math.round(Number(r?.inr ?? 0));
+  }
+
+  private async weeklyReport(b: Row) {
+    if (b.autopilot_report_at && Date.now() - new Date(b.autopilot_report_at).getTime() < 7 * DAY) return;
+    await this.q("update businesses set autopilot_report_at = now() where id = $1", [b.id]);
+    if (!b.autopilot_report_at) return;   // first week: nothing to report yet
+    const [r] = await this.q<Row>(`select count(*)::int as n, coalesce(sum(spend_inr),0)::float as spend, coalesce(sum(leads_count),0)::int as leads
+      from campaigns where business_id = $1 and autopilot and launched_at is not null and (ends_at is null or ends_at > now() - interval '7 days')`, [b.id]);
+    const changes = await this.q<{ n: number }>(`select count(*)::int as n from campaign_optimizations o join campaigns c on c.id = o.campaign_id
+      where c.business_id = $1 and c.autopilot and o.ok and o.kind not like 'advice_%' and o.created_at > now() - interval '7 days'`, [b.id]);
+    const body = `This week: ${r.n} campaign${r.n === 1 ? "" : "s"}, ₹${Math.round(r.spend).toLocaleString("en-IN")} spent, ${r.leads} lead${r.leads === 1 ? "" : "s"}, ${changes[0]?.n ?? 0} optimisation${changes[0]?.n === 1 ? "" : "s"}.`;
+    await this.note(b.id, null, "report", body);
+    await this.tell(b.owner_id, b.id, `Autopilot weekly report: ${b.name}`, body);
+  }
+
+  private async note(businessId: string, campaignId: string | null, kind: string, note: string, ok = true) {
+    await this.q("insert into autopilot_log (id, business_id, campaign_id, kind, note, ok) values ($1,$2,$3,$4,$5,$6)", [randomUUID(), businessId, campaignId, kind, note.slice(0, 600), ok]);
+  }
+  /** A waiting reason is logged once a day, not on every pass; `notify` also tells the owner once. */
+  private async noteOnce(businessId: string, kind: string, note: string, ok = true, notify = false) {
+    const [prev] = await this.q("select 1 from autopilot_log where business_id = $1 and kind = $2 and created_at > now() - interval '1 day' limit 1", [businessId, kind]);
+    if (prev) return;
+    await this.note(businessId, null, kind, note, ok);
+    if (notify) {
+      const [b] = await this.q<Row>("select owner_id from businesses where id = $1", [businessId]);
+      if (b) await this.tell(b.owner_id, businessId, "Autopilot needs one thing from you", note);
+    }
+  }
+  private async tell(userId: string, businessId: string, title: string, body: string, campaignId?: string) {
+    await this.notifs.create({ userId, kind: "campaign", title, body, targetType: campaignId ? "campaign" : "business", targetId: campaignId ?? businessId }).catch(() => null);
+  }
+}
+

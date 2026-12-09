@@ -1,0 +1,43 @@
+/**
+ * The autopilot's decisions, kept pure so they can be tested: which strategy and concept to use,
+ * how much to spend this time, and when a campaign has had a fair chance and should stop.
+ */
+export type Confidence = "low" | "medium" | "high";
+const RANK: Record<string, number> = { high: 3, medium: 2, low: 1 };
+
+/** The best-supported strategy not rejected and not already used for a campaign. */
+export function pickStrategy<T extends { id: string; confidence?: string }>(items: T[], decisions: Record<string, string>, used: Set<string>): T | null {
+  return [...items].filter((s) => decisions[s.id] !== "rejected" && !used.has(s.id))
+    .sort((a, b) => (RANK[b.confidence ?? "low"] ?? 0) - (RANK[a.confidence ?? "low"] ?? 0))[0] ?? null;
+}
+
+/** The best-supported concept that has a headline and some text. */
+export function pickConcept<T extends { confidence?: string; headlines?: string[]; primaryTexts?: string[] }>(concepts: T[]): T | null {
+  return [...concepts].filter((c) => c.headlines?.some((h) => h?.trim()) && c.primaryTexts?.some((t) => t?.trim()))
+    .sort((a, b) => (RANK[b.confidence ?? "low"] ?? 0) - (RANK[a.confidence ?? "low"] ?? 0))[0] ?? null;
+}
+
+/**
+ * This campaign's budget: the monthly limit's share for its days, never past what's left of the
+ * limit in the last 30 days, and never under Topsqill's minimums (₹300 a day, the minimum total).
+ */
+export function autopilotBudget(i: { monthlyInr: number; days: number; committedInr: number; minCampaignInr: number }): { budgetInr: number } | { wait: string } {
+  const left = Math.max(0, i.monthlyInr - i.committedInr);
+  const share = Math.round((i.monthlyInr * i.days) / 30);
+  const budget = Math.min(left, share);
+  const floor = Math.max(i.minCampaignInr, 300 * i.days);
+  if (budget < floor) {
+    return { wait: left < floor
+      ? `₹${left.toLocaleString("en-IN")} of this month's ₹${i.monthlyInr.toLocaleString("en-IN")} limit is left, under the ₹${floor.toLocaleString("en-IN")} a ${i.days}-day campaign needs.`
+      : `A ${i.days}-day campaign needs at least ₹${floor.toLocaleString("en-IN")}; raise the monthly limit.` };
+  }
+  return { budgetInr: budget };
+}
+
+/** A campaign that has run a week and spent 40%+ of its budget with no enquiry is ended early. */
+export function endEarlyReason(i: { daysRunning: number; spendInr: number; budgetInr: number; leads: number }): string | null {
+  if (i.daysRunning >= 7 && i.leads === 0 && i.budgetInr > 0 && i.spendInr >= i.budgetInr * 0.4) {
+    return `It ran ${Math.floor(i.daysRunning)} days and spent ₹${Math.round(i.spendInr).toLocaleString("en-IN")} without one enquiry, so it was ended and the rest returned to the wallet. The next one tries a different angle.`;
+  }
+  return null;
+}

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { clientApi } from "@/lib/api";
 import { AutonomousGrowthPanel } from "@/components/AutonomousGrowthPanel";
+import { AutopilotSwitch } from "@/components/AutopilotSwitch";
 import { CreativeIntelligencePanel } from "@/components/CreativeIntelligencePanel";
 import type { Competitor, MarketGapAnalysis, CompetitiveStrategyBatch, CreativeConceptBatch, AudienceStrategyBatch } from "@/lib/types";
 
@@ -238,6 +239,7 @@ export function MarketStrategyWorkspace() {
         {audienceError ? <p className="error small" style={{ marginTop: 8 }}>{audienceError}</p> : null}
       </div>
 
+      {businessId ? <AutopilotSwitch key={`ap-${businessId}`} businessId={businessId} /> : null}
       {businessId ? <AutonomousGrowthPanel key={businessId} businessId={businessId} /> : null}
       <CreativeIntelligencePanel selectedCompetitorIds={[...selected]} />
 

@@ -11,6 +11,7 @@ import { DeleteButton } from "@/components/DeleteButton";
 import { imageUrl, inr, timeAgo, stageLabel, LEAD_STAGES } from "@/lib/format";
 import { isSeller } from "@/lib/roles";
 import { CampaignCard } from "@/components/CampaignCard";
+import { AutopilotSwitch } from "@/components/AutopilotSwitch";
 import type { Media, Job, Paged, PublicBusinessRequirement, MyListing, Campaign, Project } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -315,6 +316,8 @@ async function CampaignsTab({ business, token, realty }: { business: Business; t
         </div>
         <Link href={`/campaigns/new?business=${id}`} className="btn btn-ai">+ New campaign</Link>
       </div>
+
+      <AutopilotSwitch businessId={id} />
 
       {r.sensitive ? (
         <div className="card pad" style={{ borderLeft: "4px solid #E08A00" }}>

@@ -7,6 +7,7 @@ import { AppModule } from "./app.module";
 import { env, isProd } from "./common/env";
 import { isLocalStorage } from "./media/storage";
 import { AutonomousGrowthService } from "./competitive-intelligence/autonomous-growth.service";
+import { GrowthAutopilotService } from "./growth-autopilot/growth-autopilot.service";
 
 async function bootstrap() {
   const app = await NestFactory.create<NestFastifyApplication>(
@@ -78,5 +79,10 @@ async function bootstrap() {
   // double-runs the same business.
   const autonomousGrowth = app.get(AutonomousGrowthService);
   setInterval(() => autonomousGrowth.runDueBusinesses().catch((e) => new Logger("autonomous-growth").error(e.message)), 15 * 60_000);
+  // Autopilot (research → ads → launch → optimise → end losers → report): every 15 minutes, each
+  // switched-on business at most every 6 hours, claimed with one UPDATE so instances never double-run it.
+  const autopilot = app.get(GrowthAutopilotService);
+  setTimeout(() => autopilot.tick().catch((e) => new Logger("autopilot").error(e.message)), 60_000);
+  setInterval(() => autopilot.tick().catch((e) => new Logger("autopilot").error(e.message)), 15 * 60_000);
 }
 bootstrap();
