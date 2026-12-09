@@ -46,9 +46,12 @@ export function AutopilotSwitch({ businessId }: { businessId: string }) {
             optimises them hourly, ends what isn&apos;t working and starts a fresh angle. You get a weekly report. It never spends past the limit or your wallet.
           </p>
         </div>
+        <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+        <Link href={`/my-business/${businessId}/autopilot`} className="btn btn-g">See every step →</Link>
         {s.enabled
           ? <button type="button" className="btn btn-o" disabled={busy} onClick={() => set(false)}>{busy ? "…" : "Switch off"}</button>
           : <button type="button" className="btn btn-ai" disabled={busy} onClick={() => set(true)}>{busy ? "Starting…" : "Switch on autopilot"}</button>}
+        </div>
       </div>
 
       <div className="row" style={{ gap: 14, flexWrap: "wrap", marginTop: 10, alignItems: "center" }}>

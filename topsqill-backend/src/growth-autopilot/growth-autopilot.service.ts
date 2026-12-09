@@ -10,6 +10,7 @@ import { CompetitiveStrategyService } from "../competitive-intelligence/competit
 import { CreativeOpportunityService } from "../competitive-intelligence/creative-opportunity.service";
 import { AutonomousGrowthService } from "../competitive-intelligence/autonomous-growth.service";
 import { NotificationsService } from "../notifications/notifications.service";
+import { journeySteps } from "./journey";
 import { pickStrategy, pickConcept, autopilotBudget, endEarlyReason, rejectedAdStep, cleanRewrite } from "./plan";
 import { metaCtx } from "../ads/runner";
 import { metaRejectedAds, metaUpdateAdText, metaSetStatus } from "../ads/meta";
@@ -63,6 +64,64 @@ export class GrowthAutopilotService {
       committedInr: await this.committed(businessId), acceptedRivals: rivals,
       current: live ? { id: live.id, name: live.name, status: live.status, budgetInr: Number(live.budget_inr), spendInr: Number(live.spend_inr), leads: Number(live.leads_count), endsAt: live.ends_at } : null,
       log,
+    };
+  }
+
+  /** Every step autopilot goes through, where it is now and what each step produced (the Autopilot page). */
+  async journey(userId: string, businessId: string) {
+    const b = await this.business(userId, businessId);
+    const [cur] = await this.q<Row>(`select * from campaigns where business_id = $1 and autopilot and status in ('review','scheduled','active','paused') order by created_at desc limit 1`, [businessId]);
+    const [rivals, [run], waitRows, wallet, past] = await Promise.all([
+      this.q<Row>("select name from competitors where owner_id = $1 and status = 'accepted' order by updated_at desc limit 10", [userId]),
+      this.q<Row>("select * from autonomous_growth_runs where business_id = $1 order by created_at desc limit 1", [businessId]),
+      this.q<Row>(`select kind, note, created_at from autopilot_log where business_id = $1 order by created_at desc limit 1`, [businessId]),
+      ledger.balance(this.q, userId),
+      this.q<Row>(`select id, name, status, budget_inr, spend_inr, leads_count, launched_at, ends_at, created_at from campaigns
+        where business_id = $1 and autopilot and status not in ('draft') order by created_at desc limit 10`, [businessId]),
+    ]);
+    const waitLast = waitRows[0] && /^(waiting_|needs_|no_)/.test(waitRows[0].kind) ? waitRows[0] : null;
+
+    let campaign: Parameters<typeof journeySteps>[0]["campaign"] = null;
+    if (cur) {
+      const src = (cur.autopilot_source ?? {}) as Row;
+      const [[sb], [cb], [d], changes, [{ n }]] = await Promise.all([
+        src.strategyBatchId ? this.q<Row>("select strategies from competitive_strategies where id = $1", [src.strategyBatchId]) : Promise.resolve([] as Row[]),
+        src.conceptBatchId ? this.q<Row>("select concepts from creative_concepts where id = $1", [src.conceptBatchId]) : Promise.resolve([] as Row[]),
+        this.q<Row>("select status, stats, external from campaign_deliveries where campaign_id = $1 and platform = 'meta' order by created_at desc limit 1", [cur.id]),
+        this.q<Row>("select kind, note, ok, created_at from campaign_optimizations where campaign_id = $1 order by created_at desc limit 8", [cur.id]),
+        this.q<{ n: number }>("select count(*)::int as n from campaign_optimizations where campaign_id = $1", [cur.id]),
+      ]);
+      const st = ((sb?.strategies ?? []) as Row[]).find((x) => x.id === src.strategyItemId);
+      const co = ((cb?.concepts ?? []) as Row[]).find((x) => x.id === src.conceptId);
+      const stats = (d?.stats ?? {}) as Row;
+      campaign = {
+        id: cur.id, name: cur.name, status: cur.status, budgetInr: Number(cur.budget_inr), spendInr: Number(cur.spend_inr), leads: Number(cur.leads_count),
+        launchedAt: cur.launched_at, endsAt: cur.ends_at, createdAt: cur.created_at, autoOptimize: !!cur.auto_optimize,
+        strategy: st ? { label: st.label, rationale: st.rationale, keyMessage: st.keyMessage, targetSegment: st.targetSegment, confidence: st.confidence } : null,
+        concept: co ? { angle: co.angle, format: co.format, visualConcept: co.visualConcept } : src.angle ? { angle: src.angle } : null,
+        headlines: (cur.creatives?.headlines ?? []).filter(Boolean), primaryTexts: (cur.creatives?.primaryTexts ?? []).filter(Boolean),
+        delivery: d ? {
+          status: d.status, impressions: Number(stats.impressions ?? 0), reach: stats.reach != null ? Number(stats.reach) : null, clicks: Number(stats.clicks ?? 0),
+          ads: ((stats.meta ?? []) as Row[]).filter((m) => String(m.name).startsWith("Ad:")).map((m) => ({ status: String(m.status), issues: (m.issues ?? []) as string[] })),
+          checkedAt: d.external?.autopilotAt ?? null,
+        } : null,
+        changes: changes.map((x) => ({ kind: x.kind, note: x.note, ok: !!x.ok, at: x.created_at })),
+        changeCount: n,
+      };
+    }
+    const out = journeySteps({
+      now: new Date(), enabled: !!b.autopilot_enabled, monthlyInr: Number(b.autopilot_monthly_inr), days: Number(b.autopilot_days),
+      committedInr: await this.committed(businessId), walletFreeInr: wallet.balancePaise / 100,
+      rivals: rivals.map((r) => r.name), researchEveryDays: Number(b.autonomous_growth_interval_days) || 7,
+      research: run ? { status: run.status, reason: run.reason, at: run.created_at, opportunities: Number(run.opportunity_count), strategies: Number(run.strategy_count), segments: Number(run.segment_count) } : null,
+      waiting: waitLast ? { kind: waitLast.kind, note: waitLast.note, at: waitLast.created_at } : null,
+      businessId, campaign,
+    });
+    return {
+      businessId, businessName: b.name, enabled: !!b.autopilot_enabled, checkedAt: b.autopilot_checked_at,
+      nextCheckAt: b.autopilot_enabled ? new Date((b.autopilot_checked_at ? new Date(b.autopilot_checked_at).getTime() : Date.now()) + CHECK_EVERY_MS).toISOString() : null,
+      ...out,
+      campaigns: past.map((p) => ({ id: p.id, name: p.name, status: p.status, budgetInr: Number(p.budget_inr), spendInr: Number(p.spend_inr), leads: Number(p.leads_count), launchedAt: p.launched_at, endsAt: p.ends_at })),
     };
   }
 

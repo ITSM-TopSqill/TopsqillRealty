@@ -16,6 +16,9 @@ class SetAutopilotDto {
 export class GrowthAutopilotController {
   constructor(private readonly svc: GrowthAutopilotService) {}
 
+  @Get(":businessId/journey") @ApiOperation({ summary: "Every autopilot step, where it is now and what each step produced" })
+  journey(@CurrentUser() u: AuthUser, @Param("businessId") businessId: string) { return this.svc.journey(u.id, businessId); }
+
   @Get(":businessId") @ApiOperation({ summary: "Autopilot for this business: on or off, the monthly limit, the current campaign and what it did" })
   status(@CurrentUser() u: AuthUser, @Param("businessId") businessId: string) { return this.svc.status(u.id, businessId); }
 
