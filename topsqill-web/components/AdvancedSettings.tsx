@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { objectiveForGoal } from "@/lib/objective";
 import { useRouter } from "next/navigation";
 import { clientApi } from "@/lib/api";
+import { formAdvice } from "@/lib/form-advice";
 import { AudiencePicker } from "./AudiencePicker";
 
 export type Advanced = {
@@ -150,6 +151,13 @@ function LeadFormEditor({ form, onChange }: { form: Form; onChange: (f: Form) =>
           );
         })}
       </div>
+
+      {formAdvice(f).length ? (
+        <div role="note" className="small" style={{ marginTop: 10, padding: "8px 12px", borderRadius: 10, background: "rgba(247,144,9,.10)", border: "1px solid rgba(247,144,9,.35)" }}>
+          <b>Get more people to send the form</b>
+          <ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>{formAdvice(f).map((t) => <li key={t}>{t}</li>)}</ul>
+        </div>
+      ) : null}
 
       <div style={{ marginTop: 10, display: "grid", gap: 8 }}>
         {qs.map((q, i) => (

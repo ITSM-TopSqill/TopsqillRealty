@@ -9,6 +9,7 @@ import { flushConversions } from "./conversions";
 import { adsSecret } from "./secrets";
 import { metaLaunch, metaCleanupPartial, metaSetStatus, metaUpdateAdText, metaSetBudget, metaUpdateAdset, metaStats, metaAdStates, metaDaily, metaBreakdowns, type MetaCtx, type DailyInsight, type BreakdownInsight } from "./meta";
 import { metaReadBack, compareMeta, type CheckRow } from "./meta-check";
+import { runAutopilot } from "./autopilot";
 import { ctaType } from "./buttons";
 import { metaFields, creativeFeatures } from "../campaigns/advanced";
 import { googleLaunch, googleSetStatus, googleSetBudget, googleStats, googleDaily, googleBreakdowns, type GoogleCtx } from "./google";
@@ -349,7 +350,7 @@ export async function checkOnMeta(pool: Pool, campaignId: string): Promise<{ row
   let goal = String(f.adset.optimization_goal);
   if (goal === "QUALITY_LEAD" && !s.meta.crmDatasetId) goal = "LEAD_GENERATION";
   const r = housing ? Math.max(s.meta.radiusKm, 25) : s.meta.radiusKm;
-  const radiusKm = l?.lat != null && l?.lng != null ? Math.min(Math.max(r, 1), 80) : Math.min(Math.max(r, 17), 80);
+  const radiusKm = Number(d.external?.radiusKm) || (l?.lat != null && l?.lng != null ? Math.min(Math.max(r, 1), 80) : Math.min(Math.max(r, 17), 80));
   const cr = (c.creatives ?? {}) as Record<string, any>;
   const first = (xs?: string[]) => (xs ?? []).find((x) => x?.trim()) ?? null;
   const audiences = await AudiencesService.forCampaign(q, c.owner_id, adv.audiences, housing);
@@ -402,6 +403,18 @@ export async function syncCampaign(pool: Pool, campaignId: string, notify?: Noti
     }
     // Day-by-day and audience numbers are extra: their failure never holds up charging or ending.
     await syncInsights(q, s, campaignId, d).catch(() => null);
+    // Autopilot: puts back a budget or end date changed on Meta and, when the member allows it, helps an
+    // under-spending campaign reach more people. Never holds up charging or ending.
+    if (d.platform === "meta" && d.status === "live" && c.status === "active") {
+      await (async () => {
+        const ctx = await metaCtx(s);
+        if (!ctx) return;
+        const [biz] = c.business_id ? await q<CampaignRow>("select industry_id from businesses where id = $1", [c.business_id]) : [null];
+        const property = !!c.listing_id || !biz || String(biz.industry_id ?? "").startsWith("real_estate_");
+        const days = await q<{ spend_paise: number }>("select spend_paise from campaign_insights_daily where delivery_id = $1 and day < $2 order by day desc limit 2", [d.id, istDay()]);
+        await runAutopilot(q, ctx, c, d, { housing: !!s.meta.housingCategory && property, lastDaysSpendPaise: days.map((x) => Number(x.spend_paise)), notify });
+      })().catch(() => null);
+    }
     spend += Number(d.spend_paise ?? 0); clicks += Number(d.stats?.clicks ?? 0); impressions += Number(d.stats?.impressions ?? 0);
   }
   const fee = Number(c.fee_pct ?? 0);

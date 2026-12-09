@@ -401,6 +401,16 @@ export async function metaUpdateAdText(ctx: MetaCtx, adId: string, v: { headline
   return created.id;
 }
 
+/** The ad set as Meta has it now: budget, end, audience, bidding and whether Meta is still learning. */
+export async function metaAdsetNow(ctx: Pick<MetaCtx, "token" | "version">, adsetId: string) {
+  return graph<Record<string, any>>(ctx, adsetId, { query: { fields: "daily_budget,lifetime_budget,end_time,targeting,bid_strategy,bid_amount,learning_stage_info,effective_status" } });
+}
+
+/** Changes some of an ad set's fields (targeting, bid) as they are. */
+export async function metaPatchAdset(ctx: Pick<MetaCtx, "token" | "version">, adsetId: string, body: Record<string, unknown>) {
+  await graph(ctx, adsetId, { body });
+}
+
 /** Pause, resume or stop. A stopped campaign is paused (Meta keeps its results). */
 export async function metaSetStatus(ctx: Pick<MetaCtx, "token" | "version" | "testLaunch">, campaignId: string, on: boolean) {
   await graph(ctx, campaignId, { body: { status: on && !ctx.testLaunch ? "ACTIVE" : "PAUSED" } });

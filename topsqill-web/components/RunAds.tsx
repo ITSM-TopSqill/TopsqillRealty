@@ -13,6 +13,7 @@ type Info = {
   advanced?: { startDate?: string } | null;
   reviewNote?: string | null; submittedAt?: string | null; launchedAt?: string | null; endsAt?: string | null; endReason?: string | null;
   autoOptimize: boolean; optimizedAt?: string | null; optimizeNote?: string | null;
+  optimizations?: { kind: string; note: string; ok: boolean; at: string }[];
   results: { spendInr: number; clicks: number; impressions: number; leads: number; qualifiedLeads: number; costPerQualifiedLeadInr: number | null };
   /** What the Facebook/Instagram ads do: the results that matter follow it. */
   objective?: "leads" | "traffic" | "awareness";
@@ -225,15 +226,25 @@ export function RunAds({ campaignId, budgetInr, days, listingId, listingMediaIds
             </div>
           </div>
         ) : null}
-        {s !== "completed" && info.deliveries.filter((d) => d.status === "live").length > 1 ? (
+        {s !== "completed" && info.deliveries.some((d) => d.status === "live") ? (
           <div className="row" style={{ gap: 8, alignItems: "flex-start", marginTop: 12, padding: "10px 12px", background: "var(--soft)", borderRadius: 12 }}>
             <input id="auto-optimize" type="checkbox" checked={info.autoOptimize} disabled={!!busy}
               onChange={(e) => act("auto-optimize", { on: e.target.checked })} style={{ marginTop: 3 }} />
             <label htmlFor="auto-optimize" className="small">
-              <b>Let AI shift budget between Facebook/Instagram and Google</b> toward whichever is bringing cheaper qualified leads, within the total you already approved (at most once a day, and only once there's enough data).
+              <b>Let AI optimise this campaign</b>: when Meta spends less than half the budget for 2 days, it reaches more people one safe step at a time{info.deliveries.filter((d) => d.status === "live").length > 1 ? ", and it moves budget between Facebook/Instagram and Google toward cheaper qualified leads" : ""}. Never past the budget you approved, at most one change every 3 days, and never while Meta is still learning.
               {info.autoOptimize && info.optimizeNote ? <div className="muted" style={{ marginTop: 4 }}>Last move{info.optimizedAt ? ` (${timeAgo(info.optimizedAt)})` : ""}: {info.optimizeNote}</div> : null}
             </label>
           </div>
+        ) : null}
+        {info.optimizations?.length ? (
+          <details style={{ marginTop: 10 }} open={info.optimizations.some((o) => !o.ok)}>
+            <summary className="small" style={{ cursor: "pointer", fontWeight: 700 }}>What Topsqill changed on these ads ({info.optimizations.length})</summary>
+            <ul className="small" style={{ margin: "6px 0 0", paddingLeft: 18, display: "grid", gap: 4 }}>
+              {info.optimizations.map((o, i) => (
+                <li key={i}><span className="muted">{timeAgo(o.at)}:</span> {o.ok ? "" : "⚠️ "}{o.note}</li>
+              ))}
+            </ul>
+          </details>
         ) : null}
         <p className="small muted" style={{ margin: "10px 0 0" }}>
           Leads from these ads arrive on the business&apos;s Leads tab in <Link href="/my-business">My Business</Link> straight away. Spend is charged from your wallet as it happens{info.feePct ? `, plus a ${info.feePct}% service fee` : ""}; results update every 15 minutes.

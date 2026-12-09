@@ -203,6 +203,10 @@ export class AdsService {
       wallet: w, holdPaise: Number(c.hold_paise), chargedPaise: Number(c.charged_paise),
       reviewNote: c.review_note, submittedAt: c.submitted_at, launchedAt: c.launched_at, endsAt: c.ends_at, endReason: c.end_reason,
       autoOptimize: !!c.auto_optimize, optimizedAt: c.optimized_at, optimizeNote: c.optimize_note,
+      /** What the autopilot changed on the running ads, newest first, with its reasons. */
+      optimizations: (await this.q<{ kind: string; note: string; ok: boolean; created_at: string }>(
+        "select kind, note, ok, created_at from campaign_optimizations where campaign_id = $1 order by created_at desc limit 20", [id]).catch(() => []))
+        .map((r) => ({ kind: r.kind, note: r.note, ok: r.ok, at: r.created_at })),
       results: {
         spendInr: Number(c.spend_inr), clicks: Number(c.clicks_count), impressions: Number(c.impressions_count),
         leads: Number(c.leads_count), qualifiedLeads: Number(c.qualified_count),

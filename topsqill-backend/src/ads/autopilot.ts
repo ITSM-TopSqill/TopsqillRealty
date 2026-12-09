@@ -1,0 +1,186 @@
+/**
+ * Topsqill's autopilot for running Facebook/Instagram campaigns.
+ *
+ * - Keeps Meta in line with Topsqill: a budget or end date changed on Meta is put back (always on).
+ * - Underspend rescue (when the member turns on auto-optimise): when Meta spends less than half the
+ *   budget for two full days, reach is widened one safe step at a time.
+ * - Learning protection: at most one change every 3 days, and none while Meta is still learning
+ *   unless it has been stuck for 5 days.
+ *
+ * Every change is logged with its reason (campaign_optimizations) and shown on the campaign page.
+ */
+import { randomUUID } from "node:crypto";
+import type { Q } from "./db";
+import { metaAdsetNow, metaPatchAdset, metaUpdateAdset, type MetaCtx } from "./meta";
+
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+export const CHANGE_GAP_MS = 3 * DAY;        // learning protection
+export const LEARNING_STUCK_MS = 5 * DAY;    // still "learning" this long after a change: act anyway
+export const DRIFT_EVERY_MS = HOUR;
+
+export type Step = { kind: string; note: string; body: Record<string, unknown>; advanced?: Record<string, unknown>; radiusKm?: number };
+
+export type RescueInput = {
+  now: number;
+  lastChangeAt: number;             // launch, or the last change the autopilot made
+  learning?: string;                // Meta's learning_stage_info.status
+  adsActive: boolean;               // every ad approved and delivering (not in review or rejected)
+  dailyTargetPaise: number;         // what should spend per day
+  lastDaysSpendPaise: number[];     // the last full days' spend, most recent first
+  targeting: Record<string, any>;
+  bidStrategy?: string;
+  bidAmount?: number;
+  housing: boolean;
+  ownAudience: boolean;             // shown only to the member's own audience: never widened
+};
+
+const rupees = (p: number) => `₹${Math.round(p / 100).toLocaleString("en-IN")}`;
+
+/** Why nothing should change yet, or null when a change is allowed. */
+export function waitReason(i: Pick<RescueInput, "now" | "lastChangeAt" | "learning">) {
+  const since = i.now - i.lastChangeAt;
+  if (since < CHANGE_GAP_MS) return "too soon after the last change";
+  if (i.learning === "LEARNING" && since < LEARNING_STUCK_MS) return "Meta is still learning";
+  return null;
+}
+
+/** The next safe step to get Meta spending the budget, or null when none is needed or possible. */
+export function nextRescueStep(i: RescueInput): Step | null {
+  if (!i.adsActive || i.ownAudience || waitReason(i)) return null;
+  const days = i.lastDaysSpendPaise.slice(0, 2);
+  if (days.length < 2 || i.dailyTargetPaise <= 0) return null;
+  const avg = days.reduce((a, b) => a + b, 0) / days.length;
+  if (avg >= i.dailyTargetPaise * 0.5) return null;
+  const why = `Meta spent only ${rupees(avg)} a day of ${rupees(i.dailyTargetPaise)} over the last 2 days`;
+  const t = JSON.parse(JSON.stringify(i.targeting ?? {})) as Record<string, any>;
+
+  // 1. A cost cap that's too tight is the usual reason Meta holds back.
+  if (i.bidStrategy === "COST_CAP" && i.bidAmount) {
+    const bid = Math.round(i.bidAmount * 1.25);
+    return { kind: "raise_cost_cap", note: `${why}, so the cost cap went up 25% (${rupees(i.bidAmount)} → ${rupees(bid)} per result).`,
+      body: { bid_amount: bid }, advanced: { costCapInr: Math.round(bid / 100) } };
+  }
+  // 2. Let Meta find more people: the member's ages and interests become suggestions.
+  if (!i.housing && Number(t.targeting_automation?.advantage_audience ?? 1) === 0) {
+    const lo = Number(t.age_min ?? 18), hi = Number(t.age_max ?? 65);
+    t.targeting_automation = { advantage_audience: 1 };
+    delete t.genders;
+    if (lo > 25 || hi < 65) { t.age_range = [lo, hi]; t.age_min = Math.min(lo, 25); delete t.age_max; }
+    return { kind: "advantage_audience", note: `${why}, so Meta may now reach beyond the chosen ages and interests (they stay a starting point).`,
+      body: { targeting: t }, advanced: { advantageAudience: true, genders: undefined } };
+  }
+  // 3. Drop interests.
+  if (Array.isArray(t.flexible_spec) && t.flexible_spec.length) {
+    delete t.flexible_spec;
+    return { kind: "drop_interests", note: `${why}, so the interests were removed and Meta finds interested people itself.`,
+      body: { targeting: t }, advanced: { interests: undefined } };
+  }
+  // 4. Every placement.
+  if (t.facebook_positions || t.instagram_positions) {
+    for (const k of ["facebook_positions", "instagram_positions", "messenger_positions", "audience_network_positions", "device_platforms"]) delete t[k];
+    t.publisher_platforms = ["facebook", "instagram"];
+    return { kind: "auto_placements", note: `${why}, so the ads can now appear in every Facebook and Instagram placement.`,
+      body: { targeting: t }, advanced: { placements: "automatic" } };
+  }
+  // 5. A wider area (Meta's limit is 80 km).
+  const geo = t.geo_locations ?? {};
+  const spots = [...(geo.custom_locations ?? []), ...(geo.cities ?? [])] as { radius?: number }[];
+  const widest = Math.max(0, ...spots.map((x) => Number(x.radius) || 0));
+  if (spots.length && widest < 80) {
+    const km = Math.min(80, Math.round(widest * 1.5));
+    for (const x of spots) x.radius = Math.min(80, Math.max(Number(x.radius) || 0, km));
+    return { kind: "wider_area", note: `${why}, so the area grew from ${widest} km to ${km} km.`, body: { targeting: t }, radiusKm: km };
+  }
+  return null;
+}
+
+export type DriftInput = { lifetime: boolean; wantDailyPaise: number; wantEndsAt: Date | null; meta: { daily_budget?: string | number; end_time?: string } };
+
+/** What to put back on Meta (in Topsqill's units), or null when Meta matches. */
+export function budgetDrift(i: DriftInput) {
+  const fix: { dailyBudgetPaise?: number; endsAt?: Date } = {};
+  const notes: string[] = [];
+  if (!i.lifetime && i.wantDailyPaise > 0) {
+    const want = Math.max(Math.round(i.wantDailyPaise), 10000);
+    const have = Number(i.meta.daily_budget) || 0;
+    if (have && Math.abs(have - want) > Math.max(100, want * 0.01)) { fix.dailyBudgetPaise = want; notes.push(`budget per day ${rupees(have)} → ${rupees(want)}`); }
+  }
+  if (i.wantEndsAt) {
+    const have = i.meta.end_time ? new Date(i.meta.end_time).getTime() : 0;
+    if (!have || Math.abs(have - i.wantEndsAt.getTime()) > HOUR) {
+      fix.endsAt = i.wantEndsAt;
+      notes.push(`end date ${have ? new Date(have).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" }) : "none"} → ${i.wantEndsAt.toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" })}`);
+    }
+  }
+  return notes.length ? { fix, note: `Someone changed this campaign on Meta, so Topsqill put back what was approved: ${notes.join(", ")}.` } : null;
+}
+
+export async function logChange(q: Q, campaignId: string, kind: string, note: string, detail: unknown, ok = true) {
+  await q("insert into campaign_optimizations (id, campaign_id, kind, note, detail, ok) values ($1,$2,$3,$4,$5,$6)",
+    [randomUUID(), campaignId, kind, note.slice(0, 500), JSON.stringify(detail ?? null), ok]);
+}
+
+type Row = Record<string, any>;
+export type Notify = (n: { userId: string; title: string; body: string; targetType: string; targetId: string }) => Promise<unknown>;
+
+/**
+ * One autopilot pass over a live Meta delivery. Called on each sync; does nothing most of the time.
+ * `lastDaysSpendPaise` comes from the stored day-by-day numbers.
+ */
+export async function runAutopilot(q: Q, ctx: MetaCtx, c: Row, d: Row, opts: { housing: boolean; lastDaysSpendPaise: number[]; notify?: Notify; now?: number }) {
+  const now = opts.now ?? Date.now();
+  const adsetId = d.external?.adsetId as string | undefined;
+  if (!adsetId || c.status !== "active") return;
+  const ext = (d.external ?? {}) as Row;
+  if (ext.autopilotAt && now - new Date(ext.autopilotAt).getTime() < DRIFT_EVERY_MS) return;
+  await q("update campaign_deliveries set external = coalesce(external, '{}'::jsonb) || $2::jsonb where id = $1", [d.id, JSON.stringify({ autopilotAt: new Date(now).toISOString() })]);
+
+  const meta = await metaAdsetNow(ctx, adsetId);
+  const lifetime = c.advanced?.budgetType === "lifetime";
+
+  // Always: what was approved is what runs.
+  const drift = budgetDrift({ lifetime, wantDailyPaise: Number(d.daily_budget_paise) || 0, wantEndsAt: c.ends_at ? new Date(c.ends_at) : null, meta });
+  if (drift) {
+    try {
+      await metaUpdateAdset(ctx, adsetId, drift.fix);
+      await logChange(q, c.id, "restored", drift.note, drift.fix);
+      if (opts.notify) await opts.notify({ userId: c.owner_id, title: "Campaign put back on Meta", body: drift.note, targetType: "campaign", targetId: c.id }).catch(() => null);
+    } catch (e) {
+      const [last] = await q<Row>("select kind, ok from campaign_optimizations where campaign_id = $1 order by created_at desc limit 1", [c.id]);
+      if (!(last?.kind === "restored" && last.ok === false)) await logChange(q, c.id, "restored", `Tried to put back ${drift.note.split(": ")[1] ?? "the budget"} but Meta refused: ${(e as Error).message}`, drift.fix, false);
+    }
+    return;   // one change per pass
+  }
+
+  if (!c.auto_optimize) return;
+  const [last] = await q<Row>("select created_at from campaign_optimizations where campaign_id = $1 and ok and kind <> 'restored' order by created_at desc limit 1", [c.id]);
+  const lastChangeAt = Math.max(new Date(c.launched_at ?? d.created_at ?? now).getTime(), last ? new Date(last.created_at).getTime() : 0);
+  const states = (d.stats?.meta ?? []) as { name: string; status: string }[];
+  const ads = states.filter((x) => x.name.startsWith("Ad:"));
+  const days = Math.max(1, Math.round(((c.ends_at ? new Date(c.ends_at).getTime() : now) - new Date(c.launched_at ?? now).getTime()) / DAY));
+  const step = nextRescueStep({
+    now, lastChangeAt, learning: meta.learning_stage_info?.status, adsActive: ads.length > 0 && ads.some((x) => x.status === "ACTIVE"),
+    dailyTargetPaise: lifetime ? (Number(meta.lifetime_budget) || 0) / days : Number(meta.daily_budget) || Number(d.daily_budget_paise) || 0,
+    lastDaysSpendPaise: opts.lastDaysSpendPaise, targeting: meta.targeting ?? {}, bidStrategy: meta.bid_strategy, bidAmount: Number(meta.bid_amount) || undefined,
+    housing: opts.housing, ownAudience: !!c.advanced?.audiences?.include?.length,
+  });
+  if (!step) return;
+  try {
+    await metaPatchAdset(ctx, adsetId, step.body);
+  } catch (e) {
+    await logChange(q, c.id, step.kind, `Wanted to help Meta spend the budget (${step.kind.replace(/_/g, " ")}), but Meta refused: ${(e as Error).message}`, step.body, false);
+    return;
+  }
+  // Keep Topsqill's record of the settings in step with Meta, so "Check on Meta" still matches.
+  if (step.advanced) {
+    const adv = { ...(c.advanced ?? {}) } as Row;
+    for (const [k, v] of Object.entries(step.advanced)) { if (v === undefined) delete adv[k]; else adv[k] = v; }
+    await q("update campaigns set advanced = $2, optimized_at = now(), optimize_note = $3, updated_at = now() where id = $1", [c.id, JSON.stringify(adv), step.note]);
+  } else {
+    await q("update campaigns set optimized_at = now(), optimize_note = $2, updated_at = now() where id = $1", [c.id, step.note]);
+  }
+  if (step.radiusKm) await q("update campaign_deliveries set external = coalesce(external, '{}'::jsonb) || $2::jsonb where id = $1", [d.id, JSON.stringify({ radiusKm: step.radiusKm })]);
+  await logChange(q, c.id, step.kind, step.note, step.body);
+  if (opts.notify) await opts.notify({ userId: c.owner_id, title: "AI adjusted your campaign", body: step.note, targetType: "campaign", targetId: c.id }).catch(() => null);
+}
