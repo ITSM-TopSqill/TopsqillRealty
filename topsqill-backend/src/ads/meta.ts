@@ -280,7 +280,7 @@ export async function metaLaunch(ctx: MetaCtx, ad: MetaAd, onStep?: (ids: Record
     ? { custom_locations: ad.excludePlaces.map((p) => ({ latitude: p.lat, longitude: p.lng, radius: Math.min(Math.max(p.radiusKm, 1), 50), distance_unit: "kilometer" })) }
     : undefined;
   const adsetBody = (geoLocations: Record<string, unknown>, goal = adv.adset.optimization_goal) => ({
-    name: `${ad.name} · audience`.slice(0, 100), campaign_id: campaign.id, status: "PAUSED",
+    name: metaName(ad.name, "audience"), campaign_id: campaign.id, status: "PAUSED",
     ...(adv.lifetime && ad.totalBudgetPaise
       ? { lifetime_budget: Math.max(ad.totalBudgetPaise, 10000) }
       : { daily_budget: Math.max(ad.dailyBudgetPaise, 10000) }),
@@ -339,7 +339,7 @@ export async function metaLaunch(ctx: MetaCtx, ad: MetaAd, onStep?: (ids: Record
     const n = i === 0 ? "" : `_${i + 1}`;
     const label = versions.length > 1 ? `version ${i + 1}` : "ad";
     const makeCreative = () => graph<{ id: string }>(ctx, `${act}/adcreatives`, { body: {
-      name: `${ad.name} · creative${versions.length > 1 ? ` ${i + 1}` : ""}`.slice(0, 100), object_story_spec: specFor(v.headline, v.primaryText),
+      name: metaName(ad.name, `creative${versions.length > 1 ? ` ${i + 1}` : ""}`), object_story_spec: specFor(v.headline, v.primaryText),
       ...(features ? { degrees_of_freedom_spec: features } : {}),
     } });
     const creative = await makeCreative().catch((err) => {
@@ -350,7 +350,7 @@ export async function metaLaunch(ctx: MetaCtx, ad: MetaAd, onStep?: (ids: Record
     ids[`creativeId${n}`] = creative.id; await save();
 
     // 5. The ad (paused until everything exists).
-    const created = await graph<{ id: string }>(ctx, `${act}/ads`, { body: { name: `${ad.name} · ${label}`.slice(0, 100), adset_id: adset.id, creative: { creative_id: creative.id }, status: "PAUSED" } });
+    const created = await graph<{ id: string }>(ctx, `${act}/ads`, { body: { name: metaName(ad.name, label), adset_id: adset.id, creative: { creative_id: creative.id }, status: "PAUSED" } });
     ids[`adId${n}`] = created.id; adIds.push(created.id); await save();
   }
   // Video first, photos too: with a video and 2+ photos, the photos run as a carousel version beside
@@ -363,11 +363,11 @@ export async function metaLaunch(ctx: MetaCtx, ad: MetaAd, onStep?: (ids: Record
       child_attachments: ad.pictures.slice(0, 10).map((p, i) => ({ link: ad.link, picture: p, name: i === 0 ? v.headline : v.headline.slice(0, 40), description: ad.description, call_to_action: cta })),
     } };
     const creative = await graph<{ id: string }>(ctx, `${act}/adcreatives`, { body: {
-      name: `${ad.name} · photos`.slice(0, 100), object_story_spec: carousel, ...(features ? { degrees_of_freedom_spec: features } : {}),
+      name: metaName(ad.name, "photos"), object_story_spec: carousel, ...(features ? { degrees_of_freedom_spec: features } : {}),
     } }).catch(() => null);   // the video ads are what matter; photos are a bonus
     if (creative) {
       ids[`creativeId_${k}`] = creative.id; await save();
-      const created = await graph<{ id: string }>(ctx, `${act}/ads`, { body: { name: `${ad.name} · photos, version ${k}`.slice(0, 100), adset_id: adset.id, creative: { creative_id: creative.id }, status: "PAUSED" } }).catch(() => null);
+      const created = await graph<{ id: string }>(ctx, `${act}/ads`, { body: { name: metaName(ad.name, `photos, version ${k}`), adset_id: adset.id, creative: { creative_id: creative.id }, status: "PAUSED" } }).catch(() => null);
       if (created) { ids[`adId_${k}`] = created.id; adIds.push(created.id); await save(); }
     }
   }
@@ -516,6 +516,20 @@ const META_BREAKDOWNS: { dimension: BreakdownInsight["dimension"]; breakdowns: s
   // The hour of day in the ad account's time zone (India), e.g. "7 pm", for picking the best hours.
   { dimension: "hour", breakdowns: "hourly_stats_aggregated_by_advertiser_time_zone", label: (r) => hourLabel((r as Record<string, string>).hourly_stats_aggregated_by_advertiser_time_zone) },
 ];
+
+/**
+ * A Meta object name within its 100 characters, cutting the campaign's name rather than the label:
+ * the "version N" on the end is how results are matched back to each text version.
+ */
+export function metaName(name: string, label: string) {
+  const tail = ` · ${label}`;
+  return `${String(name).slice(0, Math.max(10, 100 - tail.length)).trimEnd()}${tail}`;
+}
+
+/** Renames an ad (to put its "version N" label back). */
+export async function metaRenameAd(ctx: Pick<MetaCtx, "token" | "version">, adId: string, name: string) {
+  await graph(ctx, adId, { body: { name: name.slice(0, 100) } });
+}
 
 /** "19:00:00 - 19:59:59" → "7 pm". */
 export function hourLabel(v?: string) {

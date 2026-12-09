@@ -11,7 +11,7 @@
  */
 import { randomUUID } from "node:crypto";
 import type { Q } from "./db";
-import { metaAdsetNow, metaPatchAdset, metaUpdateAdset, metaSetStatus, metaSetBudget, type MetaCtx } from "./meta";
+import { metaAdsetNow, metaPatchAdset, metaUpdateAdset, metaSetStatus, metaSetBudget, metaRenameAd, metaName, type MetaCtx } from "./meta";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -289,6 +289,14 @@ export async function runAutopilot(q: Q, ctx: MetaCtx, c: Row, d: Row, opts: {
   const ext = (d.external ?? {}) as Row;
   if (ext.autopilotAt && now - new Date(ext.autopilotAt).getTime() < DRIFT_EVERY_MS) return;
   await q("update campaign_deliveries set external = coalesce(external, '{}'::jsonb) || $2::jsonb where id = $1", [d.id, JSON.stringify({ autopilotAt: new Date(now).toISOString() })]);
+
+  // Ads launched with a long name lost their "version N" label to Meta's 100-character limit, which
+  // is how results are matched to versions. Put it back once.
+  if (!ext.versionNames) {
+    const vids = Object.entries(ext).filter(([k, v]) => /^adId(_\d)?$/.test(k) && typeof v === "string").map(([k, v]) => ({ n: k === "adId" ? 1 : Number(k.split("_")[1]), adId: v as string }));
+    if (vids.length > 1) for (const v of vids) await metaRenameAd(ctx, v.adId, metaName(String(c.name ?? ""), `version ${v.n}`));
+    await q("update campaign_deliveries set external = coalesce(external, '{}'::jsonb) || $2::jsonb where id = $1", [d.id, JSON.stringify({ versionNames: true })]);
+  }
 
   const meta = await metaAdsetNow(ctx, adsetId);
   const lifetime = c.advanced?.budgetType === "lifetime";

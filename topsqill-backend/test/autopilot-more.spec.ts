@@ -63,3 +63,13 @@ describe("advice", () => {
     expect(hourLabel("12:00:00 - 12:59:59")).toBe("12 pm");
   });
 });
+
+import { metaName } from "../src/ads/meta";
+describe("Meta names", () => {
+  it("cuts the campaign name, never the version label", () => {
+    const n = metaName("x".repeat(150), "version 3");
+    expect(n.length).toBeLessThanOrEqual(100);
+    expect(n.endsWith(" · version 3")).toBe(true);
+    expect(metaName("Short", "ad")).toBe("Short · ad");
+  });
+});
