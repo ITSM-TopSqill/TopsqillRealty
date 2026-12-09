@@ -71,7 +71,8 @@ export function mediaAdvice(items: { kind: string; review: AdReview | null }[]) 
   if (reviewed >= 2) {
     if (!shows.has("exterior")) out.push("No outside shot of the building or project yet: buyers want to see it first.");
     if (!shows.has("interior")) out.push("No inside photos yet: add the living room, bedroom or kitchen.");
-    if (!usable.some((m) => m.review?.orientation === "upright")) out.push("Nothing upright yet: upright photos and videos fill the screen on Instagram Stories and Reels.");
+    // Only when every file's shape is known (videos often come without one).
+    if (usable.every((m) => m.review?.orientation) && !usable.some((m) => m.review?.orientation === "upright")) out.push("Nothing upright yet: upright photos and videos fill the screen on Instagram Stories and Reels.");
   }
   const weak = ready.filter((m) => m.review && (m.review.verdict === "weak" || m.review.verdict === "unusable")).length;
   if (weak) out.push(`${weak} file${weak > 1 ? "s" : ""} rated weak or unusable: replacing ${weak > 1 ? "them" : "it"} with sharper, brighter shots helps.`);
