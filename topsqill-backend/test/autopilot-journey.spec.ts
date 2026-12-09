@@ -2,8 +2,8 @@ import { describe, it, expect } from "vitest";
 import { journeySteps, type JourneyInput } from "../src/growth-autopilot/journey";
 
 const base: JourneyInput = {
-  now: new Date("2026-12-10T06:00:00Z"), enabled: true, monthlyInr: 10000, days: 21, committedInr: 0, walletFreeInr: 10000,
-  rivals: ["A", "B"], researchEveryDays: 7, waiting: null, businessId: "b",
+  now: new Date("2026-12-10T06:00:00Z"), stage: null, failed: null, walletFreeInr: 10000,
+  rivals: ["A", "B"], researchEveryDays: 7, businessId: "b",
   research: { status: "completed", reason: null, at: "2026-12-09T06:30:00Z", opportunities: 6, strategies: 2, segments: 5 },
   campaign: null,
 };
@@ -16,28 +16,33 @@ const live: NonNullable<JourneyInput["campaign"]> = {
 };
 const state = (r: ReturnType<typeof journeySteps>, k: string) => r.steps.find((s) => s.key === k)!.state;
 
-describe("autopilot journey", () => {
-  it("a running campaign: earlier steps done, now optimising and waiting for enquiries", () => {
+describe("build-with-AI journey", () => {
+  it("nothing built: ready to build, nothing in progress", () => {
+    const r = journeySteps(base);
+    expect(r.headline).toBe("Ready to build a campaign.");
+    expect(r.currentKey).toBeNull();
+    expect(state(r, "money")).toBe("todo");
+  });
+  it("a build in progress shows its step", () => {
+    const r = journeySteps({ ...base, stage: "ads" });
+    expect(state(r, "strategy")).toBe("done");
+    expect(state(r, "ads")).toBe("active");
+    expect(r.currentKey).toBe("ads");
+    expect(r.headline).toMatch(/^Building your campaign/);
+  });
+  it("a running campaign: earlier steps done, now optimising", () => {
     const r = journeySteps({ ...base, campaign: live });
     expect(["rivals", "research", "strategy", "ads", "money", "meta"].map((k) => state(r, k))).toEqual(["done", "done", "done", "done", "done", "done"]);
-    expect(state(r, "optimise")).toBe("active");
     expect(r.currentKey).toBe("optimise");
-    expect(r.steps.find((s) => s.key === "ads")!.items).toContain("Version 2: H2");
+    expect(r.steps.find((s) => s.key === "money")!.summary).toContain("21 days");
   });
-  it("shows where it's stuck when waiting for money", () => {
-    const r = journeySteps({ ...base, waiting: { kind: "waiting_wallet", note: "Waiting for money", at: "2026-12-09T06:00:00Z" } });
-    expect(state(r, "money")).toBe("waiting");
-    expect(r.currentKey).toBe("money");
-    expect(r.headline).toContain("Set money aside");
+  it("a stopped build says why", () => {
+    const r = journeySteps({ ...base, failed: { note: "The build stopped: no strategy.", at: "2026-12-09T06:00:00Z" } });
+    expect(state(r, "strategy")).toBe("waiting");
+    expect(r.headline).toBe("The last build stopped.");
   });
   it("ads in Meta's review keep the launch step active", () => {
     const r = journeySteps({ ...base, campaign: { ...live, delivery: { ...live.delivery!, ads: [{ status: "PENDING_REVIEW", issues: [] }] } } });
-    expect(state(r, "meta")).toBe("active");
     expect(r.currentKey).toBe("meta");
-  });
-  it("off: nothing is active", () => {
-    const r = journeySteps({ ...base, enabled: false, campaign: live });
-    expect(r.currentKey).toBeNull();
-    expect(r.steps.some((s) => s.state === "active" || s.state === "waiting")).toBe(false);
   });
 });

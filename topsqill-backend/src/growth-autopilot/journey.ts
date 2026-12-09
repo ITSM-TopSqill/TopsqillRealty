@@ -16,16 +16,14 @@ export type JourneyStep = {
 
 export type JourneyInput = {
   now: Date;
-  enabled: boolean;
-  monthlyInr: number;
-  days: number;
-  committedInr: number;
+  /** The step a build in progress is on; null when nothing is being built. */
+  stage: "strategy" | "ads" | "launch" | null;
+  /** The last build stopped, and why. */
+  failed: { note: string; at: string } | null;
   walletFreeInr: number;
   rivals: string[];
   research: { status: string; reason: string | null; at: string; opportunities: number; strategies: number; segments: number } | null;
   researchEveryDays: number;
-  /** The latest "waiting" note autopilot left, if it's stuck before a campaign exists. */
-  waiting: { kind: string; note: string; at: string } | null;
   businessId: string;
   campaign: null | {
     id: string; name: string; status: string; budgetInr: number; spendInr: number; leads: number;
@@ -43,11 +41,6 @@ const inr = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
 const DAY = 86_400_000;
 const day = (d: string | Date) => new Date(d).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" });
 
-/** Which step a "waiting" note blocks. */
-const WAIT_STEP: Record<string, string> = {
-  needs_rivals: "rivals", no_strategy: "strategy", no_concept: "ads", needs_photos: "ads",
-  waiting_budget: "money", waiting_wallet: "money",
-};
 
 export function journeySteps(i: JourneyInput): { steps: JourneyStep[]; currentKey: string | null; headline: string } {
   const c = i.campaign;
@@ -104,15 +97,12 @@ export function journeySteps(i: JourneyInput): { steps: JourneyStep[]; currentKe
   });
 
   // 5. Money
-  const left = Math.max(0, i.monthlyInr - i.committedInr);
+  const days = c?.launchedAt && c.endsAt ? Math.max(1, Math.round((new Date(c.endsAt).getTime() - new Date(c.launchedAt).getTime()) / DAY)) : null;
   steps.push({
     key: "money", title: "Set money aside",
     state: c && c.status !== "draft" ? "done" : "todo",
-    summary: c && c.status !== "draft" ? `${inr(c.budgetInr)} set aside for ${i.days} days (about ${inr(c.budgetInr / i.days)} a day).` : `Next campaign: up to ${inr(Math.min(left, i.monthlyInr * i.days / 30))} from what's left this month.`,
-    facts: [
-      { label: "Monthly limit", value: `${inr(i.committedInr)} of ${inr(i.monthlyInr)} used` },
-      { label: "Wallet free", value: inr(i.walletFreeInr) },
-    ],
+    summary: c && c.status !== "draft" ? `${inr(c.budgetInr)} set aside${days ? ` for ${days} days (about ${inr(c.budgetInr / days)} a day)` : ""}.` : "You choose the budget and days when you build.",
+    facts: [{ label: "Wallet free", value: inr(i.walletFreeInr) }],
     link: { label: "Wallet", href: "/wallet" },
   });
 
@@ -163,34 +153,38 @@ export function journeySteps(i: JourneyInput): { steps: JourneyStep[]; currentKe
     link: c ? { label: "Open the campaign", href: `/campaigns/${c.id}` } : undefined,
   });
 
-  // 9. Next
+  // 9. When it ends
   const daysIn = c?.launchedAt ? Math.floor((i.now.getTime() - new Date(c.launchedAt).getTime()) / DAY) : 0;
   steps.push({
-    key: "next", title: "Decide what's next",
-    state: c?.status === "completed" ? "done" : "todo",
-    summary: !c ? "After each campaign, autopilot starts the next one with a fresh angle."
-      : c.status === "completed" ? "This campaign ended; the next one starts on the next pass."
-      : `Day ${Math.min(daysIn + 1, i.days)} of ${i.days}. If there's still no enquiry after 7 days and 40% of the budget is spent, it ends early and tries a new angle; otherwise it runs to ${c.endsAt ? day(c.endsAt) : "the end"} and the next starts.`,
+    key: "next", title: "When it ends",
+    state: "todo",
+    summary: !c ? "Each build is one campaign. When it ends you'll get how it did, and you decide whether to build the next."
+      : `Day ${Math.min(daysIn + 1, days ?? daysIn + 1)}${days ? ` of ${days}` : ""}. It runs to ${c.endsAt ? day(c.endsAt) : "the end"}; then you'll get how it did and can build the next one.`,
     facts: [],
   });
 
-  // Where it's stuck, if a note says so and no campaign is running.
-  if (!live && i.waiting) {
-    const s = steps.find((x) => x.key === (WAIT_STEP[i.waiting!.kind] ?? ""));
-    if (s) { s.state = "waiting"; s.summary = i.waiting.note; s.at = i.waiting.at; }
+  // A build in progress: steps before its stage are done, its stage is active.
+  if (i.stage && !live) {
+    const order = ["strategy", "ads", "money", "meta"];
+    const at = i.stage === "launch" ? 2 : order.indexOf(i.stage);
+    order.forEach((k, n) => { const st = steps.find((x) => x.key === k)!; st.state = n < at ? "done" : n === at ? "active" : "todo"; });
+    if (i.stage === "launch") steps.find((x) => x.key === "meta")!.state = "active";
   }
-  // Without a running campaign, the steps after research describe the NEXT campaign.
-  if (!live && c) {
-    for (const k of ["strategy", "ads", "money", "meta", "optimise", "results"]) {
-      const s = steps.find((x) => x.key === k)!;
-      if (s.state !== "waiting") s.state = "todo";
-    }
+  // The last build stopped: say so on the step it was building.
+  if (!live && !i.stage && i.failed) {
+    const st = steps.find((x) => x.key === "strategy")!;
+    st.state = "waiting"; st.summary = i.failed.note; st.at = i.failed.at;
   }
-  if (!i.enabled) for (const s of steps) if (s.state === "active" || s.state === "waiting") s.state = "todo";
+  // Without a running campaign, the steps after research describe the next build.
+  if (!live && !i.stage && c) for (const k of ["strategy", "ads", "money", "meta", "optimise", "results"]) {
+    const st = steps.find((x) => x.key === k)!;
+    if (st.state !== "waiting") st.state = "todo";
+  }
 
-  const current = steps.find((s) => s.state === "waiting") ?? steps.find((s) => s.state === "active") ?? steps.find((s) => s.state === "todo") ?? null;
-  const headline = !i.enabled ? "Autopilot is off."
-    : current?.state === "waiting" ? `Waiting at "${current.title}".`
-    : current ? `Now: ${current.title.toLowerCase()}.` : "All steps done.";
-  return { steps, currentKey: i.enabled ? current?.key ?? null : null, headline };
+  const current = steps.find((x) => x.state === "waiting") ?? steps.find((x) => x.state === "active") ?? null;
+  const headline = i.stage ? `Building your campaign: ${current?.title.toLowerCase() ?? "working"}…`
+    : live ? (current ? `Now: ${current.title.toLowerCase()}.` : "Running.")
+    : i.failed ? "The last build stopped."
+    : "Ready to build a campaign.";
+  return { steps, currentKey: current?.key ?? null, headline };
 }

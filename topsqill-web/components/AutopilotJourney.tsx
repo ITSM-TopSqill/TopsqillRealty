@@ -9,7 +9,7 @@ type Step = {
   facts: { label: string; value: string }[]; items?: string[]; at?: string | null; link?: { label: string; href: string };
 };
 type Journey = {
-  businessId: string; businessName: string; enabled: boolean; checkedAt: string | null; nextCheckAt: string | null;
+  businessId: string; businessName: string; building: boolean;
   steps: Step[]; currentKey: string | null; headline: string;
   campaigns: { id: string; name: string; status: string; budgetInr: number; spendInr: number; leads: number; launchedAt: string | null; endsAt: string | null }[];
 };
@@ -44,9 +44,10 @@ export function AutopilotJourney({ businessId }: { businessId: string }) {
 
   useEffect(() => {
     load();
-    const t = setInterval(load, 60_000);
+    // Every 10 seconds while a campaign is being built, every minute otherwise.
+    const t = setInterval(load, j?.building ? 10_000 : 60_000);
     return () => clearInterval(t);
-  }, [load]);
+  }, [load, j?.building]);
 
   if (!j) return err ? <p className="error" role="alert">{err}</p> : <p className="muted">Loading autopilot…</p>;
   const doneCount = j.steps.filter((s) => s.state === "done").length;
@@ -55,17 +56,15 @@ export function AutopilotJourney({ businessId }: { businessId: string }) {
   return (
     <div style={{ display: "grid", gap: 18 }}>
       {/* Where it is now */}
-      <section className="card pad" style={{ borderLeft: `4px solid ${j.enabled ? (current ? LOOK[current.state].color : "#12B76A") : "#98A2B3"}` }} aria-live="polite">
+      <section className="card pad" style={{ borderLeft: `4px solid ${current ? LOOK[current.state].color : "#98A2B3"}` }} aria-live="polite">
         <div className="spread" style={{ flexWrap: "wrap", gap: 10, alignItems: "flex-start" }}>
           <div>
-            <p className="small muted" style={{ margin: 0 }}>🤖 Autopilot · {j.enabled ? <b style={{ color: "#12B76A" }}>on</b> : <b>off</b>}</p>
+            <p className="small muted" style={{ margin: 0 }}>🤖 Built with AI{j.building ? <> · <b style={{ color: "#7C5CFF" }}>building now</b></> : null}</p>
             <h2 style={{ fontSize: 20, margin: "4px 0" }}>{j.headline}</h2>
             {current ? <p className="small" style={{ margin: 0, maxWidth: "70ch" }}>{current.summary}</p> : null}
           </div>
           <div className="small muted" style={{ textAlign: "right" }}>
             <div>Step {Math.min(doneCount + 1, j.steps.length)} of {j.steps.length}</div>
-            {j.checkedAt ? <div>Last pass: {when(j.checkedAt)}</div> : null}
-            {j.nextCheckAt ? <div>Next pass: about {when(j.nextCheckAt)}</div> : null}
             {updated ? <div>Page updated {when(updated.toISOString())}</div> : null}
           </div>
         </div>
@@ -73,7 +72,6 @@ export function AutopilotJourney({ businessId }: { businessId: string }) {
           style={{ display: "flex", gap: 4, marginTop: 12 }}>
           {j.steps.map((s) => <span key={s.key} title={`${s.title}: ${LOOK[s.state].label}`} style={{ flex: 1, height: 6, borderRadius: 3, background: s.state === "todo" ? "#EAECF0" : LOOK[s.state].color }} />)}
         </div>
-        {!j.enabled ? <p className="small" style={{ marginTop: 10 }}>Switch it on from the <Link href={`/my-business/${businessId}?tab=campaigns`}>Campaigns tab</Link>.</p> : null}
       </section>
 
       {/* The steps */}
@@ -130,7 +128,7 @@ export function AutopilotJourney({ businessId }: { businessId: string }) {
 
       {/* Campaigns it ran */}
       <section className="card pad">
-        <h3 style={{ fontSize: 16, margin: "0 0 8px" }}>Campaigns autopilot ran</h3>
+        <h3 style={{ fontSize: 16, margin: "0 0 8px" }}>Campaigns built with AI</h3>
         {j.campaigns.length ? (
           <div style={{ overflowX: "auto" }}>
             <table className="small" style={{ width: "100%", borderCollapse: "collapse" }}>
@@ -158,7 +156,7 @@ export function AutopilotJourney({ businessId }: { businessId: string }) {
       {/* Everything it did */}
       {log.length ? (
         <section className="card pad">
-          <h3 style={{ fontSize: 16, margin: "0 0 8px" }}>What autopilot did</h3>
+          <h3 style={{ fontSize: 16, margin: "0 0 8px" }}>What happened</h3>
           <ul className="small" style={{ margin: 0, paddingLeft: 18, display: "grid", gap: 4 }}>
             {log.map((l, k) => (
               <li key={k}>
