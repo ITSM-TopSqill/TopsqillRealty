@@ -96,7 +96,7 @@ export function AutopilotJourney({ businessId }: { businessId: string }) {
                   {!last ? <span aria-hidden style={{ flex: 1, width: 2, minHeight: 16, background: s.state === "done" ? "#12B76A" : "#EAECF0" }} /> : null}
                 </div>
                 <div className="card" style={{ padding: "10px 14px", marginBottom: 12, background: isCurrent ? look.bg : undefined, borderColor: isCurrent ? look.color : undefined }}>
-                  <button type="button" onClick={() => hasMore && setOpen({ ...open, [s.key]: !expanded })} aria-expanded={hasMore ? expanded : undefined}
+                  <button type="button" onClick={() => hasMore && setOpen((o) => ({ ...o, [s.key]: !expanded }))} aria-expanded={hasMore ? expanded : undefined}
                     style={{ all: "unset", cursor: hasMore ? "pointer" : "default", display: "block", width: "100%" }}>
                     <span className="spread" style={{ gap: 8, alignItems: "baseline", display: "flex" }}>
                       <b style={{ fontSize: 15 }}>{s.title}</b>

@@ -98,7 +98,7 @@ export function journeySteps(i: JourneyInput): { steps: JourneyStep[]; currentKe
   steps.push({
     key: "ads", title: "Write the ads",
     state: c?.headlines.length ? "done" : "todo",
-    summary: c?.headlines.length ? `${c.headlines.length} headline${c.headlines.length > 1 ? "s" : ""} and ${c.primaryTexts.length} text${c.primaryTexts.length > 1 ? "s" : ""}${c.concept ? `, angle: ${c.concept.angle}` : ""}.` : "Written from the strategy once it's picked.",
+    summary: c?.headlines.length ? `${c.headlines.length} headline${c.headlines.length > 1 ? "s" : ""} and ${c.primaryTexts.length} text${c.primaryTexts.length > 1 ? "s" : ""}${c.concept ? `, angle: ${c.concept.angle.replace(/[.\s]+$/, "")}` : ""}.` : "Written from the strategy once it's picked.",
     facts: c?.concept?.format ? [{ label: "Format", value: c.concept.format }] : [],
     items: c ? [...c.headlines.map((h, n) => `Version ${n + 1}: ${h}`), ...c.primaryTexts.map((t, n) => `Text ${n + 1}: ${t}`)] : undefined,
   });
