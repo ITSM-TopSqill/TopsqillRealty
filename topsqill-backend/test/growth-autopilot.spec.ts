@@ -34,3 +34,21 @@ describe("ending early", () => {
     expect(endEarlyReason({ daysRunning: 8, spendInr: 2000, budgetInr: 7000, leads: 0 })).toBeNull();
   });
 });
+
+import { rejectedAdStep, cleanRewrite } from "../src/growth-autopilot/plan";
+describe("ads Meta turned down", () => {
+  it("rewrites twice, then stops it (or tells the owner when it's the only ad)", () => {
+    expect(rejectedAdStep({ attempts: 0, activeOthers: 0 })).toBe("rewrite");
+    expect(rejectedAdStep({ attempts: 1, activeOthers: 2 })).toBe("rewrite");
+    expect(rejectedAdStep({ attempts: 2, activeOthers: 2 })).toBe("pause");
+    expect(rejectedAdStep({ attempts: 2, activeOthers: 0 })).toBe("tell");
+  });
+  it("accepts only a real, different rewrite within Meta's lengths", () => {
+    const old = { headline: "Old", primaryText: "Old text" };
+    expect(cleanRewrite(null, old)).toBeNull();
+    expect(cleanRewrite({ headline: "Old", primaryText: "Old text" }, old)).toBeNull();
+    expect(cleanRewrite({ headline: "", primaryText: "x" }, old)).toBeNull();
+    const r = cleanRewrite({ headline: "H".repeat(80), primaryText: "New" }, old);
+    expect(r?.headline.length).toBe(60);
+  });
+});

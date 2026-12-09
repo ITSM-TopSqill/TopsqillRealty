@@ -41,3 +41,21 @@ export function endEarlyReason(i: { daysRunning: number; spendInr: number; budge
   }
   return null;
 }
+
+/**
+ * What to do with an ad Meta turned down: rewrite and resubmit it twice; after that, stop it if
+ * other ads keep the campaign running, and either way tell the owner.
+ */
+export function rejectedAdStep(i: { attempts: number; activeOthers: number }): "rewrite" | "pause" | "tell" {
+  if (i.attempts < 2) return "rewrite";
+  return i.activeOthers > 0 ? "pause" : "tell";
+}
+
+/** A usable rewrite: a headline and text, within Meta's lengths, not the same as what was turned down. */
+export function cleanRewrite(r: { headline?: string; primaryText?: string } | null, old: { headline: string; primaryText: string }) {
+  const headline = String(r?.headline ?? "").replace(/\s+/g, " ").trim().slice(0, 60);
+  const primaryText = String(r?.primaryText ?? "").trim().slice(0, 500);
+  if (!headline || !primaryText) return null;
+  if (headline === old.headline.trim() && primaryText === old.primaryText.trim()) return null;
+  return { headline, primaryText };
+}

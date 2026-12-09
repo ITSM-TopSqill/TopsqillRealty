@@ -484,6 +484,26 @@ export async function metaAdStates(ctx: Pick<MetaCtx, "token" | "version">, camp
   return [...(sets.data ?? []).map((r) => one(r, "Ad set")), ...(ads.data ?? []).map((r) => one(r, "Ad"))];
 }
 
+/** Ads Meta turned down in a campaign, with its reasons and the text each one ran. */
+export async function metaRejectedAds(ctx: Pick<MetaCtx, "token" | "version">, campaignId: string) {
+  type Row = { id: string; name?: string; effective_status?: string; ad_review_feedback?: { global?: Record<string, string> };
+    creative?: { object_story_spec?: Record<string, any> } };
+  const r = await graph<{ data?: Row[] }>(ctx, `${campaignId}/ads`, { query: { fields: "id,name,effective_status,ad_review_feedback,creative{object_story_spec}", limit: "25" } });
+  const all = r.data ?? [];
+  return {
+    activeOthers: (id: string) => all.filter((a) => a.id !== id && a.effective_status !== "DISAPPROVED" && a.effective_status !== "PAUSED").length,
+    rejected: all.filter((a) => a.effective_status === "DISAPPROVED").map((a) => {
+      const spec = a.creative?.object_story_spec ?? {};
+      const body = spec.video_data ?? spec.link_data ?? {};
+      return {
+        id: a.id, name: a.name ?? "",
+        reasons: Object.entries(a.ad_review_feedback?.global ?? {}).map(([k, v]) => `${k}: ${v}`.slice(0, 400)),
+        headline: String(body.title ?? body.name ?? body.child_attachments?.[0]?.name ?? ""), primaryText: String(body.message ?? ""),
+      };
+    }),
+  };
+}
+
 type InsightRow = {
   spend?: string; impressions?: string; reach?: string; clicks?: string; date_start?: string;
   actions?: { action_type: string; value: string }[];
