@@ -163,7 +163,7 @@ export class GrowthAutopilotService {
     const creatives = { headlines: concept.headlines.filter(Boolean).slice(0, 5), primaryTexts: concept.primaryTexts.filter(Boolean).slice(0, 5) };
     await this.q(`update campaigns set creatives = $2, auto_optimize = true, autopilot = true, autopilot_source = $3, name = $4, updated_at = now() where id = $1`,
       [created.id, JSON.stringify(creatives), JSON.stringify({ strategyBatchId: batch.id, strategyItemId: strategy.id, conceptBatchId: conceptBatch.id, conceptId: (concept as Row).id, angle: concept.angle }),
-        `${String(concept.angle || strategy.label).slice(0, 120)} · autopilot`]);
+        `${shortName(concept.headlines.find((h) => h?.trim()) || concept.angle || strategy.label)} · autopilot`]);
 
     // 7. Money set aside from the wallet, then launch.
     try {
@@ -222,3 +222,8 @@ export class GrowthAutopilotService {
   }
 }
 
+/** A readable campaign name: the first headline, cut at a word under 80 characters. */
+function shortName(t: string) {
+  const s = String(t).replace(/\s+/g, " ").trim();
+  return s.length <= 80 ? s : `${s.slice(0, 80).replace(/\s+\S*$/, "")}…`;
+}

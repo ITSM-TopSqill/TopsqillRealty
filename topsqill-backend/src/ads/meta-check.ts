@@ -132,6 +132,9 @@ export function compareMeta(e: Expected, got: ReadBack): CheckRow[] {
     row("Times each person sees it", `${f.max_frequency}× every ${f.interval_days} days`, gf ? `${gf.max_frequency}× every ${gf.interval_days} days` : "Not set", !!gf && gf.max_frequency === f.max_frequency && gf.interval_days === f.interval_days);
   }
 
+  // Meta lists ads in any order: the first headline and text belong to version 1 (or the only ad).
+  const firstAd = got.ads.findIndex((a) => /(version 1|· ad)$/.test(String((a as { name?: string }).name ?? "")));
+  const textAd = firstAd >= 0 ? firstAd : 0;
   got.ads.forEach((ad, i) => {
     const n = got.ads.length > 1 ? ` (ad ${i + 1})` : "";
     const cr = ad.creative ?? {};
@@ -139,7 +142,7 @@ export function compareMeta(e: Expected, got: ReadBack): CheckRow[] {
     const body = spec.video_data ?? spec.link_data ?? {};
     row(`Button${n}`, BUTTON[e.cta] ?? e.cta, BUTTON[cr.call_to_action_type ?? ""] ?? cr.call_to_action_type ?? "—", cr.call_to_action_type === e.cta);
     if (e.leadForm) row(`Lead form${n}`, "Attached", body.call_to_action?.value?.lead_gen_form_id ? "Attached" : "Missing", !!body.call_to_action?.value?.lead_gen_form_id);
-    if (i === 0) {
+    if (i === textAd) {
       const title = body.title ?? body.name ?? body.child_attachments?.[0]?.name ?? "";
       if (e.headline) row("Headline", e.headline, title || "—", title === e.headline);
       if (e.primaryText) row("Main text", e.primaryText, body.message || "—", body.message === e.primaryText);
