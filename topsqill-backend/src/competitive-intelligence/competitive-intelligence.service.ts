@@ -1,7 +1,8 @@
 import { Injectable, Inject, BadRequestException, NotFoundException } from "@nestjs/common";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, gte, inArray } from "drizzle-orm";
 import { DB, DB_READ, type Database } from "../db/db.module";
-import { competitorWatches, competitors } from "../db/schema";
+import { competitorWatches, competitorWatchAds, competitors } from "../db/schema";
+import { fingerprintAd } from "./watch";
 import { env } from "../common/env";
 import { newId } from "../common/ids";
 import { ClaudeService } from "../ai/claude.service";
@@ -139,7 +140,7 @@ export class CompetitiveIntelligenceService {
   async createWatch(userId: string, searchTerms: string, competitorId?: string, checkIntervalHours?: number) {
     const term = searchTerms.trim();
     if (!term) throw new BadRequestException("A search term is needed.");
-    const existing = await this.read.select().from(competitorWatches).where(eq(competitorWatches.ownerId, userId));
+    const existing = await this.read.select().from(competitorWatches).where(and(eq(competitorWatches.ownerId, userId), eq(competitorWatches.manual, false)));
     if (existing.length >= MAX_WATCHES_PER_OWNER) throw new BadRequestException(`You can watch up to ${MAX_WATCHES_PER_OWNER} searches - remove one before adding another.`);
     if (existing.some((w) => w.searchTerms.toLowerCase() === term.toLowerCase())) throw new BadRequestException("You're already watching that search.");
     if (competitorId) {
@@ -154,8 +155,63 @@ export class CompetitiveIntelligenceService {
   }
 
   async listWatches(userId: string) {
-    const rows = await this.read.select().from(competitorWatches).where(eq(competitorWatches.ownerId, userId)).orderBy(desc(competitorWatches.createdAt));
+    const rows = await this.read.select().from(competitorWatches).where(and(eq(competitorWatches.ownerId, userId), eq(competitorWatches.manual, false))).orderBy(desc(competitorWatches.createdAt));
     return { items: rows };
+  }
+
+  /* ----------------------- rival ads logged by hand (India) ----------------------- */
+
+  /**
+   * Logs one rival ad the member saw (Meta's Ad Library doesn't list ordinary Indian ads). Kept per
+   * rival, de-duplicated by its text; the date seen feeds "rivals started N new ads this week".
+   */
+  async addRivalAd(userId: string, input: { pageName: string; headline?: string; body?: string; offer?: string; competitorId?: string; seenOn?: string }) {
+    const pageName = input.pageName?.trim().slice(0, 160);
+    const headline = input.headline?.trim().slice(0, 200) || null;
+    const body = input.body?.trim().slice(0, 600) || null;
+    if (!pageName || (!headline && !body)) throw new BadRequestException("Add the rival's name and the ad's headline or text.");
+    if (input.competitorId) {
+      const [owned] = await this.read.select({ id: competitors.id }).from(competitors).where(and(eq(competitors.id, input.competitorId), eq(competitors.ownerId, userId))).limit(1);
+      if (!owned) throw new NotFoundException("That competitor could not be found.");
+    }
+    let seen = input.seenOn ? new Date(`${input.seenOn.slice(0, 10)}T12:00:00+05:30`) : new Date();
+    if (Number.isNaN(seen.getTime()) || seen.getTime() > Date.now()) seen = new Date();
+    const term = `Logged by hand: ${pageName}`.slice(0, 200);
+    let [watch] = await this.db.select().from(competitorWatches)
+      .where(and(eq(competitorWatches.ownerId, userId), eq(competitorWatches.manual, true), eq(competitorWatches.searchTerms, term))).limit(1);
+    if (!watch) {
+      [watch] = await this.db.insert(competitorWatches).values({ id: newId(), ownerId: userId, searchTerms: term, competitorId: input.competitorId ?? null, manual: true, checkIntervalHours: 72 }).returning();
+    }
+    const fingerprint = fingerprintAd({ pageName, headline, body });
+    const [row] = await this.db.insert(competitorWatchAds).values({
+      id: newId(), watchId: watch.id, fingerprint, pageName, headline, body, offer: input.offer?.trim().slice(0, 200) || null, firstSeenAt: seen,
+    }).onConflictDoNothing().returning();
+    if (!row) throw new BadRequestException("You've already logged this ad.");
+    return row;
+  }
+
+  /** The rival ads logged by hand in the last 60 days, newest first, with this week's and last week's counts. */
+  async listRivalAds(userId: string) {
+    const watches = await this.read.select().from(competitorWatches).where(and(eq(competitorWatches.ownerId, userId), eq(competitorWatches.manual, true)));
+    if (!watches.length) return { items: [], thisWeek: 0, lastWeek: 0 };
+    const since = new Date(Date.now() - 60 * 86_400_000);
+    const ads = await this.read.select().from(competitorWatchAds)
+      .where(and(inArray(competitorWatchAds.watchId, watches.map((w) => w.id)), gte(competitorWatchAds.firstSeenAt, since)))
+      .orderBy(desc(competitorWatchAds.firstSeenAt));
+    const age = (d: Date) => (Date.now() - new Date(d).getTime()) / 86_400_000;
+    return {
+      items: ads.map((a) => ({ id: a.id, pageName: a.pageName, headline: a.headline, body: a.body, offer: a.offer, seenOn: a.firstSeenAt })),
+      thisWeek: ads.filter((a) => age(a.firstSeenAt) <= 7).length,
+      lastWeek: ads.filter((a) => age(a.firstSeenAt) > 7 && age(a.firstSeenAt) <= 14).length,
+    };
+  }
+
+  async removeRivalAd(userId: string, id: string) {
+    const [a] = await this.db.select({ id: competitorWatchAds.id, watchId: competitorWatchAds.watchId }).from(competitorWatchAds).where(eq(competitorWatchAds.id, id)).limit(1);
+    const [w] = a ? await this.db.select().from(competitorWatches).where(and(eq(competitorWatches.id, a.watchId), eq(competitorWatches.ownerId, userId), eq(competitorWatches.manual, true))).limit(1) : [];
+    if (!a || !w) throw new NotFoundException("That ad could not be found.");
+    await this.db.delete(competitorWatchAds).where(eq(competitorWatchAds.id, id));
+    return { ok: true };
   }
 
   /** Richer alerts (Module 12 extension): how often a watch is re-checked is configurable per watch, not a single fixed global pace. */

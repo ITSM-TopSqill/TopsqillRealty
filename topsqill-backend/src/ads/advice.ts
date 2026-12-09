@@ -60,7 +60,7 @@ export function adviceFor(i: AdviceInput): Advice[] {
   if (i.hasLeadForm && !i.hasDropoffAudience && i.impressions >= 3000 && ranDays >= 3) {
     out.push({ kind: "advice_warm", note: `Many people opened the form without sending it. Use "Re-target people who opened the form" on this page to show them a follow-up in your next campaign.` });
   }
-  if (i.competitorNew7 >= 5 && i.competitorNew7 >= 1.5 * Math.max(i.competitorPrev7, 1)) {
+  if (i.competitorNew7 >= 3 && i.competitorNew7 >= 1.5 * Math.max(i.competitorPrev7, 1)) {
     out.push({ kind: "advice_competitors", note: `Rivals you watch started ${i.competitorNew7} new ads this week (${i.competitorPrev7} the week before). Expect higher costs; a fresh text version or offer helps you stand out.` });
   }
   const season = seasonNow(i.now);

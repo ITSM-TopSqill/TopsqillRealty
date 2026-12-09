@@ -26,7 +26,7 @@ export async function monitorCompetitors(pool: Pool, notifyQueue?: Queue) {
 
   const { rows } = await pool.query<WatchRow>(
     `select id, owner_id, search_terms, check_interval_hours from competitor_watches
-      where last_checked_at is null or last_checked_at < now() - (coalesce(check_interval_hours, $1) || ' hours')::interval
+      where not manual and (last_checked_at is null or last_checked_at < now() - (coalesce(check_interval_hours, $1) || ' hours')::interval)
       order by last_checked_at asc nulls first
       limit $2`,
     [DEFAULT_CHECK_HOURS, BATCH_SIZE],

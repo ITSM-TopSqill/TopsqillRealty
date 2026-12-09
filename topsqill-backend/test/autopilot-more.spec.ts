@@ -46,6 +46,11 @@ describe("advice", () => {
       impressions: 5000, launchedAt: new Date("2026-12-01T06:00:00Z"), competitorNew7: 9, competitorPrev7: 3 }).map((a) => a.kind);
     expect(kinds).toEqual(["advice_quality", "advice_hours", "advice_days", "advice_lookalike", "advice_warm", "advice_competitors"]);
   });
+  it("flags rivals at 3+ new ads a week (hand-logged counts are smaller)", () => {
+    expect(adviceFor({ ...base, competitorNew7: 3, competitorPrev7: 1 }).map((a) => a.kind)).toContain("advice_competitors");
+    expect(adviceFor({ ...base, competitorNew7: 3, competitorPrev7: 3 }).map((a) => a.kind)).not.toContain("advice_competitors");
+    expect(adviceFor({ ...base, competitorNew7: 2, competitorPrev7: 0 }).map((a) => a.kind)).not.toContain("advice_competitors");
+  });
   it("knows the fixed-date seasons", () => {
     expect(seasonNow(new Date("2026-12-20T06:00:00Z"))?.key).toBe("year_end");
     expect(seasonNow(new Date("2027-03-20T06:00:00Z"))?.key).toBe("fy_end");

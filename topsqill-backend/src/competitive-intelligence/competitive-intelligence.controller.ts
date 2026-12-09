@@ -27,6 +27,15 @@ class CreateWatchDto {
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(72) checkIntervalHours?: number;
 }
 
+class RivalAdDto {
+  @IsString() @MaxLength(160) pageName: string;
+  @IsOptional() @IsString() @MaxLength(200) headline?: string;
+  @IsOptional() @IsString() @MaxLength(600) body?: string;
+  @IsOptional() @IsString() @MaxLength(200) offer?: string;
+  @IsOptional() @IsString() competitorId?: string;
+  @IsOptional() @IsString() @MaxLength(10) seenOn?: string;
+}
+
 class UpdateWatchFrequencyDto {
   @Type(() => Number) @IsInt() @Min(1) @Max(72) checkIntervalHours: number;
 }
@@ -173,13 +182,27 @@ export class CompetitiveIntelligenceController {
   @Delete("watches/:id")
   removeWatch(@CurrentUser() user: AuthUser, @Param("id") id: string) { return this.svc.removeWatch(user.id, id); }
 
+  @Post("rival-ads") @ApiOperation({ summary: "Log a rival's ad you saw (for markets Meta's Ad Library doesn't list, like India)" })
+  addRivalAd(@CurrentUser() user: AuthUser, @Body() dto: RivalAdDto) { return this.svc.addRivalAd(user.id, dto); }
+
+  @Get("rival-ads") @ApiOperation({ summary: "Rival ads logged by hand in the last 60 days, with this week's and last week's counts" })
+  listRivalAds(@CurrentUser() user: AuthUser) { return this.svc.listRivalAds(user.id); }
+
+  @Delete("rival-ads/:id")
+  removeRivalAd(@CurrentUser() user: AuthUser, @Param("id") id: string) { return this.svc.removeRivalAd(user.id, id); }
+
   /* ----------------------------- creative analysis ----------------------------- */
 
   @Post("analyse") @ApiOperation({ summary: "Run and save a structured visual/copy/commercial creative-strategy analysis over real ads for a search (Meta Ad Library - UK/EU only)" })
   analyse(@CurrentUser() user: AuthUser, @Body() dto: AnalyseDto) { return this.analysis.analyse(user.id, dto.searchTerms, dto.competitorId); }
 
   @Post("analyse-manual") @ApiOperation({ summary: "Run and save a structured creative-strategy analysis over ads typed in by hand - for markets Meta's Ad Library doesn't serve" })
-  analyseManual(@CurrentUser() user: AuthUser, @Body() dto: AnalyseManualDto) { return this.analysis.analyseManual(user.id, dto.label, dto.ads, dto.competitorId); }
+  async analyseManual(@CurrentUser() user: AuthUser, @Body() dto: AnalyseManualDto) {
+    const out = await this.analysis.analyseManual(user.id, dto.label, dto.ads, dto.competitorId);
+    // Ads typed in for an analysis also count as rival ads seen today (already-logged ones are skipped).
+    for (const a of dto.ads ?? []) await this.svc.addRivalAd(user.id, { pageName: a.pageName, headline: a.headline, body: a.body, competitorId: dto.competitorId }).catch(() => null);
+    return out;
+  }
 
   @Get("analyses") @ApiOperation({ summary: "List previously saved creative-strategy analyses" })
   listAnalyses(@CurrentUser() user: AuthUser, @Query("competitorId") competitorId?: string, @Query("limit") limit?: string) {

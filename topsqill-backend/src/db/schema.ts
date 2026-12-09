@@ -1109,6 +1109,7 @@ export const competitorWatches = pgTable("competitor_watches", {
   competitorId: varchar("competitor_id", { length: 36 }),  // optional link to a saved `competitors` row
   // How often (in hours) the worker re-checks this one watch - configurable per watch (Module 12 extension), default matches the old fixed 6-hour pace.
   checkIntervalHours: integer("check_interval_hours").notNull().default(6),
+  manual: boolean("manual").notNull().default(false),   // rival ads logged by hand; never re-searched
   lastCheckedAt: timestamp("last_checked_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => ({ ownerIdx: index("competitor_watches_owner_idx").on(t.ownerId, t.createdAt.desc()) }));
@@ -1120,6 +1121,8 @@ export const competitorWatchAds = pgTable("competitor_watch_ads", {
   fingerprint: varchar("fingerprint", { length: 64 }).notNull(),   // hash of page name + headline + body (Ad Library gives no stable ad id)
   pageName: varchar("page_name", { length: 160 }),
   headline: varchar("headline", { length: 200 }),
+  body: varchar("body", { length: 600 }),
+  offer: varchar("offer", { length: 200 }),
   firstSeenAt: timestamp("first_seen_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => ({
   uq: uniqueIndex("competitor_watch_ads_uq").on(t.watchId, t.fingerprint),
