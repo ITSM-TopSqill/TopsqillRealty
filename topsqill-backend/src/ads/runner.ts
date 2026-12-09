@@ -9,7 +9,7 @@ import { flushConversions } from "./conversions";
 import { adsSecret } from "./secrets";
 import { metaLaunch, metaCleanupPartial, metaSetStatus, metaUpdateAdText, metaSetBudget, metaUpdateAdset, metaStats, metaAdStates, metaDaily, metaBreakdowns, type MetaCtx, type DailyInsight, type BreakdownInsight } from "./meta";
 import { metaReadBack, compareMeta, type CheckRow } from "./meta-check";
-import { runAutopilot, logChange } from "./autopilot";
+import { runAutopilot, logChange, restoreOnMeta } from "./autopilot";
 import { adviceFor } from "./advice";
 import { ctaType } from "./buttons";
 import { metaFields, creativeFeatures } from "../campaigns/advanced";
@@ -334,6 +334,18 @@ export async function pushLiveText(pool: Pool, campaignId: string) {
  * Reads the campaign back from Meta and sets each setting beside what was chosen. The expected side is
  * built exactly as the launch builds it (same goal fallback, button, radius and text rules).
  */
+/** Puts the approved budget and end date back on Meta right away (the "Put back" button). */
+export async function restoreCampaignOnMeta(pool: Pool, campaignId: string) {
+  const q = queryOn(pool);
+  const [c] = await q<CampaignRow>("select * from campaigns where id = $1", [campaignId]);
+  if (!c) throw new Error("Campaign not found.");
+  const [d] = await q<CampaignRow>("select * from campaign_deliveries where campaign_id = $1 and platform = 'meta' and status in ('live','paused') order by created_at desc limit 1", [campaignId]);
+  if (!d) throw new Error("This campaign isn't running on Facebook or Instagram.");
+  const ctx = await metaCtx(await loadAds(q));
+  if (!ctx) throw new Error("Topsqill's Facebook ads connection isn't set up.");
+  return restoreOnMeta(q, ctx, c, d);
+}
+
 export async function checkOnMeta(pool: Pool, campaignId: string): Promise<{ rows: CheckRow[]; checkedAt: string }> {
   const q = queryOn(pool);
   const s = await loadAds(q);
@@ -455,7 +467,13 @@ export async function syncCampaign(pool: Pool, campaignId: string, notify?: Noti
           });
           for (const a of advice) if (!seen.has(a.kind)) await logChange(q, campaignId, a.kind, a.note, null);
         }
-      })().catch(() => null);
+      })().catch(async (e) => {
+        // Never holds up the sync, but shows on the campaign page (once a day) so it can't fail unseen.
+        const msg = (e as Error)?.message ?? String(e);
+        console.error(`autopilot ${campaignId}: ${msg}`);
+        const [prev] = await q("select 1 from campaign_optimizations where campaign_id = $1 and kind = 'autopilot_error' and created_at > now() - interval '1 day' limit 1", [campaignId]).catch(() => [1]);
+        if (!prev) await logChange(q, campaignId, "autopilot_error", `Topsqill couldn't check this campaign on Meta: ${msg}`, null, false).catch(() => null);
+      });
     }
     spend += Number(d.spend_paise ?? 0); clicks += Number(d.stats?.clicks ?? 0); impressions += Number(d.stats?.impressions ?? 0);
   }

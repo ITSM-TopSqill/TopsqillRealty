@@ -23,7 +23,21 @@ export function MetaCheck({ campaignId }: { campaignId: string }) {
     setBusy(false);
   }
 
+  const [fixMsg, setFixMsg] = useState<string | null>(null);
+  async function putBack() {
+    setBusy(true); setErr(null); setFixMsg(null);
+    try {
+      const r = await clientApi<{ note: string }>(`/v1/campaigns/${campaignId}/meta-restore`, { method: "POST" });
+      setFixMsg(r.note);
+      setBusy(false);
+      await check();
+      return;
+    } catch (e) { setErr((e as Error).message); }
+    setBusy(false);
+  }
+
   const wrong = rows?.filter((r) => r.ok === false).length ?? 0;
+  const fixable = rows?.some((r) => r.ok === false && /^(Budget|Total budget|Ends)/.test(r.label)) ?? false;
   const right = rows?.filter((r) => r.ok === true).length ?? 0;
   return (
     <section className="card" style={{ padding: 18 }} aria-labelledby="meta-check-h">
@@ -34,6 +48,13 @@ export function MetaCheck({ campaignId }: { campaignId: string }) {
         </div>
         <button type="button" className="btn btn-o sm" onClick={check} disabled={busy}>{busy ? "Checking…" : rows ? "↻ Check again" : "Check on Meta"}</button>
       </div>
+      {fixable ? (
+        <div className="row" style={{ gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 10 }}>
+          <button type="button" className="btn btn-p sm" onClick={putBack} disabled={busy}>{busy ? "Working…" : "Put back what was approved"}</button>
+          <span className="muted small">Sets the budget and end date on Meta back to what you approved.</span>
+        </div>
+      ) : null}
+      {fixMsg ? <p className="small" style={{ marginTop: 8, color: "#067647" }}>✓ {fixMsg}</p> : null}
       {err ? <p className="small" role="alert" style={{ color: "var(--danger, #b42318)", marginTop: 10 }}>{err}</p> : null}
       {rows ? (
         <>

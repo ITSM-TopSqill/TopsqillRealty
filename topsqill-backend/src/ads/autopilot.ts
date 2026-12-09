@@ -245,6 +245,22 @@ export function budgetDrift(i: DriftInput) {
   return notes.length ? { fix, note: `Someone changed this campaign on Meta, so Topsqill put back what was approved: ${notes.join(", ")}.` } : null;
 }
 
+/**
+ * Puts the approved budget and end date back on Meta now, if Meta has something else. Throws Meta's
+ * own message when it refuses, so the person who asked sees why.
+ */
+export async function restoreOnMeta(q: Q, ctx: MetaCtx, c: Row, d: Row) {
+  const adsetId = d.external?.adsetId as string | undefined;
+  if (!adsetId) throw new Error("This campaign has no Meta ad set yet.");
+  const meta = await metaAdsetNow(ctx, adsetId);
+  const drift = budgetDrift({ lifetime: c.advanced?.budgetType === "lifetime", wantDailyPaise: Number(d.daily_budget_paise) || 0, wantEndsAt: c.ends_at ? new Date(c.ends_at) : null, meta });
+  if (!drift) return { changed: false, note: "Meta already has the approved budget and end date." };
+  try { await metaUpdateAdset(ctx, adsetId, drift.fix); }
+  catch (e) { await logChange(q, c.id, "restored", `Tried to put back ${drift.note.split(": ")[1] ?? "the budget"} but Meta refused: ${(e as Error).message}`, drift.fix, false); throw e; }
+  await logChange(q, c.id, "restored", drift.note, drift.fix);
+  return { changed: true, note: drift.note };
+}
+
 export async function logChange(q: Q, campaignId: string, kind: string, note: string, detail: unknown, ok = true) {
   await q("insert into campaign_optimizations (id, campaign_id, kind, note, detail, ok) values ($1,$2,$3,$4,$5,$6)",
     [randomUUID(), campaignId, kind, note.slice(0, 500), JSON.stringify(detail ?? null), ok]);

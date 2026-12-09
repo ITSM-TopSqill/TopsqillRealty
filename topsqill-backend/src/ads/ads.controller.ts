@@ -87,6 +87,9 @@ export class CampaignAdsController {
   @Get(":id/ads") @ApiOperation({ summary: "Where the ads can run, what it costs, the wallet, and live results" })
   info(@CurrentUser() u: AuthUser, @Param("id") id: string) { return this.ads.adsInfo(u.id, id); }
 
+  @Post(":id/meta-restore") @ApiOperation({ summary: "Put the approved budget and end date back on Meta now" })
+  metaRestore(@CurrentUser() u: AuthUser, @Param("id") id: string) { return this.ads.metaRestore(u.id, id); }
+
   @Get(":id/meta-check") @ApiOperation({ summary: "Each chosen setting beside what Meta actually has for the running ads" })
   metaCheck(@CurrentUser() u: AuthUser, @Param("id") id: string) { return this.ads.metaCheck(u.id, id); }
 
