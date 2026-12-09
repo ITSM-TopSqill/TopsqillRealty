@@ -205,6 +205,9 @@ export class AdsService {
       wallet: w, holdPaise: Number(c.hold_paise), chargedPaise: Number(c.charged_paise),
       reviewNote: c.review_note, submittedAt: c.submitted_at, launchedAt: c.launched_at, endsAt: c.ends_at, endReason: c.end_reason,
       autoOptimize: !!c.auto_optimize, optimizedAt: c.optimized_at, optimizeNote: c.optimize_note,
+      /** When the autopilot last looked at the running Meta ads (it checks hourly). */
+      autopilotCheckedAt: ((await this.q<{ at: string | null }>(
+        "select external->>'autopilotAt' as at from campaign_deliveries where campaign_id = $1 and platform = 'meta' and external ? 'autopilotAt' order by created_at desc limit 1", [id]).catch(() => []))[0]?.at) ?? null,
       /** What the autopilot changed on the running ads, newest first, with its reasons. */
       optimizations: (await this.q<{ kind: string; note: string; ok: boolean; created_at: string }>(
         "select kind, note, ok, created_at from campaign_optimizations where campaign_id = $1 order by created_at desc limit 20", [id]).catch(() => []))

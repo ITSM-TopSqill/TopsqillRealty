@@ -12,7 +12,7 @@ type Info = {
   feePct: number; minBudgetInr: number; wallet: { balancePaise: number; heldPaise: number }; holdPaise: number; chargedPaise: number;
   advanced?: { startDate?: string } | null;
   reviewNote?: string | null; submittedAt?: string | null; launchedAt?: string | null; endsAt?: string | null; endReason?: string | null;
-  autoOptimize: boolean; optimizedAt?: string | null; optimizeNote?: string | null;
+  autoOptimize: boolean; optimizedAt?: string | null; optimizeNote?: string | null; autopilotCheckedAt?: string | null;
   optimizations?: { kind: string; note: string; ok: boolean; at: string }[];
   results: { spendInr: number; clicks: number; impressions: number; leads: number; qualifiedLeads: number; costPerQualifiedLeadInr: number | null };
   /** What the Facebook/Instagram ads do: the results that matter follow it. */
@@ -242,6 +242,7 @@ export function RunAds({ campaignId, budgetInr, days, listingId, listingMediaIds
               onChange={(e) => act("auto-optimize", { on: e.target.checked })} style={{ marginTop: 3 }} />
             <label htmlFor="auto-optimize" className="small">
               <b>Let AI optimise this campaign</b>: when Meta spends less than half the budget for 2 days, it reaches more people one safe step at a time{info.deliveries.filter((d) => d.status === "live").length > 1 ? ", and it moves budget between Facebook/Instagram and Google toward cheaper qualified leads" : ""}. Never past the budget you approved, at most one change every 3 days, and never while Meta is still learning.
+              {info.autopilotCheckedAt ? <div className="muted" style={{ marginTop: 4 }}>✓ Checked on Meta {timeAgo(info.autopilotCheckedAt)}{info.autoOptimize ? "" : " (budget and end date only, while this is off)"}</div> : null}
               {info.autoOptimize && info.optimizeNote ? <div className="muted" style={{ marginTop: 4 }}>Last move{info.optimizedAt ? ` (${timeAgo(info.optimizedAt)})` : ""}: {info.optimizeNote}</div> : null}
             </label>
           </div>
