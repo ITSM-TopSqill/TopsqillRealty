@@ -17,7 +17,7 @@ type CheckItem = { key: string; group: string; label: string; state: "ok" | "war
 type Check = { items: CheckItem[]; health?: Health };
 const MARK = { ok: ["✓", "#12B76A"], warn: ["!", "#E08A00"], fail: ["✕", "#E5484D"], off: ["–", "var(--ink3)"] } as const;
 const GROUP: Record<string, string> = { general: "", meta: "Facebook and Instagram", google: "Google Ads", payments: "Payments" };
-const when = (t?: string | null) => (t ? new Date(t).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "");
+const when = (t?: string | null) => (t ? new Date(t).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" }) : "");
 
 const SECRET_HELP: Record<string, string> = {
   "meta-ads-token": "Meta system user token: ads_management, leads_retrieval, pages_manage_ads, pages_read_engagement, pages_manage_metadata, pages_show_list, business_management",

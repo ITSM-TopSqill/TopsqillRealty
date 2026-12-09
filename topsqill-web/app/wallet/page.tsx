@@ -80,7 +80,7 @@ export default async function WalletPage({ searchParams }: { searchParams: Promi
             <h2 style={{ fontSize: 17, marginBottom: 8 }}>Invoices</h2>
             {w.payments.length ? w.payments.map((p) => (
               <div key={p.id} className="spread small" style={{ padding: "8px 0", borderTop: "1px solid var(--line)" }}>
-                <span><b>{p.invoiceNo}</b> · {new Date(p.paidAt).toLocaleDateString("en-IN")} · {rs(p.amountPaise)} + GST {rs(p.gstPaise)}</span>
+                <span><b>{p.invoiceNo}</b> · {new Date(p.paidAt).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" })} · {rs(p.amountPaise)} + GST {rs(p.gstPaise)}</span>
                 <Link href={`/wallet/invoices/${p.id}`} className="btn btn-g sm">View / print</Link>
               </div>
             )) : <p className="small muted">Your GST invoices appear here after each payment.</p>}

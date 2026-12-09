@@ -31,7 +31,7 @@ const FACT_KEYS = ["stockStatus", "availability", "location", "timings", "mode",
 function show(d: Detail): string {
   if (d.type === "number" && /inr$/i.test(d.key)) return `₹${Number(d.value).toLocaleString("en-IN")}`;
   if (d.type === "select") { const s = String(d.value).replace(/_/g, " "); return s[0].toUpperCase() + s.slice(1); }
-  if (d.type === "date") return new Date(String(d.value)).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+  if (d.type === "date") return new Date(String(d.value)).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
   return String(d.value);
 }
 

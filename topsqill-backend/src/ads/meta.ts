@@ -528,13 +528,14 @@ export async function metaDaily(ctx: Pick<MetaCtx, "token" | "version">, campaig
   return (r.data ?? []).filter((x) => x.date_start).map((x) => { const n = insightNumbers(x); return { day: x.date_start!, ...n }; });
 }
 
-const META_BREAKDOWNS: { dimension: BreakdownInsight["dimension"]; breakdowns: string; label: (r: InsightRow) => string }[] = [
+const META_BREAKDOWNS: { dimension: BreakdownInsight["dimension"]; breakdowns: string; label: (r: InsightRow) => string; recent?: boolean }[] = [
   { dimension: "age", breakdowns: "age", label: (r) => r.age ?? "unknown" },
   { dimension: "gender", breakdowns: "gender", label: (r) => r.gender ?? "unknown" },
   { dimension: "placement", breakdowns: "publisher_platform,platform_position", label: (r) => `${r.publisher_platform ?? "unknown"} · ${r.platform_position ?? "unknown"}` },
   { dimension: "region", breakdowns: "region", label: (r) => r.region ?? "unknown" },
   // The hour of day in the ad account's time zone (India), e.g. "7 pm", for picking the best hours.
-  { dimension: "hour", breakdowns: "hourly_stats_aggregated_by_advertiser_time_zone", label: (r) => hourLabel((r as Record<string, string>).hourly_stats_aggregated_by_advertiser_time_zone) },
+  // Meta keeps hourly numbers for recent months only, so this split asks for the last 89 days, not all time.
+  { dimension: "hour", breakdowns: "hourly_stats_aggregated_by_advertiser_time_zone", label: (r) => hourLabel((r as Record<string, string>).hourly_stats_aggregated_by_advertiser_time_zone), recent: true },
 ];
 
 /**
@@ -559,13 +560,20 @@ export function hourLabel(v?: string) {
 }
 
 /** All-time results split by age, gender, placement and region - one call each. */
-export async function metaBreakdowns(ctx: Pick<MetaCtx, "token" | "version">, campaignId: string): Promise<BreakdownInsight[]> {
+export async function metaBreakdowns(ctx: Pick<MetaCtx, "token" | "version">, campaignId: string, onRefused?: (dimension: string, message: string) => void): Promise<BreakdownInsight[]> {
   const out: BreakdownInsight[] = [];
+  const ist = (ms: number) => new Date(ms + 5.5 * 3_600_000).toISOString().slice(0, 10);
   for (const b of META_BREAKDOWNS) {
+    const when: Record<string, string> = b.recent ? { time_range: JSON.stringify({ since: ist(Date.now() - 89 * 86_400_000), until: ist(Date.now()) }) } : { date_preset: "maximum" };
     // One split Meta refuses (say, hours) mustn't cost the others; the first one still has to work.
     const r = await graph<{ data?: InsightRow[] }>(ctx, `${campaignId}/insights`, {
-      query: { fields: "spend,impressions,clicks,actions", date_preset: "maximum", breakdowns: b.breakdowns, limit: "500" },
-    }).catch((e) => { if (b === META_BREAKDOWNS[0]) throw e; console.warn(`breakdown ${b.dimension} for ${campaignId}: ${(e as Error).message}`); return { data: [] as InsightRow[] }; });
+      query: { fields: "spend,impressions,clicks,actions", ...when, breakdowns: b.breakdowns, limit: "500" },
+    }).catch((e) => {
+      if (b === META_BREAKDOWNS[0]) throw e;
+      console.warn(`breakdown ${b.dimension} for ${campaignId}: ${(e as Error).message}`);
+      onRefused?.(b.dimension, (e as Error).message);
+      return { data: [] as InsightRow[] };
+    });
     for (const x of r.data ?? []) {
       const { spendPaise, impressions, clicks, leads } = insightNumbers(x);
       out.push({ dimension: b.dimension, value: b.label(x).slice(0, 120), spendPaise, impressions, clicks, leads });

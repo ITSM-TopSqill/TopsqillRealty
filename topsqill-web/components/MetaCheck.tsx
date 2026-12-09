@@ -60,7 +60,7 @@ export function MetaCheck({ campaignId }: { campaignId: string }) {
         <>
           <p className="small" style={{ marginTop: 12, fontWeight: 700 }}>
             {wrong ? `✗ ${wrong} setting${wrong > 1 ? "s" : ""} on Meta differ${wrong > 1 ? "" : "s"} from what was chosen` : `✓ All ${right} settings match on Meta`}
-            <span className="muted" style={{ fontWeight: 400 }}> · checked {at ? new Date(at).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" }) : ""}</span>
+            <span className="muted" style={{ fontWeight: 400 }}> · checked {at ? new Date(at).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" }) : ""}</span>
           </p>
           <div style={{ overflowX: "auto" }}>
             <table className="small" style={{ width: "100%", borderCollapse: "collapse", marginTop: 6 }}>

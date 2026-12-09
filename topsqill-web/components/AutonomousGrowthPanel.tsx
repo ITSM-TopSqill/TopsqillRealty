@@ -111,7 +111,7 @@ export function AutonomousGrowthPanel({ businessId }: { businessId: string }) {
             <div key={r.id} className="spread" style={{ gap: 8 }}>
               <span className="small">{r.reason ?? r.status}</span>
               <span className="pill small" style={{ background: `color-mix(in srgb,${STATUS_COLOR[r.status]} 16%,transparent)`, color: STATUS_COLOR[r.status] }}>
-                {new Date(r.createdAt).toLocaleDateString("en-IN")}
+                {new Date(r.createdAt).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" })}
               </span>
             </div>
           ))}

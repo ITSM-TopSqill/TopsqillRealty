@@ -211,6 +211,9 @@ export class CompetitiveIntelligenceService {
     const [w] = a ? await this.db.select().from(competitorWatches).where(and(eq(competitorWatches.id, a.watchId), eq(competitorWatches.ownerId, userId), eq(competitorWatches.manual, true))).limit(1) : [];
     if (!a || !w) throw new NotFoundException("That ad could not be found.");
     await this.db.delete(competitorWatchAds).where(eq(competitorWatchAds.id, id));
+    // A rival with no logged ads left needs no hidden entry of its own.
+    const [left] = await this.db.select({ id: competitorWatchAds.id }).from(competitorWatchAds).where(eq(competitorWatchAds.watchId, w.id)).limit(1);
+    if (!left) await this.db.delete(competitorWatches).where(eq(competitorWatches.id, w.id));
     return { ok: true };
   }
 

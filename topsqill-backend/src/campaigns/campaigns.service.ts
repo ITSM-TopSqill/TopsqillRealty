@@ -529,7 +529,11 @@ Reply with JSON only: {"script":[{"host":"Priya","line":"..."},{"host":"Arjun","
         cplPaise: leads ? Math.round(spendPaise / leads) : null, ctr: impressions ? clicks / impressions : null });
     }
     const [synced] = await this.rows<{ at: string | null }>(sql`select max(synced_at) as at from campaign_insights_daily where campaign_id = ${id}`);
-    return { days: [...byDay.values()], breakdowns, syncedAt: synced?.at ?? null, spanDays: span };
+    // Splits the ad platform refused at the last refresh, with its reason.
+    const refusedRows = await this.rows<{ r: Record<string, string> | null }>(sql`select external->'breakdownRefused' as r from campaign_deliveries where campaign_id = ${id} and external ? 'breakdownRefused'`);
+    const missing: Record<string, string> = {};
+    for (const x of refusedRows) for (const [k, v] of Object.entries(x.r ?? {})) if (!breakdowns[k]) missing[k] = v;
+    return { days: [...byDay.values()], breakdowns, missing, syncedAt: synced?.at ?? null, spanDays: span };
   }
 
   /* --------------------------- Phase 5: AI insights -------------------------- */

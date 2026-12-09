@@ -572,7 +572,8 @@ export async function syncInsights(q: Q, s: AdsSettings, campaignId: string, d: 
 
   const last = d.breakdowns_synced_at ? new Date(d.breakdowns_synced_at).getTime() : 0;
   if (Date.now() - last < BREAKDOWN_EVERY_MS) return;
-  const parts: BreakdownInsight[] = metaC ? await metaBreakdowns(metaC, d.external_campaign_id) : await googleBreakdowns(googleC!, d.external_campaign_id);
+  const refused: Record<string, string> = {};
+  const parts: BreakdownInsight[] = metaC ? await metaBreakdowns(metaC, d.external_campaign_id, (k, m) => { refused[k] = m.slice(0, 200); }) : await googleBreakdowns(googleC!, d.external_campaign_id);
   // Replace the whole set, so a slice that stops appearing doesn't linger.
   await q("delete from campaign_insight_breakdowns where delivery_id = $1", [d.id]);
   for (const b of parts) {
@@ -580,7 +581,8 @@ export async function syncInsights(q: Q, s: AdsSettings, campaignId: string, d: 
              values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) on conflict (delivery_id, dimension, value) do nothing`,
       [randomUUID(), campaignId, d.id, platform, b.dimension, b.value, b.spendPaise, b.impressions, b.clicks, b.leads]);
   }
-  await q("update campaign_deliveries set breakdowns_synced_at = now() where id = $1", [d.id]);
+  // Which splits the platform refused this time (shown on the campaign page instead of silently missing).
+  await q("update campaign_deliveries set breakdowns_synced_at = now(), external = coalesce(external, '{}'::jsonb) || $2::jsonb where id = $1", [d.id, JSON.stringify({ breakdownRefused: refused })]);
 }
 
 const PLATFORM_NAME: Record<Platform, string> = { meta: "Facebook and Instagram", google: "Google Search" };

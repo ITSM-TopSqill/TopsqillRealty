@@ -5,6 +5,8 @@ import { useState } from "react";
 export type Performance = {
   days: { day: string; spendPaise: number; impressions: number; clicks: number; leads: number; platforms: Record<string, { spendPaise: number; leads: number }> }[];
   breakdowns: Record<string, { platform: string; value: string; spendPaise: number; impressions: number; clicks: number; leads: number; cplPaise: number | null; ctr: number | null }[]>;
+  /** Splits the ad platform refused at the last refresh, with its reason. */
+  missing?: Record<string, string>;
   syncedAt: string | null;
   spanDays: number;
 };
@@ -92,7 +94,7 @@ export function CampaignPerformance({ data }: { data: Performance }) {
     <section className="card pad" style={{ marginBottom: 16 }}>
       <div className="spread" style={{ flexWrap: "wrap", gap: 6 }}>
         <h2 style={{ fontSize: 17 }}>Day by day</h2>
-        <span className="small muted">From Facebook, Instagram and Google{data.syncedAt ? ` · updated ${new Date(data.syncedAt).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}` : ""}</span>
+        <span className="small muted">From Facebook, Instagram and Google{data.syncedAt ? ` · updated ${new Date(data.syncedAt).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" })}` : ""}</span>
       </div>
 
       {days.length ? (
@@ -134,6 +136,11 @@ export function CampaignPerformance({ data }: { data: Performance }) {
               </button>
             ))}
           </div>
+          {Object.keys(data.missing ?? {}).length ? (
+            <p className="small muted" style={{ margin: "0 0 8px" }}>
+              Not available yet: {Object.keys(data.missing!).map((k) => DIM_LABEL[k] ?? k).join(", ")} (Meta didn&apos;t return it at the last refresh; it&apos;s asked for again every few hours).
+            </p>
+          ) : null}
           <div style={{ overflowX: "auto" }}>
             <table className="small" style={{ width: "100%", borderCollapse: "collapse" }}>
               <thead><tr style={{ textAlign: "left", color: "var(--ink3)" }}><th>{DIM_LABEL[dim] ?? dim}</th><th style={{ width: "34%" }}>Spend</th><th>Leads</th><th>Per lead</th><th>Click rate</th></tr></thead>

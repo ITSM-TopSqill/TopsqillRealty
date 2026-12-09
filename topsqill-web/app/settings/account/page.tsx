@@ -18,7 +18,7 @@ export default async function AccountSettingsPage() {
     api<Me>("/v1/me", { token }).catch(() => null),
     api<DeletionCheck>("/v1/me/deletion", { token }).catch(() => null),
   ]);
-  const since = me?.createdAt ? new Date(me.createdAt).toLocaleDateString("en-IN", { month: "long", year: "numeric" }) : null;
+  const since = me?.createdAt ? new Date(me.createdAt).toLocaleDateString("en-IN", { month: "long", year: "numeric", timeZone: "Asia/Kolkata" }) : null;
   return (
     <Shell user={user} current="/settings">
       <SettingsFrame current="/settings/account" title="Account">

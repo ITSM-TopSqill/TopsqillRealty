@@ -87,3 +87,12 @@ describe("syncInsights", () => {
     expect(sqls).toHaveLength(0);
   });
 });
+
+describe("hour-of-day split", () => {
+  it("asks for the last 89 days rather than all time", async () => {
+    await metaBreakdowns({ token: "t", version: "v25.0" }, "c1");
+    const hour = calls.find((c) => c.url.searchParams.get("breakdowns") === "hourly_stats_aggregated_by_advertiser_time_zone")!;
+    expect(hour.url.searchParams.get("date_preset")).toBeNull();
+    expect(JSON.parse(hour.url.searchParams.get("time_range")!).since).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+});

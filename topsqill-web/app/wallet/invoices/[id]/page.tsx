@@ -32,7 +32,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
         <div className="spread" style={{ alignItems: "flex-start" }}>
           <div>
             <h1 style={{ fontSize: 22 }}>Tax invoice</h1>
-            <div className="small">No. <b>{inv.invoiceNo}</b> · {new Date(inv.date).toLocaleDateString("en-IN")}</div>
+            <div className="small">No. <b>{inv.invoiceNo}</b> · {new Date(inv.date).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" })}</div>
             {inv.paymentRef ? <div className="small">Payment ref. {inv.paymentRef}</div> : null}
           </div>
           <div className="small" style={{ textAlign: "right" }}>

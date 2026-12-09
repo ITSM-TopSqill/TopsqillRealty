@@ -104,7 +104,7 @@ export function compareMeta(e: Expected, got: ReadBack): CheckRow[] {
   } else {
     const pubs = (t.publisher_platforms ?? []) as string[];
     const auto = !t.facebook_positions && !t.instagram_positions;
-    row("Placements", "Automatic (Facebook and Instagram)", auto ? `Automatic (${pubs.join(" and ") || "all"})` : "Chosen placements", auto && pubs.includes("facebook") && pubs.includes("instagram"));
+    row("Placements", "Automatic (Facebook and Instagram)", auto ? `Automatic (${pubs.map((p) => p.charAt(0).toUpperCase() + p.slice(1)).join(" and ") || "all"})` : "Chosen placements", auto && pubs.includes("facebook") && pubs.includes("instagram"));
   }
 
   const g = t.geo_locations ?? {};
