@@ -171,7 +171,7 @@ export function RunAds({ campaignId, budgetInr, days, listingId, listingMediaIds
             <div key={d.platform + d.status} className="row small" style={{ gap: 8, flexWrap: "wrap" }}>
               <b>{PLATFORM[d.platform as keyof typeof PLATFORM]?.icon} {PLATFORM[d.platform as keyof typeof PLATFORM]?.name ?? d.platform}</b>
               <span className="pill" style={{ fontSize: 11 }}>{d.status === "live" ? "Running" : d.status === "paused" ? "Paused" : d.status === "failed" ? "Couldn't start" : d.status}</span>
-              <span className="muted">{rs(d.spendPaise)} spent · {d.stats?.clicks ?? 0} clicks · {d.stats?.leads ?? 0} leads{d.syncedAt ? ` · updated ${timeAgo(d.syncedAt)}` : ""}</span>
+              <span className="muted">{rs(d.spendPaise)} spent · {d.stats?.clicks ?? 0} click{(d.stats?.clicks ?? 0) === 1 ? "" : "s"} · {d.stats?.leads ?? 0} lead{(d.stats?.leads ?? 0) === 1 ? "" : "s"}{d.syncedAt ? ` · updated ${timeAgo(d.syncedAt)}` : ""}</span>
               {d.error ? <span className="error">{d.error}</span> : null}
               {d.stats?.meta?.length ? (
                 <div className="small" style={{ flexBasis: "100%", display: "grid", gap: 2, marginTop: 2 }}>
