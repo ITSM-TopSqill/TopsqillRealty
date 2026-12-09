@@ -11,7 +11,7 @@
  */
 import { randomUUID } from "node:crypto";
 import type { Q } from "./db";
-import { metaAdsetNow, metaPatchAdset, metaUpdateAdset, type MetaCtx } from "./meta";
+import { metaAdsetNow, metaPatchAdset, metaUpdateAdset, metaSetStatus, metaSetBudget, type MetaCtx } from "./meta";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -95,6 +95,79 @@ export function nextRescueStep(i: RescueInput): Step | null {
   return null;
 }
 
+export type VersionStat = { n: number; impressions: number; clicks: number; leads: number; spendPaise: number; paused: boolean };
+
+/**
+ * The text version to pause, once every running one has had a fair run (1,000+ views): by cost per
+ * lead when there are enough leads to compare, otherwise by how often people tap. One always keeps running.
+ */
+export function versionToPause(vs: VersionStat[]): { n: number; note: string } | null {
+  const live = vs.filter((v) => !v.paused);
+  if (live.length < 2 || live.some((v) => v.impressions < 1000)) return null;
+  const leads = live.reduce((a, v) => a + v.leads, 0);
+  if (leads >= 6) {
+    const cpl = (v: VersionStat) => (v.leads ? v.spendPaise / v.leads : Infinity);
+    const best = live.reduce((a, b) => (cpl(b) < cpl(a) ? b : a));
+    const worst = live.reduce((a, b) => (cpl(b) > cpl(a) ? b : a));
+    if (worst.n !== best.n && cpl(worst) > cpl(best) * 1.5) {
+      return { n: worst.n, note: `Paused text version ${worst.n}: its leads cost ${Number.isFinite(cpl(worst)) ? rupees(cpl(worst)) : "more (none yet)"} each against ${rupees(cpl(best))} for version ${best.n}, so the budget goes to the better one.` };
+    }
+    return null;
+  }
+  const ctr = (v: VersionStat) => v.clicks / Math.max(v.impressions, 1);
+  const best = live.reduce((a, b) => (ctr(b) > ctr(a) ? b : a));
+  const worst = live.reduce((a, b) => (ctr(b) < ctr(a) ? b : a));
+  if (worst.n !== best.n && ctr(worst) < ctr(best) * 0.6) {
+    return { n: worst.n, note: `Paused text version ${worst.n}: ${(ctr(worst) * 100).toFixed(1)}% of people tapped it against ${(ctr(best) * 100).toFixed(1)}% for version ${best.n}.` };
+  }
+  return null;
+}
+
+export type BudgetInput = {
+  dailyPaise: number;
+  targetCplPaise: number;               // the forecast's cost per lead
+  lastDays: { spendPaise: number; leads: number }[];   // full days, most recent first
+  remainingPaise: number;               // approved money not yet spent (before Topsqill's fee)
+  remainingDays: number;
+};
+export const FLOOR_DAILY = 30000;       // ₹300 a day, the same minimum as at submission
+
+/**
+ * Scale a winner (+20% a day, Meta's safe step) as far as the approved money allows; trim a loser
+ * (-20%, never under ₹300 a day). When a winner can't grow inside the budget, suggest adding money.
+ */
+export function budgetMove(i: BudgetInput): { kind: "scale_up" | "scale_down" | "suggest_topup"; dailyPaise?: number; note: string } | null {
+  if (!i.targetCplPaise || i.dailyPaise <= 0) return null;
+  const d3 = i.lastDays.slice(0, 3);
+  const d2 = i.lastDays.slice(0, 2);
+  const sum = (xs: { spendPaise: number; leads: number }[]) => xs.reduce((a, x) => ({ spend: a.spend + x.spendPaise, leads: a.leads + x.leads }), { spend: 0, leads: 0 });
+
+  if (d2.length === 2 && d2.every((x) => x.spendPaise >= i.dailyPaise * 0.5)) {
+    const t = sum(d2);
+    const cpl = t.leads ? t.spend / t.leads : Infinity;
+    if (cpl > i.targetCplPaise * 2) {
+      const next = Math.max(FLOOR_DAILY, Math.round(i.dailyPaise * 0.8));
+      if (next < i.dailyPaise) {
+        return { kind: "scale_down", dailyPaise: next, note: `Leads cost ${Number.isFinite(cpl) ? rupees(cpl) : "too much (none in 2 days)"} against the ${rupees(i.targetCplPaise)} expected, so the budget went down 20% (${rupees(i.dailyPaise)} → ${rupees(next)} a day). What isn't spent goes back to the wallet.` };
+      }
+      return null;
+    }
+  }
+  if (d3.length === 3 && d3.every((x) => x.spendPaise >= i.dailyPaise * 0.8)) {
+    const t = sum(d3);
+    if (t.leads >= 3 && t.spend / t.leads < i.targetCplPaise) {
+      const cpl = t.spend / t.leads;
+      const cap = i.remainingDays > 0 ? Math.floor(i.remainingPaise / i.remainingDays) : 0;
+      const next = Math.min(Math.round(i.dailyPaise * 1.2), cap);
+      if (next > i.dailyPaise * 1.05) {
+        return { kind: "scale_up", dailyPaise: next, note: `Leads cost ${rupees(cpl)}, under the ${rupees(i.targetCplPaise)} expected, so the budget went up to ${rupees(next)} a day, within the budget you approved.` };
+      }
+      return { kind: "suggest_topup", note: `Leads cost ${rupees(cpl)}, under the ${rupees(i.targetCplPaise)} expected, and the approved budget is fully in use. Adding money would bring about ${Math.max(1, Math.round((i.dailyPaise * 0.2 * Math.max(i.remainingDays, 1)) / cpl))} more leads.` };
+    }
+  }
+  return null;
+}
+
 export type DriftInput = { lifetime: boolean; wantDailyPaise: number; wantEndsAt: Date | null; meta: { daily_budget?: string | number; end_time?: string } };
 
 /** What to put back on Meta (in Topsqill's units), or null when Meta matches. */
@@ -128,7 +201,11 @@ export type Notify = (n: { userId: string; title: string; body: string; targetTy
  * One autopilot pass over a live Meta delivery. Called on each sync; does nothing most of the time.
  * `lastDaysSpendPaise` comes from the stored day-by-day numbers.
  */
-export async function runAutopilot(q: Q, ctx: MetaCtx, c: Row, d: Row, opts: { housing: boolean; lastDaysSpendPaise: number[]; notify?: Notify; now?: number }) {
+export async function runAutopilot(q: Q, ctx: MetaCtx, c: Row, d: Row, opts: {
+  housing: boolean; lastDaysSpendPaise: number[]; notify?: Notify; now?: number;
+  versionStats?: Omit<VersionStat, "paused">[];
+  budget?: Omit<BudgetInput, "dailyPaise">;
+}) {
   const now = opts.now ?? Date.now();
   const adsetId = d.external?.adsetId as string | undefined;
   if (!adsetId || c.status !== "active") return;
@@ -165,7 +242,42 @@ export async function runAutopilot(q: Q, ctx: MetaCtx, c: Row, d: Row, opts: { h
     lastDaysSpendPaise: opts.lastDaysSpendPaise, targeting: meta.targeting ?? {}, bidStrategy: meta.bid_strategy, bidAmount: Number(meta.bid_amount) || undefined,
     housing: opts.housing, ownAudience: !!c.advanced?.audiences?.include?.length,
   });
-  if (!step) return;
+  if (!step) {
+    if (waitReason({ now, lastChangeAt, learning: meta.learning_stage_info?.status })) return;
+    // Text versions: the weakest one stops once each has had a fair run.
+    const ids = Object.entries(ext).filter(([k, v]) => /^adId(_\d)?$/.test(k) && typeof v === "string").map(([k, v]) => ({ n: k === "adId" ? 1 : Number(k.split("_")[1]), adId: v as string }));
+    if (ids.length > 1 && opts.versionStats?.length) {
+      const paused = new Set<number>((ext.pausedVersions ?? []) as number[]);
+      const pick = versionToPause(opts.versionStats.map((v) => ({ ...v, paused: paused.has(v.n) })).filter((v) => ids.some((x) => x.n === v.n)));
+      const ad = pick && ids.find((x) => x.n === pick.n);
+      if (pick && ad) {
+        try { await metaSetStatus(ctx, ad.adId, false); } catch (e) { await logChange(q, c.id, "pause_version", `Wanted to pause text version ${pick.n}, but Meta refused: ${(e as Error).message}`, { n: pick.n }, false); return; }
+        paused.add(pick.n);
+        await q("update campaign_deliveries set external = coalesce(external, '{}'::jsonb) || $2::jsonb where id = $1", [d.id, JSON.stringify({ pausedVersions: [...paused].sort() })]);
+        await q("update campaigns set optimized_at = now(), optimize_note = $2, updated_at = now() where id = $1", [c.id, pick.note]);
+        await logChange(q, c.id, "pause_version", pick.note, { n: pick.n });
+        if (opts.notify) await opts.notify({ userId: c.owner_id, title: "AI adjusted your campaign", body: pick.note, targetType: "campaign", targetId: c.id }).catch(() => null);
+        return;
+      }
+    }
+    // Budget: more for a winner (inside what was approved), less for a loser.
+    if (lifetime || !opts.budget) return;
+    const move = budgetMove({ ...opts.budget, dailyPaise: Number(meta.daily_budget) || Number(d.daily_budget_paise) || 0 });
+    if (!move) return;
+    if (move.kind === "suggest_topup") {
+      const [prev] = await q<Row>("select 1 from campaign_optimizations where campaign_id = $1 and kind = 'suggest_topup' limit 1", [c.id]);
+      if (prev) return;
+      await logChange(q, c.id, move.kind, move.note, null);
+      if (opts.notify) await opts.notify({ userId: c.owner_id, title: "Your ad is bringing cheap leads", body: move.note, targetType: "campaign", targetId: c.id }).catch(() => null);
+      return;
+    }
+    try { await metaSetBudget(ctx, adsetId, move.dailyPaise!); } catch (e) { await logChange(q, c.id, move.kind, `Wanted to change the budget to ${rupees(move.dailyPaise!)} a day, but Meta refused: ${(e as Error).message}`, { dailyPaise: move.dailyPaise }, false); return; }
+    await q("update campaign_deliveries set daily_budget_paise = $2 where id = $1", [d.id, move.dailyPaise]);
+    await q("update campaigns set optimized_at = now(), optimize_note = $2, updated_at = now() where id = $1", [c.id, move.note]);
+    await logChange(q, c.id, move.kind, move.note, { dailyPaise: move.dailyPaise });
+    if (opts.notify) await opts.notify({ userId: c.owner_id, title: "AI adjusted your campaign", body: move.note, targetType: "campaign", targetId: c.id }).catch(() => null);
+    return;
+  }
   try {
     await metaPatchAdset(ctx, adsetId, step.body);
   } catch (e) {

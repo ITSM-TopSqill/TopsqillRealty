@@ -287,6 +287,13 @@ describe("the member's own lead form", () => {
     expect(f.thank_you_page).toMatchObject({ title: "Got it!", button_type: "CALL_BUSINESS", business_phone_number: "+919876543210", country_code: "IN" });
   });
 
+  it("asks for WhatsApp consent when the instant reply is on", async () => {
+    await metaLaunch(ctx, { ...ad, advanced: { form: { askTimeline: false, whatsappReply: "lead_welcome" } } });
+    const f = find("222/leadgen_forms").body;
+    expect(f.questions.at(-1)).toEqual({ type: "CUSTOM", key: "whatsapp_ok", label: "Can we send you the details on WhatsApp?",
+      options: [{ key: "yes", value: "Yes, on WhatsApp" }, { key: "no", value: "No, just call me" }] });
+  });
+
   it("keeps the old form when nothing is set", async () => {
     await metaLaunch(ctx, ad);
     const f = find("222/leadgen_forms").body;

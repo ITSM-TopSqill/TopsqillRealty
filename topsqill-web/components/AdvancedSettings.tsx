@@ -27,7 +27,7 @@ export type Advanced = {
     introTitle?: string; introText?: string; askTimeline?: boolean;
     extraFields?: string[];
     questions?: { label: string; options?: string[] }[];
-    thanksTitle?: string; thanksBody?: string; thanksButton?: "website" | "call"; phone?: string;
+    thanksTitle?: string; thanksBody?: string; thanksButton?: "website" | "call"; phone?: string; whatsappReply?: string;
   };
   textVariants?: boolean;
   enhancements?: Partial<Record<EnhKey, boolean>>;
@@ -192,6 +192,19 @@ function LeadFormEditor({ form, onChange }: { form: Form; onChange: (f: Form) =>
           <div className="field" style={{ marginTop: 6, maxWidth: 260 }}>
             <label htmlFor="callPhone">Phone number to call</label>
             <input id="callPhone" type="tel" value={f.phone ?? ""} onChange={(e) => up({ phone: e.target.value })} placeholder="98XXXXXXXX" />
+          </div>
+        ) : null}
+      </div>
+      <div style={{ marginTop: 12 }}>
+        <label style={{ display: "flex", gap: 8, alignItems: "flex-start", fontWeight: 400 }}>
+          <input type="checkbox" checked={f.whatsappReply !== undefined} onChange={(e) => up({ whatsappReply: e.target.checked ? "" : undefined })} style={{ marginTop: 3 }} />
+          <span><b>Instant WhatsApp reply</b> <span className="muted small">· a lead replied to within 5 minutes is far more likely to book a visit. The form asks if they want WhatsApp messages, and those who say yes get your approved template from your own WhatsApp Business number within seconds.</span></span>
+        </label>
+        {f.whatsappReply !== undefined ? (
+          <div className="field" style={{ marginTop: 6, maxWidth: 340 }}>
+            <label htmlFor="waTemplate">Template name (from WhatsApp Manager)</label>
+            <input id="waTemplate" value={f.whatsappReply} onChange={(e) => up({ whatsappReply: e.target.value })} placeholder="e.g. lead_welcome" />
+            <p className="muted small" style={{ marginTop: 4 }}>Needs your WhatsApp Business number connected (Integrations) and an approved template that uses {"{{1}}"} for the person&apos;s first name.</p>
           </div>
         ) : null}
       </div>
@@ -403,13 +416,13 @@ export function AdvancedSettings({ campaignId, initial, editable, property, text
         <div>
           <h3 style={{ fontSize: 14, marginBottom: 8 }}>Ad text versions</h3>
           <label style={{ display: "flex", gap: 8, alignItems: "flex-start", fontWeight: 400 }}>
-            <input type="checkbox" checked={!!a.textVariants} onChange={(e) => set({ textVariants: e.target.checked })} style={{ marginTop: 3 }} />
-            <span><b>Test my text versions</b> <span className="muted small">· each headline and text pair runs as its own ad, Meta gives more of the budget to the one that works best, and the campaign page shows which won</span></span>
+            <input type="checkbox" checked={a.textVariants !== false} onChange={(e) => set({ textVariants: e.target.checked })} style={{ marginTop: 3 }} />
+            <span><b>Test my text versions</b> <span className="muted small">· on by default: each headline and text pair runs as its own ad, Meta gives more of the budget to the one that works best, and with AI optimise on the weakest is paused once each has been seen 1,000 times</span></span>
           </label>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(260px,1fr))", gap: 12, marginTop: 10 }}>
             {([["Headlines", hs, setHs, 60, "e.g. Fresh Black Forest cakes in Noida"], ["Main texts", ts, setTs, 400, "What the ad says above the photo"]] as const).map(([label, list, setList, max, ph]) => (
               <div key={label} className="field" style={{ margin: 0, display: "grid", gap: 6 }}>
-                <label>{label} <span className="muted small">({list.length}/5{a.textVariants ? "" : ", only the first runs unless versions are on"})</span></label>
+                <label>{label} <span className="muted small">({list.length}/5{a.textVariants === false ? ", only the first runs while versions are off" : a.textVariants ? "" : ", the first 3 pairs run"})</span></label>
                 {list.map((v, i) => (
                   <div key={i} style={{ display: "flex", gap: 6 }}>
                     {max > 100

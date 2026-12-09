@@ -178,6 +178,11 @@ function leadQuestions(ad: MetaAd) {
     qs.push({ type: "CUSTOM", key: `q${i + 1}`, label: q.label,
       ...(q.options?.length ? { options: q.options.map((o, j) => ({ key: `q${i + 1}_${j + 1}`, value: o })) } : {}) });
   });
+  // WhatsApp only messages people who agreed to it, so the form asks before the instant reply is sent.
+  if (f.whatsappReply) {
+    qs.push({ type: "CUSTOM", key: "whatsapp_ok", label: "Can we send you the details on WhatsApp?",
+      options: [{ key: "yes", value: "Yes, on WhatsApp" }, { key: "no", value: "No, just call me" }] });
+  }
   return qs;
 }
 

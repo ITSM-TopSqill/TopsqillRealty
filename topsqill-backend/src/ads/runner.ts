@@ -117,7 +117,8 @@ export async function launchCampaign(pool: Pool, campaignId: string) {
           pictures, video: videoRow ? { url: url(videoRow.variants.mp4)!, thumbnail: pictures[0] ?? "" } : null,
           place: { ...place, radiusKm: s.meta.radiusKm }, extraPlaces, excludePlaces, dailyBudgetPaise: daily, endsAt, ctaLabel: cr.cta, advanced: effectiveAdvanced(c.advanced, c.goal),
           totalBudgetPaise: Math.round(budgetPaise * share(platform)),
-          variants: c.advanced?.textVariants ? textVersions(cr).slice(1) : [], audienceIds,
+          // Text versions run as separate ads unless the member turned them off: 3 by default, up to 5 when chosen.
+          variants: c.advanced?.textVariants === false ? [] : textVersions(cr).slice(1, c.advanced?.textVariants ? 5 : 3), audienceIds,
         }, async (partial) => { await q("update campaign_deliveries set external = $2 where id = $1", [deliveryId, JSON.stringify(partial)]); });
         await q("update campaign_deliveries set status = 'live', external = $2, external_campaign_id = $3, daily_budget_paise = $4, synced_at = now(), error = null where id = $1", [deliveryId, JSON.stringify(ids), ids.campaignId, daily]);
         // Keep what Meta was actually asked for, so the summary never changes if goal rules change later.
@@ -411,8 +412,19 @@ export async function syncCampaign(pool: Pool, campaignId: string, notify?: Noti
         if (!ctx) return;
         const [biz] = c.business_id ? await q<CampaignRow>("select industry_id from businesses where id = $1", [c.business_id]) : [null];
         const property = !!c.listing_id || !biz || String(biz.industry_id ?? "").startsWith("real_estate_");
-        const days = await q<{ spend_paise: number }>("select spend_paise from campaign_insights_daily where delivery_id = $1 and day < $2 order by day desc limit 2", [d.id, istDay()]);
-        await runAutopilot(q, ctx, c, d, { housing: !!s.meta.housingCategory && property, lastDaysSpendPaise: days.map((x) => Number(x.spend_paise)), notify });
+        const days = await q<{ spend_paise: number; leads: number }>("select spend_paise, leads from campaign_insights_daily where delivery_id = $1 and day < $2 order by day desc limit 3", [d.id, istDay()]);
+        const vs = await q<{ value: string; impressions: number; clicks: number; leads: number; spend_paise: number }>(
+          "select value, impressions, clicks, leads, spend_paise from campaign_insight_breakdowns where delivery_id = $1 and dimension = 'ad'", [d.id]);
+        const versionStats = vs.map((v) => ({ n: Number(/^Version (\d)$/.exec(v.value)?.[1] ?? 0), impressions: Number(v.impressions), clicks: Number(v.clicks), leads: Number(v.leads), spendPaise: Number(v.spend_paise) }))
+          .map((v) => (v.n === 0 && vs.length === 1 ? { ...v, n: 1 } : v)).filter((v) => v.n > 0);
+        const fee = Number(c.fee_pct ?? 0);
+        const remainingPaise = Math.max(0, Math.floor((Number(c.hold_paise) - Number(c.charged_paise)) / (1 + fee / 100)));
+        const remainingDays = c.ends_at ? Math.max(0, Math.ceil((new Date(c.ends_at).getTime() - Date.now()) / DAY_MS)) : 0;
+        const targetCplPaise = Math.round(Number(c.forecast?.costPerLead ?? 0) * 100);
+        await runAutopilot(q, ctx, c, d, {
+          housing: !!s.meta.housingCategory && property, lastDaysSpendPaise: days.map((x) => Number(x.spend_paise)), notify, versionStats,
+          budget: { targetCplPaise, lastDays: days.map((x) => ({ spendPaise: Number(x.spend_paise), leads: Number(x.leads) })), remainingPaise, remainingDays },
+        });
       })().catch(() => null);
     }
     spend += Number(d.spend_paise ?? 0); clicks += Number(d.stats?.clicks ?? 0); impressions += Number(d.stats?.impressions ?? 0);

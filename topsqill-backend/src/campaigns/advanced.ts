@@ -80,6 +80,11 @@ export type LeadFormSpec = {
   thanksButton?: "website" | "call";
   /** Number the "Call" button rings (the member's business). */
   phone?: string;
+  /**
+   * Instant WhatsApp reply: the member's approved WhatsApp template ({{1}} = the person's first name).
+   * The form then asks whether they want WhatsApp messages; only those who say yes get it.
+   */
+  whatsappReply?: string;
 };
 
 const text = (v: unknown, max: number) => (typeof v === "string" && v.trim() ? v.trim().replace(/\s+/g, " ").slice(0, max) : undefined);
@@ -100,6 +105,11 @@ function sanitizeForm(f: Record<string, any>): LeadFormSpec {
     }).filter(Boolean).slice(0, 3) as LeadFormSpec["questions"];
   }
   if (f.thanksButton === "website" || f.thanksButton === "call") out.thanksButton = f.thanksButton;
+  if (typeof f.whatsappReply === "string" && f.whatsappReply.trim()) {
+    const t = f.whatsappReply.trim().toLowerCase();
+    if (!/^[a-z0-9_]{1,100}$/.test(t)) throw new Error("The WhatsApp template name has only small letters, numbers and _ (as it shows in WhatsApp Manager).");
+    out.whatsappReply = t;
+  }
   if (out.thanksButton === "call") {
     const digits = String(f.phone ?? "").replace(/[^\d+]/g, "");
     if (!/^\+?\d{10,13}$/.test(digits)) throw new Error("Add the phone number the Call button should ring.");
@@ -300,6 +310,7 @@ export function describeAdvanced(a: Advanced | null | undefined, opts: { quality
   if (a.languages?.length) out.push(`Languages: ${a.languages.map((l) => l.name).join(", ")}`);
   if (a.objective === "awareness" && a.frequencyCap) out.push(`At most ${a.frequencyCap.times}× per person every ${a.frequencyCap.days} days`);
   if (a.textVariants) out.push("Tests each text version as its own ad");
+  if (a.textVariants === false) out.push("Runs only the first headline and text");
   if (a.audiences?.include?.length) out.push(`Shown only to ${a.audiences.include.length} of your own audience${a.audiences.include.length > 1 ? "s" : ""}`);
   if (a.audiences?.exclude?.length) out.push(`Hidden from ${a.audiences.exclude.length} of your own audience${a.audiences.exclude.length > 1 ? "s" : ""}`);
   if (a.enhancements) {
@@ -313,7 +324,7 @@ export function describeAdvanced(a: Advanced | null | undefined, opts: { quality
     const f = a.form;
     const bits = [f.introTitle ? "custom intro" : "", f.extraFields?.length ? `asks ${f.extraFields.map((x) => ({ CITY: "city", POST_CODE: "PIN code", WHATSAPP_NUMBER: "WhatsApp number", COMPANY_NAME: "company name", JOB_TITLE: "job title" } as Record<string, string>)[x] ?? x.toLowerCase().replace(/_/g, " ")).join(", ")}` : "",
       f.questions?.length ? `${f.questions.length} own question${f.questions.length > 1 ? "s" : ""}` : "", f.askTimeline === false ? "no timeline question" : "",
-      f.thanksButton === "call" ? "Call button after sending" : ""].filter(Boolean);
+      f.thanksButton === "call" ? "Call button after sending" : "", f.whatsappReply ? "instant WhatsApp reply" : ""].filter(Boolean);
     if (bits.length) out.push(`Lead form: ${bits.join(", ")}`);
   }
   return out;

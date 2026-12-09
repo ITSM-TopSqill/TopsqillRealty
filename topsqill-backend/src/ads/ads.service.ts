@@ -3,6 +3,7 @@ import type { Pool } from "pg";
 import { randomUUID } from "node:crypto";
 import { NotificationsService } from "../notifications/notifications.service";
 import { LeadsService } from "../leads/leads.service";
+import { WhatsAppService } from "../integrations/whatsapp.service";
 import { inTx, queryOn, type Q } from "./db";
 import { ledger, InsufficientFunds, rupees } from "./ledger";
 import { loadAds, forgetAds, normaliseAds, type AdsSettings } from "./settings";
@@ -34,6 +35,7 @@ export class AdsService {
     @Inject("PG_POOLS") pools: { writePool: Pool },
     private readonly notifs: NotificationsService,
     private readonly leads: LeadsService,
+    private readonly whatsapp: WhatsAppService,
   ) {
     this.pool = pools.writePool;
     this.q = queryOn(this.pool);
@@ -277,6 +279,23 @@ export class AdsService {
     await this.q("insert into audit_log (id, actor_id, action, target_type, target_id, meta) values ($1,$2,'campaign.topped_up','campaign',$3,$4)",
       [randomUUID(), userId, id, JSON.stringify({ addInr, addDays, hold, errors: r.errors })]).catch(() => null);
     return { ...(await this.adsInfo(userId, id)), errors: r.errors };
+  }
+
+  /**
+   * Instant WhatsApp reply: within seconds of a Facebook/Instagram lead, the member's approved template
+   * goes out from the member's own WhatsApp Business number, only to people who said yes on the form.
+   * Anything missing (no number connected, template refused) is noted on the lead, never lost silently.
+   */
+  private async instantWhatsApp(d: Record<string, any>, lead: { id: string; name: string; phone: string; answers: Record<string, string> }, leadId: string) {
+    const template = d.advanced?.form?.whatsappReply as string | undefined;
+    if (!template || !lead.phone || !saidYesToWhatsApp(lead.answers)) return;
+    await this.whatsapp.recordOptIn(d.owner_id, lead.phone, "meta_lead_form", `leadgen:${lead.id}`);
+    const first = (lead.name || "there").trim().split(/\s+/)[0].slice(0, 40);
+    try {
+      await this.whatsapp.send(d.owner_id, { to: lead.phone, template, templateParams: [first], leadId });
+    } catch (e) {
+      await this.leads.addActivity(leadId, null, "system", `Instant WhatsApp reply not sent: ${(e as Error).message}`.slice(0, 300)).catch(() => null);
+    }
   }
 
   /**
@@ -626,6 +645,7 @@ export class AdsService {
             ...(d.listing_id ? {} : { businessId: d.business_id ?? undefined, businessListingId: d.business_listing_id ?? undefined }),
           });
           await this.q("update leads set campaign_id = $2 where id = $1", [row.id, d.campaign_id]);
+          await this.instantWhatsApp(d, lead, row.id).catch(() => null);
           // Conversion Leads: Meta's first stage for this lead ("Lead"); later stages follow from the CRM.
           await queueConversion(this.q, { id: row.id, ownerId: d.owner_id, source: "meta", externalId: lead.id, campaignId: d.campaign_id, createdAt: (row as { createdAt?: Date }).createdAt ?? new Date() }, "new").catch(() => null);
           await this.q(`update campaigns set leads_count = (select count(*) from leads where campaign_id = $1),
@@ -670,9 +690,12 @@ export function currentDeliveries<T extends Record<string, any>>(rows: T[]): T[]
   return rows.filter((d) => d.status !== "failed" ? true : !worked.has(d.platform) && lastFailed.get(d.platform) === d);
 }
 
-const FIELD_LABELS: Record<string, string> = { city: "City", post_code: "PIN code", zip: "PIN code", whatsapp_number: "WhatsApp", company_name: "Company", job_title: "Job title" };
+const FIELD_LABELS: Record<string, string> = { whatsapp_ok: "WhatsApp messages", city: "City", post_code: "PIN code", zip: "PIN code", whatsapp_number: "WhatsApp", company_name: "Company", job_title: "Job title" };
 
 /** The lead form's extra answers in plain words, using the member's own question labels and choices. */
+/** Whether the person said yes to WhatsApp messages on the ad form. */
+export const saidYesToWhatsApp = (answers: Record<string, string>) => /^(yes|yes, on whatsapp)$/i.test(String(answers.whatsapp_ok ?? "").trim());
+
 export function formAnswersNote(answers: Record<string, string>, advanced: unknown): string {
   const qs = ((advanced as { form?: { questions?: { label: string; options?: string[] }[] } } | null)?.form?.questions) ?? [];
   const lines = Object.entries(answers).map(([k, v]) => {
