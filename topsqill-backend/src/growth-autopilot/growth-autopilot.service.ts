@@ -1,4 +1,4 @@
-import { Injectable, Inject, NotFoundException, Logger } from "@nestjs/common";
+import { Injectable, Inject, NotFoundException, BadRequestException, Logger } from "@nestjs/common";
 import type { Pool } from "pg";
 import { randomUUID } from "node:crypto";
 import { queryOn, type Q } from "../ads/db";
@@ -65,6 +65,52 @@ export class GrowthAutopilotService {
       current: live ? { id: live.id, name: live.name, status: live.status, budgetInr: Number(live.budget_inr), spendInr: Number(live.spend_inr), leads: Number(live.leads_count), endsAt: live.ends_at } : null,
       log,
     };
+  }
+
+  /* --------------------------- campaigns handed over --------------------------- */
+
+  /** Whether this campaign is autopilot's, and whether it can be handed over. */
+  async campaignState(userId: string, campaignId: string) {
+    const [c] = await this.q<Row>(`select c.id, c.status, c.autopilot, c.business_id, c.budget_inr, b.autopilot_enabled, b.autopilot_monthly_inr, b.name as business_name
+      from campaigns c left join businesses b on b.id = c.business_id where c.id = $1 and c.owner_id = $2`, [campaignId, userId]);
+    if (!c) throw new NotFoundException("That campaign could not be found.");
+    const live = ["active", "paused", "review", "scheduled"].includes(c.status);
+    const reason = !c.business_id ? "This campaign isn't linked to a business, and autopilot works per business."
+      : !live ? "Only a campaign that's running, paused or waiting to start can be handed over."
+      : !c.autopilot_enabled ? `Switch on autopilot for ${c.business_name} first (Campaigns tab).`
+      : null;
+    return {
+      autopilot: !!c.autopilot, businessId: c.business_id, businessName: c.business_name, businessAutopilot: !!c.autopilot_enabled,
+      canHandOver: !c.autopilot && !reason, reason: c.autopilot ? null : reason,
+      monthlyInr: c.autopilot_monthly_inr != null ? Number(c.autopilot_monthly_inr) : null, budgetInr: Number(c.budget_inr),
+      committedInr: c.business_id ? await this.committed(c.business_id) : 0,
+    };
+  }
+
+  /**
+   * Hands a running campaign to autopilot: AI optimisation on, counted in the monthly limit, ended
+   * early if it isn't working, followed by a fresh campaign when it ends, and on the Autopilot page.
+   */
+  async handOver(userId: string, campaignId: string) {
+    const st = await this.campaignState(userId, campaignId);
+    if (st.autopilot) return st;
+    if (!st.canHandOver) throw new BadRequestException(st.reason ?? "This campaign can't be handed over.");
+    await this.q(`update campaigns set autopilot = true, auto_optimize = true,
+        autopilot_source = coalesce(autopilot_source, '{}'::jsonb) || $2::jsonb, submitted_at = coalesce(submitted_at, now()), updated_at = now() where id = $1`,
+      [campaignId, JSON.stringify({ handedOverAt: new Date().toISOString() })]);
+    const [c] = await this.q<Row>("select name from campaigns where id = $1", [campaignId]);
+    await this.note(st.businessId!, campaignId, "handed_over", `"${c?.name}" was handed over: autopilot now optimises it, ends it early if it isn't working and starts the next campaign when it ends. Its budget counts in the monthly limit.`);
+    return this.campaignState(userId, campaignId);
+  }
+
+  /** Takes a campaign back: it keeps running as it is (AI optimisation stays as set), autopilot just stops managing it. */
+  async takeBack(userId: string, campaignId: string) {
+    const st = await this.campaignState(userId, campaignId);
+    if (!st.autopilot) return st;
+    await this.q("update campaigns set autopilot = false, updated_at = now() where id = $1", [campaignId]);
+    const [c] = await this.q<Row>("select name from campaigns where id = $1", [campaignId]);
+    await this.note(st.businessId!, campaignId, "taken_back", `"${c?.name}" was taken back from autopilot; it keeps running and you manage it.`);
+    return this.campaignState(userId, campaignId);
   }
 
   /** Every step autopilot goes through, where it is now and what each step produced (the Autopilot page). */
@@ -163,18 +209,19 @@ export class GrowthAutopilotService {
     await this.weeklyReport(b);
 
     // 1. A campaign that's had a fair week and brought nothing is ended; the next tries a new angle.
-    const [cur] = await this.q<Row>(`select * from campaigns where business_id = $1 and autopilot and status in ('review','scheduled','active','paused') order by created_at desc limit 1`, [b.id]);
-    if (cur) {
-      if (cur.status === "active" && cur.launched_at) {
+    // Every campaign it manages is checked: its own and any handed over to it.
+    const current = await this.q<Row>(`select * from campaigns where business_id = $1 and autopilot and status in ('review','scheduled','active','paused') order by created_at desc`, [b.id]);
+    if (current.length) {
+      for (const cur of current) {
+        if (cur.status !== "active" || !cur.launched_at) continue;
         const why = endEarlyReason({ daysRunning: (Date.now() - new Date(cur.launched_at).getTime()) / DAY, spendInr: Number(cur.spend_inr), budgetInr: Number(cur.budget_inr), leads: Number(cur.leads_count) });
         if (why) {
           await this.ads.end(owner, cur.id);
           await this.note(b.id, cur.id, "ended", `"${cur.name}": ${why}`);
           await this.tell(owner, b.id, "Autopilot ended a campaign that wasn't working", why);
-          return;   // the next campaign starts on the next pass
         }
       }
-      return;   // one autopilot campaign at a time
+      return;   // a new campaign starts only once none of its campaigns is running (the next pass)
     }
 
     // 2. Money: the monthly limit's share, never past what's left of it.
