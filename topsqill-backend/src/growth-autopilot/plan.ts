@@ -61,15 +61,25 @@ export function cleanRewrite(r: { headline?: string; primaryText?: string } | nu
 }
 
 /**
- * The photos and videos for the next campaign, up to `max`: ones never used in an ad first, then
- * the least used; the gallery's own order (then earlier campaigns') breaks ties. A video is always
- * kept when there is one, since video ads usually reach people most cheaply.
+ * The photos and videos for the next campaign, up to `max`. Each gets a mark: the AI's rating
+ * (6 when not checked yet), +2 if never used in an ad (−1 per earlier use, up to −3), plus how it
+ * did in past ads (±2). Ones rated unusable are left out unless nothing else is left. The gallery's
+ * own order (then earlier campaigns') breaks ties. A video is always kept when there is one.
  */
-export function pickAdMedia(i: { gallery: { id: string; kind: string }[]; previous: { id: string; kind: string }[]; uses: Record<string, number>; max?: number }) {
+export function pickAdMedia(i: {
+  gallery: { id: string; kind: string }[]; previous: { id: string; kind: string }[]; uses: Record<string, number>; max?: number;
+  rating?: Record<string, { score: number; unusable: boolean }>; perf?: Record<string, number>;
+}) {
   const max = i.max ?? 6;
   const seen = new Set<string>();
   const pool = [...i.gallery, ...i.previous].filter((m) => (m.kind === "image" || m.kind === "video") && !seen.has(m.id) && seen.add(m.id));
-  const ranked = pool.map((m, order) => ({ ...m, order, uses: i.uses[m.id] ?? 0 })).sort((a, b) => a.uses - b.uses || a.order - b.order);
+  const usable = pool.filter((m) => !i.rating?.[m.id]?.unusable);
+  const from = usable.length ? usable : pool;
+  const mark = (id: string) => {
+    const uses = i.uses[id] ?? 0;
+    return (i.rating?.[id]?.score ?? 6) + (uses === 0 ? 2 : -Math.min(uses, 3)) + (i.perf?.[id] ?? 0);
+  };
+  const ranked = from.map((m, order) => ({ ...m, order, mark: mark(m.id) })).sort((a, b) => b.mark - a.mark || a.order - b.order);
   const pick = ranked.slice(0, max);
   if (!pick.some((m) => m.kind === "video")) {
     const v = ranked.find((m) => m.kind === "video");

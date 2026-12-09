@@ -97,6 +97,8 @@ export const media = pgTable("media", {
   groupName: varchar("group_name", { length: 24 }),               // exterior | interior | amenity | plan | other
   caption: varchar("caption", { length: 200 }),
   variants: jsonb("variants").$type<Record<string, string>>().notNull().default(sql`'{}'::jsonb`),
+  adReview: jsonb("ad_review").$type<Record<string, unknown>>(),                // the AI's check for use in ads (autopilot)
+  adReviewedAt: timestamp("ad_reviewed_at", { withTimezone: true }),
   error: text("error"),
   /** Where it came from: "upload" (device), "whatsapp" (sent to Topsqill's number) or "instagram" (the member's own account). */
   source: varchar("source", { length: 16 }),

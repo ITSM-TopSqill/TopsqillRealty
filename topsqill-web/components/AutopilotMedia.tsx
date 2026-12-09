@@ -5,8 +5,15 @@ import { clientApi } from "@/lib/api";
 import { imageUrl } from "@/lib/format";
 import { MediaUploader, type UploadedItem } from "@/components/MediaUploader";
 
-type Item = { id: string; kind: string; status: string; urls: Record<string, string>; inGallery: boolean; uses: number; running: boolean; next: boolean; addedAt: string };
-type Data = { gallery: Item[]; fromCampaigns: Item[]; max: number; room: number; nextCount: number; photos: number; videos: number; tip: string | null };
+type Review = { score: number; verdict: "great" | "good" | "weak" | "unusable"; reason: string; shows: string; issues: string[]; orientation: string | null };
+type Item = {
+  id: string; kind: string; status: string; urls: Record<string, string>; inGallery: boolean; uses: number; running: boolean; next: boolean; addedAt: string;
+  review: Review | null; checking: boolean; checkNote: string | null; results: number | null;
+};
+const VERDICT: Record<Review["verdict"], { label: string; color: string }> = {
+  great: { label: "Great", color: "#12B76A" }, good: { label: "Good", color: "#2E90FA" }, weak: { label: "Weak", color: "#B54708" }, unusable: { label: "Skipped", color: "#D92D20" },
+};
+type Data = { gallery: Item[]; fromCampaigns: Item[]; max: number; room: number; nextCount: number; photos: number; videos: number; tip: string | null; advice: string[] };
 
 /** "Photos and videos for your ads" on the Autopilot page: what it can show, what runs now, what's next, and uploads. */
 export function AutopilotMedia({ businessId }: { businessId: string }) {
@@ -17,6 +24,13 @@ export function AutopilotMedia({ businessId }: { businessId: string }) {
   const saved = useRef(new Set<string>());
 
   useEffect(() => { clientApi<Data>(`/v1/autopilot/${businessId}/media`).then(setD).catch((e) => setErr((e as Error).message)); }, [businessId]);
+  // While the AI is still checking some, look again every 20 seconds.
+  const anyChecking = !!d && [...d.gallery, ...d.fromCampaigns].some((m) => m.checking);
+  useEffect(() => {
+    if (!anyChecking) return;
+    const t = setInterval(() => { clientApi<Data>(`/v1/autopilot/${businessId}/media`).then(setD).catch(() => null); }, 20_000);
+    return () => clearInterval(t);
+  }, [anyChecking, businessId]);
 
   // Each upload joins the gallery as soon as it has finished processing.
   useEffect(() => {
@@ -50,6 +64,18 @@ export function AutopilotMedia({ businessId }: { businessId: string }) {
           {m.kind === "video" ? <span aria-hidden style={{ position: "absolute", left: 6, bottom: 6, background: "rgba(0,0,0,.6)", color: "#fff", borderRadius: 6, padding: "1px 6px", fontSize: 11 }}>▶ Video</span> : null}
           {badge ? <span style={{ position: "absolute", left: 6, top: 6, background: badge.c, color: "#fff", borderRadius: 6, padding: "1px 6px", fontSize: 11, fontWeight: 700 }}>{badge.t}</span> : null}
         </div>
+        <div className="small" style={{ padding: "6px 8px 0" }}>
+          {m.review ? (
+            <>
+              <b style={{ color: VERDICT[m.review.verdict].color }}>{m.review.score}/10 · {VERDICT[m.review.verdict].label}</b>
+              <span style={{ display: "block", lineHeight: 1.3, marginTop: 2 }}>{m.review.reason}</span>
+            </>
+          ) : m.checking ? <span className="muted">🔎 AI is checking…</span>
+            : m.checkNote ? <span className="muted">{m.checkNote}</span> : null}
+          {m.results != null && m.results !== 0 ? (
+            <span style={{ display: "block", marginTop: 2, color: m.results > 0 ? "#12B76A" : "#B54708" }}>{m.results > 0 ? "▲ Ran in ads that brought cheaper enquiries" : "▼ Ran in ads that did poorly"}</span>
+          ) : null}
+        </div>
         <div className="small" style={{ padding: "6px 8px", display: "flex", justifyContent: "space-between", gap: 6, alignItems: "center" }}>
           <span className="muted">{m.uses ? `Used in ${m.uses} campaign${m.uses > 1 ? "s" : ""}` : "Not used yet"}</span>
           {m.inGallery ? <button type="button" className="btn btn-o" style={{ padding: "2px 8px", fontSize: 11 }} disabled={busy === m.id} onClick={() => remove(m.id)} aria-label="Take out of the gallery">Remove</button> : null}
@@ -62,14 +88,19 @@ export function AutopilotMedia({ businessId }: { businessId: string }) {
     <section className="card pad" aria-labelledby="ap-media-h">
       <h3 id="ap-media-h" style={{ fontSize: 16, margin: 0 }}>📸 Photos and videos for your ads</h3>
       <p className="small muted" style={{ margin: "4px 0 10px", maxWidth: "75ch" }}>
-        Autopilot only uses your real photos and videos; it never makes up pictures of properties. Each new campaign picks up to 6 from here,
-        ones never used in an ad first, so people see something new. Upright photos and short videos (under a minute) do best on Instagram.
+        Autopilot only uses your real photos and videos; it never makes up pictures of properties. AI rates each one for ads (sharp, bright, shows the real property, not cluttered)
+        and each new campaign picks up to 6: the best-rated first, preferring ones not used yet, and ones that ran in ads with cheaper enquiries.
+        Ones rated unusable are skipped. Upright photos and short videos (under a minute) do best on Instagram.
         This is the same gallery as your business page: the first photo is its cover.
       </p>
       <p className="small" style={{ margin: "0 0 10px" }}>
         <b>{d.photos}</b> photo{d.photos === 1 ? "" : "s"} · <b>{d.videos}</b> video{d.videos === 1 ? "" : "s"} · the next campaign gets <b>{d.nextCount}</b>
-        {d.tip ? <span style={{ display: "block", marginTop: 4 }}>💡 {d.tip}</span> : null}
       </p>
+      {d.advice.length ? (
+        <ul className="small" style={{ margin: "0 0 12px", paddingLeft: 18, display: "grid", gap: 3 }} aria-label="Suggestions">
+          {d.advice.map((a, k) => <li key={k}>💡 {a}</li>)}
+        </ul>
+      ) : null}
 
       {d.gallery.length ? (
         <ul style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(140px, 1fr))", gap: 10, padding: 0, margin: "0 0 12px" }}>{d.gallery.map(tile)}</ul>

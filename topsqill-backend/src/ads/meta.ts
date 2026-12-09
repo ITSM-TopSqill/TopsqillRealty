@@ -109,6 +109,22 @@ async function metaVideoCover(ctx: MetaCtx, videoId: string) {
   throw new MetaError("Meta is still processing the video. Approve again in a minute, or add a photo to use as the video's cover.");
 }
 
+/**
+ * Stills from a video for checking it: the video is added to the ad account's library (nothing is
+ * shown or spent) and Meta's own frames come back once it's processed. Null while still processing.
+ */
+export async function metaVideoFrames(ctx: MetaCtx, fileUrl: string, name: string, existingVideoId?: string | null): Promise<{ videoId: string; frames: string[] } | { videoId: string; frames: null }> {
+  const videoId = existingVideoId || (await graph<{ id: string }>(ctx, `act_${ctx.adAccountId}/advideos`, { body: { file_url: fileUrl, name: name.slice(0, 80) } })).id;
+  const v = await graph<{ status?: { video_status?: string } }>(ctx, videoId, { query: { fields: "status" } }).catch(() => null);
+  if (v?.status?.video_status === "error") throw new MetaError("Meta couldn't process the video.");
+  if (v?.status?.video_status !== "ready") return { videoId, frames: null };
+  const th = await graph<{ data?: { uri: string; is_preferred?: boolean }[] }>(ctx, `${videoId}/thumbnails`).catch(() => null);
+  const all = (th?.data ?? []).map((x) => x.uri).filter(Boolean);
+  // Beginning, middle and end, so a video that only starts well still shows what it is.
+  const frames = all.length <= 3 ? all : [all[0], all[Math.floor(all.length / 2)], all[all.length - 1]];
+  return { videoId, frames };
+}
+
 /** Where Meta puts a city's centre, to tell which extra places already sit inside it. */
 async function cityCentre(ctx: MetaCtx, key: string) {
   const r = await graph<{ data?: { cities?: Record<string, { latitude?: number; longitude?: number }> } }>(ctx, "search", {

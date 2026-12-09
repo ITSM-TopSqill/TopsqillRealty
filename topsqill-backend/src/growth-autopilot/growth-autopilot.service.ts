@@ -13,8 +13,9 @@ import { NotificationsService } from "../notifications/notifications.service";
 import { journeySteps } from "./journey";
 import { pickStrategy, pickConcept, autopilotBudget, endEarlyReason, rejectedAdStep, cleanRewrite, pickAdMedia } from "./plan";
 import { publicBase } from "../media/storage";
+import { REVIEW_SYSTEM, cleanReview, mediaAdvice, mediaPerformance, type AdReview } from "./media-check";
 import { metaCtx } from "../ads/runner";
-import { metaRejectedAds, metaUpdateAdText, metaSetStatus } from "../ads/meta";
+import { metaRejectedAds, metaUpdateAdText, metaSetStatus, metaVideoFrames } from "../ads/meta";
 import { logChange } from "../ads/autopilot";
 import { ClaudeService } from "../ai/claude.service";
 
@@ -91,8 +92,11 @@ export class GrowthAutopilotService {
     const runRows = await this.q<Row>("select media_ids from campaigns where business_id = $1 and autopilot and status in ('review','scheduled','active','paused')", [businessId]);
     const running = new Set(runRows.flatMap((r) => (r.media_ids ?? []) as string[]));
     const ready = (ids: string[]) => ids.map((id) => byId.get(id)).filter((m): m is Row => !!m && m.status === "ready" && (m.kind === "image" || m.kind === "video")).map((m) => ({ id: m.id as string, kind: m.kind as string }));
-    const next = pickAdMedia({ gallery: ready(galleryIds), previous: ready(prevIds), uses });
-    return { galleryIds, prevIds, byId, uses, running, next };
+    const rating = Object.fromEntries(rows.filter((r) => r.ad_review?.score).map((r) => [r.id as string, { score: Number(r.ad_review.score), unusable: r.ad_review.verdict === "unusable" }]));
+    const past = await this.q<Row>(`select media_ids, spend_inr, leads_count from campaigns where business_id = $1 and status in ('active','paused','completed')`, [businessId]);
+    const perf = mediaPerformance(past.map((c) => ({ mediaIds: (c.media_ids ?? []) as string[], spendInr: Number(c.spend_inr), leads: Number(c.leads_count) })));
+    const next = pickAdMedia({ gallery: ready(galleryIds), previous: ready(prevIds), uses, rating, perf });
+    return { galleryIds, prevIds, byId, uses, running, next, perf };
   }
 
   /** The "Photos and videos for your ads" section of the Autopilot page. */
@@ -105,17 +109,20 @@ export class GrowthAutopilotService {
       if (!m || (m.kind !== "image" && m.kind !== "video")) return null;
       const urls: Record<string, string> = {};
       for (const [k, v] of Object.entries((m.variants ?? {}) as Record<string, string>)) urls[k] = v.startsWith("http") ? v : `${base}/${v}`;
-      return { id, kind: m.kind as string, status: m.status as string, urls, inGallery, uses: p.uses[id] ?? 0, running: p.running.has(id), next: p.next.includes(id), addedAt: m.created_at };
+      const review = (m.ad_review ?? null) as (AdReview & { error?: string; pending?: boolean }) | null;
+      return { id, kind: m.kind as string, status: m.status as string, urls, inGallery, uses: p.uses[id] ?? 0, running: p.running.has(id), next: p.next.includes(id), addedAt: m.created_at,
+        review: review?.score ? review : null, checking: !review?.score && !review?.error && m.status === "ready", checkNote: review?.error ?? null, results: p.perf[id] ?? null };
     };
     const gallery = p.galleryIds.map((id) => view(id, true)).filter(Boolean);
     const fromCampaigns = p.prevIds.filter((id) => !p.galleryIds.includes(id)).map((id) => view(id, false)).filter(Boolean);
     const photos = [...gallery, ...fromCampaigns].filter((m) => m!.kind === "image" && m!.status === "ready").length;
     const videos = [...gallery, ...fromCampaigns].filter((m) => m!.kind === "video" && m!.status === "ready").length;
-    const tip = photos + videos === 0 ? "Add at least one photo or video: autopilot can't build a campaign without one."
-      : photos < 2 ? "Add a few photos: with 2 or more, autopilot also runs them as a swipeable carousel ad."
-      : photos + videos < 6 ? "Add a few more so each campaign can show something new."
-      : null;
-    return { gallery, fromCampaigns, max: MAX_GALLERY, room: Math.max(0, MAX_GALLERY - p.galleryIds.length), nextCount: p.next.length, photos, videos, tip };
+    const all = [...gallery, ...fromCampaigns].filter((m) => m!.status === "ready") as { id: string; kind: string; review: AdReview | null; checking: boolean }[];
+    const advice = mediaAdvice(all);
+    // Anything not checked yet is checked now, in the background; the page shows "Checking…".
+    const pending = all.filter((m) => m.checking).map((m) => m.id);
+    if (pending.length) void this.reviewMedia(pending.slice(0, 4)).catch((e) => this.log.warn(`media check: ${(e as Error).message}`));
+    return { gallery, fromCampaigns, max: MAX_GALLERY, room: Math.max(0, MAX_GALLERY - p.galleryIds.length), nextCount: p.next.length, photos, videos, tip: advice[0] ?? null, advice };
   }
 
   /** Adds uploaded photos/videos to the business gallery (the same one as the Edit page). */
@@ -127,7 +134,78 @@ export class GrowthAutopilotService {
     const next = [...cur, ...ids.filter((id) => ok.includes(id) && !cur.includes(id))];
     if (next.length > MAX_GALLERY) throw new BadRequestException(`The gallery holds ${MAX_GALLERY} files. Remove one before adding more.`);
     await this.q("update businesses set media_ids = $2, updated_at = now() where id = $1", [businessId, JSON.stringify(next)]);
-    return this.adMedia(userId, businessId);
+    return this.adMedia(userId, businessId);   // (it starts the AI check of the new ones)
+  }
+
+  /* ----------------------------- the AI check ----------------------------- */
+
+  private checking = new Set<string>();
+
+  /**
+   * The AI looks at each photo (or three frames of each video, from Meta's own processing) and rates
+   * it for ads. Once per file; a video Meta hasn't finished processing is tried again next time.
+   */
+  async reviewMedia(ids: string[]) {
+    const rows = await this.q<Row>("select * from media where id = any($1) and status = 'ready' and kind in ('image','video') and (ad_review is null or ad_review->>'pending' = 'true')", [ids]);
+    for (const m of rows) {
+      if (this.checking.has(m.id)) continue;
+      this.checking.add(m.id);
+      try { await this.reviewOne(m); }
+      catch (e) {
+        this.log.warn(`media check ${m.id}: ${(e as Error).message}`);
+        await this.q("update media set ad_review = $2, ad_reviewed_at = now() where id = $1", [m.id, JSON.stringify({ error: "Couldn't be checked; it's still used, rated as average." })]);
+      } finally { this.checking.delete(m.id); }
+    }
+  }
+
+  private async reviewOne(m: Row) {
+    if (!(await this.claude.enabledFor("media.adcheck"))) return;
+    const base = publicBase();
+    const url = (v: string) => (v.startsWith("http") ? v : `${base}/${v}`);
+    const v = (m.variants ?? {}) as Record<string, string>;
+    let frames: string[] = [];
+    if (m.kind === "image") {
+      const path = v.large_jpeg ?? v.card_jpeg ?? v.full_jpeg ?? v.thumb_jpeg;
+      if (!path) throw new Error("no JPEG size");
+      frames = [url(path)];
+    } else {
+      const ctx = await metaCtx(await loadAds(this.q));
+      if (!ctx) throw new Error("Meta isn't connected");
+      const src = v.mp4 ?? v.full;
+      if (!src) throw new Error("no video file");
+      const prev = (m.ad_review?.pending ? m.ad_review.metaVideoId : null) as string | null;
+      const r = await metaVideoFrames(ctx, url(src), `Check: ${m.id}`, prev);
+      if (!r.frames) {
+        // Meta is still processing: remember its video and look again on the next pass.
+        await this.q("update media set ad_review = $2 where id = $1", [m.id, JSON.stringify({ pending: true, metaVideoId: r.videoId })]);
+        return;
+      }
+      frames = r.frames;
+    }
+    const images = [];
+    for (const f of frames.slice(0, 3)) {
+      const res = await fetch(f);
+      if (!res.ok) continue;
+      images.push({ base64: Buffer.from(await res.arrayBuffer()).toString("base64"), mediaType: "image/jpeg" as const });
+    }
+    if (!images.length) throw new Error("couldn't download the image");
+    const what = m.kind === "video" ? `These are ${images.length} frames from the start, middle and end of one video.` : "This is one photo.";
+    const { data, source } = await this.claude.json<Record<string, unknown> | null>(`${what} Judge it for use in ads and return the JSON.`, () => null,
+      { userId: m.owner_id, feature: "media.adcheck", system: REVIEW_SYSTEM, images, maxTokens: 300, effort: "low" });
+    if (source !== "claude") return;
+    const review = cleanReview(data, { width: m.width, height: m.height });
+    if (!review) throw new Error("the AI's answer wasn't usable");
+    await this.q("update media set ad_review = $2, ad_reviewed_at = now() where id = $1", [m.id, JSON.stringify(review)]);
+  }
+
+  /** Every pass: up to 6 unchecked photos/videos of businesses with autopilot on. */
+  private async reviewPending() {
+    const rows = await this.q<Row>(`select distinct m.id from businesses b
+      join lateral (select jsonb_array_elements_text(coalesce(b.media_ids, '[]'::jsonb)) as id
+                    union select jsonb_array_elements_text(coalesce(c.media_ids, '[]'::jsonb)) from campaigns c where c.business_id = b.id and c.status not in ('draft','rejected')) x on true
+      join media m on m.id = x.id
+      where b.autopilot_enabled and m.status = 'ready' and m.kind in ('image','video') and (m.ad_review is null or m.ad_review->>'pending' = 'true') limit 6`);
+    if (rows.length) await this.reviewMedia(rows.map((r) => r.id as string));
   }
 
   /** Takes a photo/video out of the gallery (the file itself, and ads already running, are untouched). */
@@ -284,6 +362,7 @@ export class GrowthAutopilotService {
   /** Called every 15 minutes (src/main.ts): each switched-on business is worked at most every 6 hours. */
   async tick() {
     await this.fixRejectedAds().catch((e) => this.log.error(`rejected ads: ${(e as Error).message}`));
+    await this.reviewPending().catch((e) => this.log.error(`media check: ${(e as Error).message}`));
     const due = await this.q<Row>(`update businesses set autopilot_checked_at = now()
       where id in (select id from businesses where autopilot_enabled and (autopilot_checked_at is null or autopilot_checked_at < now() - interval '${CHECK_EVERY_MS / 3_600_000} hours') limit 3)
         and autopilot_enabled and (autopilot_checked_at is null or autopilot_checked_at < now() - interval '${CHECK_EVERY_MS / 3_600_000} hours')
