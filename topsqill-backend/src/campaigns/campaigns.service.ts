@@ -726,7 +726,8 @@ Reply with JSON only: {"script":[{"host":"Priya","line":"..."},{"host":"Arjun","
   /** Renames a draft or rejected campaign; it isn't running yet, so nothing else changes. */
   async rename(userId: string, id: string, name: string) {
     const row = await this.get(userId, id);
-    if (row.status !== "draft" && row.status !== "rejected") throw new BadRequestException("You can only rename a campaign before it's sent for review.");
+    // The name is Topsqill's own label (people seeing the ads never see it), so it can change at any stage.
+    void row;
     const clean = name.trim().slice(0, 160);
     if (!clean) throw new BadRequestException("Give the campaign a name.");
     await this.db.update(campaigns).set({ name: clean }).where(eq(campaigns.id, id));

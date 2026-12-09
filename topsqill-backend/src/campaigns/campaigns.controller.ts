@@ -127,7 +127,7 @@ export class CampaignsController {
   @Patch(":id/creatives") @ApiOperation({ summary: "Save my edits to the ad text (live preview)" })
   creatives(@CurrentUser() user: AuthUser, @Param("id") id: string, @Body() dto: CreativesDto) { return this.svc.updateCreatives(user.id, id, dto); }
 
-  @Patch(":id") @ApiOperation({ summary: "Rename a campaign before it's sent for review" })
+  @Patch(":id") @ApiOperation({ summary: "Rename a campaign (a label only; the ads don't change)" })
   rename(@CurrentUser() user: AuthUser, @Param("id") id: string, @Body() dto: RenameDto) { return this.svc.rename(user.id, id, dto.name); }
 
   @Delete(":id") @ApiOperation({ summary: "Delete a draft or rejected campaign" })
