@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { getUser } from "@/lib/session";
 import { Shell } from "@/components/Shell";
 import { AutopilotJourney } from "@/components/AutopilotJourney";
+import { AutopilotMedia } from "@/components/AutopilotMedia";
 
 export const metadata = { title: "Autopilot" };
 export const dynamic = "force-dynamic";
@@ -20,6 +21,7 @@ export default async function AutopilotPage({ params }: { params: Promise<{ id: 
         produced. Click a step to see its details. This page refreshes itself every minute.
       </p>
       <AutopilotJourney businessId={id} />
+      <div style={{ marginTop: 18 }}><AutopilotMedia businessId={id} /></div>
     </Shell>
   );
 }

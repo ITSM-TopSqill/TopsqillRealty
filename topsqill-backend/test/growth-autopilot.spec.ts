@@ -52,3 +52,20 @@ describe("ads Meta turned down", () => {
     expect(r?.headline.length).toBe(60);
   });
 });
+
+import { pickAdMedia } from "../src/growth-autopilot/plan";
+describe("photos and videos for the next campaign", () => {
+  const img = (id: string) => ({ id, kind: "image" }), vid = (id: string) => ({ id, kind: "video" });
+  it("puts never-used ones first, then the least used", () => {
+    expect(pickAdMedia({ gallery: [img("a"), img("b"), img("c")], previous: [], uses: { a: 2, b: 0, c: 1 } })).toEqual(["b", "c", "a"]);
+  });
+  it("adds what earlier campaigns used, without duplicates, and skips documents", () => {
+    expect(pickAdMedia({ gallery: [img("a"), { id: "pdf", kind: "document" }], previous: [img("a"), img("p")], uses: { a: 1, p: 1 } })).toEqual(["a", "p"]);
+  });
+  it("keeps a video even when the photos fill the slots", () => {
+    const gallery = ["1", "2", "3", "4", "5", "6"].map(img);
+    const r = pickAdMedia({ gallery, previous: [vid("v")], uses: { v: 3 } });
+    expect(r).toHaveLength(6);
+    expect(r).toContain("v");
+  });
+});

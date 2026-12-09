@@ -59,3 +59,21 @@ export function cleanRewrite(r: { headline?: string; primaryText?: string } | nu
   if (headline === old.headline.trim() && primaryText === old.primaryText.trim()) return null;
   return { headline, primaryText };
 }
+
+/**
+ * The photos and videos for the next campaign, up to `max`: ones never used in an ad first, then
+ * the least used; the gallery's own order (then earlier campaigns') breaks ties. A video is always
+ * kept when there is one, since video ads usually reach people most cheaply.
+ */
+export function pickAdMedia(i: { gallery: { id: string; kind: string }[]; previous: { id: string; kind: string }[]; uses: Record<string, number>; max?: number }) {
+  const max = i.max ?? 6;
+  const seen = new Set<string>();
+  const pool = [...i.gallery, ...i.previous].filter((m) => (m.kind === "image" || m.kind === "video") && !seen.has(m.id) && seen.add(m.id));
+  const ranked = pool.map((m, order) => ({ ...m, order, uses: i.uses[m.id] ?? 0 })).sort((a, b) => a.uses - b.uses || a.order - b.order);
+  const pick = ranked.slice(0, max);
+  if (!pick.some((m) => m.kind === "video")) {
+    const v = ranked.find((m) => m.kind === "video");
+    if (v) { if (pick.length >= max) pick[pick.length - 1] = v; else pick.push(v); }
+  }
+  return pick.map((m) => m.id);
+}

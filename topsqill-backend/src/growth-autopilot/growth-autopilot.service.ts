@@ -11,7 +11,8 @@ import { CreativeOpportunityService } from "../competitive-intelligence/creative
 import { AutonomousGrowthService } from "../competitive-intelligence/autonomous-growth.service";
 import { NotificationsService } from "../notifications/notifications.service";
 import { journeySteps } from "./journey";
-import { pickStrategy, pickConcept, autopilotBudget, endEarlyReason, rejectedAdStep, cleanRewrite } from "./plan";
+import { pickStrategy, pickConcept, autopilotBudget, endEarlyReason, rejectedAdStep, cleanRewrite, pickAdMedia } from "./plan";
+import { publicBase } from "../media/storage";
 import { metaCtx } from "../ads/runner";
 import { metaRejectedAds, metaUpdateAdText, metaSetStatus } from "../ads/meta";
 import { logChange } from "../ads/autopilot";
@@ -30,6 +31,9 @@ const MAX_COMPETITORS = 5;
  * fresh angle, and reports weekly. Every step is logged with its reason; it never spends past the
  * monthly limit or the wallet.
  */
+/** The business gallery's size (the Edit page's limit). */
+const MAX_GALLERY = 12;
+
 @Injectable()
 export class GrowthAutopilotService {
   private readonly log = new Logger("autopilot");
@@ -65,6 +69,90 @@ export class GrowthAutopilotService {
       current: live ? { id: live.id, name: live.name, status: live.status, budgetInr: Number(live.budget_inr), spendInr: Number(live.spend_inr), leads: Number(live.leads_count), endsAt: live.ends_at } : null,
       log,
     };
+  }
+
+  /* --------------------------- photos and videos --------------------------- */
+
+  /**
+   * Everything autopilot can show in ads: the business gallery plus what earlier campaigns used,
+   * how often each has run in an ad, which the running ads use, and which the next campaign gets.
+   */
+  private async adMediaPool(businessId: string, ownerId: string) {
+    const [b] = await this.q<Row>("select media_ids from businesses where id = $1", [businessId]);
+    const galleryIds = ((b?.media_ids ?? []) as string[]);
+    const [prev] = await this.q<Row>("select media_ids from campaigns where business_id = $1 and jsonb_array_length(coalesce(media_ids, '[]'::jsonb)) > 0 and status not in ('draft','rejected') order by created_at desc limit 1", [businessId]);
+    const prevIds = ((prev?.media_ids ?? []) as string[]);
+    const all = [...new Set([...galleryIds, ...prevIds])];
+    const rows = all.length ? await this.q<Row>("select * from media where id = any($1) and owner_id = $2 and coalesce(group_name, '') <> 'private'", [all, ownerId]) : [];
+    const byId = new Map(rows.map((r) => [r.id as string, r]));
+    const useRows = await this.q<Row>(`select m as id, count(*)::int as n from campaigns c, jsonb_array_elements_text(coalesce(c.media_ids, '[]'::jsonb)) m
+      where c.business_id = $1 and c.status not in ('draft','rejected') group by m`, [businessId]);
+    const uses = Object.fromEntries(useRows.map((r) => [r.id as string, Number(r.n)]));
+    const runRows = await this.q<Row>("select media_ids from campaigns where business_id = $1 and autopilot and status in ('review','scheduled','active','paused')", [businessId]);
+    const running = new Set(runRows.flatMap((r) => (r.media_ids ?? []) as string[]));
+    const ready = (ids: string[]) => ids.map((id) => byId.get(id)).filter((m): m is Row => !!m && m.status === "ready" && (m.kind === "image" || m.kind === "video")).map((m) => ({ id: m.id as string, kind: m.kind as string }));
+    const next = pickAdMedia({ gallery: ready(galleryIds), previous: ready(prevIds), uses });
+    return { galleryIds, prevIds, byId, uses, running, next };
+  }
+
+  /** The "Photos and videos for your ads" section of the Autopilot page. */
+  async adMedia(userId: string, businessId: string) {
+    await this.business(userId, businessId);
+    const p = await this.adMediaPool(businessId, userId);
+    const base = publicBase();
+    const view = (id: string, inGallery: boolean) => {
+      const m = p.byId.get(id);
+      if (!m || (m.kind !== "image" && m.kind !== "video")) return null;
+      const urls: Record<string, string> = {};
+      for (const [k, v] of Object.entries((m.variants ?? {}) as Record<string, string>)) urls[k] = v.startsWith("http") ? v : `${base}/${v}`;
+      return { id, kind: m.kind as string, status: m.status as string, urls, inGallery, uses: p.uses[id] ?? 0, running: p.running.has(id), next: p.next.includes(id), addedAt: m.created_at };
+    };
+    const gallery = p.galleryIds.map((id) => view(id, true)).filter(Boolean);
+    const fromCampaigns = p.prevIds.filter((id) => !p.galleryIds.includes(id)).map((id) => view(id, false)).filter(Boolean);
+    const photos = [...gallery, ...fromCampaigns].filter((m) => m!.kind === "image" && m!.status === "ready").length;
+    const videos = [...gallery, ...fromCampaigns].filter((m) => m!.kind === "video" && m!.status === "ready").length;
+    const tip = photos + videos === 0 ? "Add at least one photo or video: autopilot can't build a campaign without one."
+      : photos < 2 ? "Add a few photos: with 2 or more, autopilot also runs them as a swipeable carousel ad."
+      : photos + videos < 6 ? "Add a few more so each campaign can show something new."
+      : null;
+    return { gallery, fromCampaigns, max: MAX_GALLERY, room: Math.max(0, MAX_GALLERY - p.galleryIds.length), nextCount: p.next.length, photos, videos, tip };
+  }
+
+  /** Adds uploaded photos/videos to the business gallery (the same one as the Edit page). */
+  async addAdMedia(userId: string, businessId: string, mediaIds: string[]) {
+    const b = await this.business(userId, businessId);
+    const ids = [...new Set(mediaIds)].slice(0, MAX_GALLERY);
+    const ok = ids.length ? (await this.q<Row>("select id from media where id = any($1) and owner_id = $2 and kind in ('image','video') and coalesce(group_name, '') <> 'private'", [ids, userId])).map((r) => r.id as string) : [];
+    const cur = (b.media_ids ?? []) as string[];
+    const next = [...cur, ...ids.filter((id) => ok.includes(id) && !cur.includes(id))];
+    if (next.length > MAX_GALLERY) throw new BadRequestException(`The gallery holds ${MAX_GALLERY} files. Remove one before adding more.`);
+    await this.q("update businesses set media_ids = $2, updated_at = now() where id = $1", [businessId, JSON.stringify(next)]);
+    return this.adMedia(userId, businessId);
+  }
+
+  /** Takes a photo/video out of the gallery (the file itself, and ads already running, are untouched). */
+  async removeAdMedia(userId: string, businessId: string, mediaId: string) {
+    const b = await this.business(userId, businessId);
+    const next = ((b.media_ids ?? []) as string[]).filter((id) => id !== mediaId);
+    await this.q("update businesses set media_ids = $2, updated_at = now() where id = $1", [businessId, JSON.stringify(next)]);
+    return this.adMedia(userId, businessId);
+  }
+
+  /**
+   * When the optimiser has had to freshen a running campaign's text because people are tiring of
+   * the ads, and no new photo or video has been added since it launched, ask for some (weekly).
+   */
+  private async staleVisualsReminder(b: Row, current: Row[]) {
+    for (const c of current) {
+      if (c.status !== "active" || !c.launched_at) continue;
+      const [tired] = await this.q("select 1 from campaign_optimizations where campaign_id = $1 and kind in ('fresh_version','advice_fresh_text') and created_at > now() - interval '7 days' limit 1", [c.id]);
+      if (!tired) continue;
+      const ids = (b.media_ids ?? []) as string[];
+      const [fresh] = ids.length ? await this.q("select 1 from media where id = any($1) and created_at > $2 limit 1", [ids, c.launched_at]) : [];
+      if (fresh) continue;
+      await this.noteOnce(b.id, "needs_new_photos", `People are starting to tire of "${c.name}". Autopilot has freshened the text; new photos or a short video would help most. Add them on the Autopilot page and the next campaign uses them first.`, true, true, 7);
+      return;
+    }
   }
 
   /* --------------------------- campaigns handed over --------------------------- */
@@ -221,6 +309,7 @@ export class GrowthAutopilotService {
           await this.tell(owner, b.id, "Autopilot ended a campaign that wasn't working", why);
         }
       }
+      await this.staleVisualsReminder(b, current);
       return;   // a new campaign starts only once none of its campaigns is running (the next pass)
     }
 
@@ -241,9 +330,8 @@ export class GrowthAutopilotService {
     // 3. Photos: the business's own (Meta needs at least one).
     // The photos and video the business's earlier campaigns used come first (they were approved for
     // ads), then the business profile's own; only ready ones the owner uploaded.
-    const [prevC] = await this.q<Row>("select media_ids from campaigns where business_id = $1 and jsonb_array_length(coalesce(media_ids, '[]'::jsonb)) > 0 order by created_at desc limit 1", [b.id]);
-    const wanted = [...new Set([...((prevC?.media_ids ?? []) as string[]), ...((b.media_ids ?? []) as string[])])];
-    const mediaIds = wanted.length ? (await this.q<Row>("select id from media where id = any($1) and owner_id = $2 and status = 'ready' and kind in ('image','video')", [wanted, owner])).map((m) => m.id as string).slice(0, 6) : [];
+    // Ones never used in an ad come first, so each campaign looks fresh (see pickAdMedia).
+    const mediaIds = (await this.adMediaPool(b.id, owner)).next;
     if (!mediaIds.length) { await this.noteOnce(b.id, "needs_photos", "Waiting: add at least one photo or video to the business profile so the ads have something to show.", false, true); return; }
 
     // 4. Strategy: the best-supported one not used yet (fresh research when there's none).
@@ -381,8 +469,8 @@ export class GrowthAutopilotService {
     await this.q("insert into autopilot_log (id, business_id, campaign_id, kind, note, ok) values ($1,$2,$3,$4,$5,$6)", [randomUUID(), businessId, campaignId, kind, note.slice(0, 600), ok]);
   }
   /** A waiting reason is logged once a day, not on every pass; `notify` also tells the owner once. */
-  private async noteOnce(businessId: string, kind: string, note: string, ok = true, notify = false) {
-    const [prev] = await this.q("select 1 from autopilot_log where business_id = $1 and kind = $2 and created_at > now() - interval '1 day' limit 1", [businessId, kind]);
+  private async noteOnce(businessId: string, kind: string, note: string, ok = true, notify = false, everyDays = 1) {
+    const [prev] = await this.q(`select 1 from autopilot_log where business_id = $1 and kind = $2 and created_at > now() - interval '${Math.max(1, Math.round(everyDays))} days' limit 1`, [businessId, kind]);
     if (prev) return;
     await this.note(businessId, null, kind, note, ok);
     if (notify) {

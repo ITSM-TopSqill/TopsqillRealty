@@ -1,6 +1,6 @@
-import { Body, Controller, Get, Param, Patch, Post } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Param, Patch, Post } from "@nestjs/common";
 import { ApiTags, ApiOperation } from "@nestjs/swagger";
-import { IsBoolean, IsInt, IsOptional, Max, Min } from "class-validator";
+import { ArrayMaxSize, IsArray, IsBoolean, IsInt, IsOptional, IsString, Max, Min } from "class-validator";
 import { Type } from "class-transformer";
 import { GrowthAutopilotService } from "./growth-autopilot.service";
 import { CurrentUser, AuthUser } from "../auth/public.decorator";
@@ -9,6 +9,10 @@ class SetAutopilotDto {
   @IsBoolean() enabled: boolean;
   @IsOptional() @Type(() => Number) @IsInt() @Min(5000) @Max(10_000_000) monthlyInr?: number;
   @IsOptional() @Type(() => Number) @IsInt() @Min(7) @Max(90) days?: number;
+}
+
+class AddMediaDto {
+  @IsArray() @ArrayMaxSize(12) @IsString({ each: true }) mediaIds: string[];
 }
 
 @ApiTags("autopilot")
@@ -24,6 +28,15 @@ export class GrowthAutopilotController {
 
   @Post("campaigns/:campaignId/take-back") @ApiOperation({ summary: "Take a campaign back from autopilot; it keeps running as it is" })
   takeBack(@CurrentUser() u: AuthUser, @Param("campaignId") id: string) { return this.svc.takeBack(u.id, id); }
+
+  @Get(":businessId/media") @ApiOperation({ summary: "Photos and videos autopilot can use in ads: which run now, which the next campaign gets, how often each was used" })
+  media(@CurrentUser() u: AuthUser, @Param("businessId") businessId: string) { return this.svc.adMedia(u.id, businessId); }
+
+  @Post(":businessId/media") @ApiOperation({ summary: "Add uploaded photos/videos to the business gallery for ads" })
+  addMedia(@CurrentUser() u: AuthUser, @Param("businessId") businessId: string, @Body() dto: AddMediaDto) { return this.svc.addAdMedia(u.id, businessId, dto.mediaIds); }
+
+  @Delete(":businessId/media/:mediaId") @ApiOperation({ summary: "Take a photo/video out of the business gallery" })
+  removeMedia(@CurrentUser() u: AuthUser, @Param("businessId") businessId: string, @Param("mediaId") mediaId: string) { return this.svc.removeAdMedia(u.id, businessId, mediaId); }
 
   @Get(":businessId/journey") @ApiOperation({ summary: "Every autopilot step, where it is now and what each step produced" })
   journey(@CurrentUser() u: AuthUser, @Param("businessId") businessId: string) { return this.svc.journey(u.id, businessId); }
