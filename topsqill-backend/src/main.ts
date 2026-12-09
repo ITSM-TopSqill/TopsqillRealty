@@ -78,6 +78,8 @@ async function bootstrap() {
   // (see AutonomousGrowthService.claim), so running more than one API instance never
   // double-runs the same business.
   const autonomousGrowth = app.get(AutonomousGrowthService);
+  // First pass a minute after start too, so frequent deploys never keep pushing it back.
+  setTimeout(() => autonomousGrowth.runDueBusinesses().catch((e) => new Logger("autonomous-growth").error(e.message)), 90_000);
   setInterval(() => autonomousGrowth.runDueBusinesses().catch((e) => new Logger("autonomous-growth").error(e.message)), 15 * 60_000);
   // Autopilot (research → ads → launch → optimise → end losers → report): every 15 minutes, each
   // switched-on business at most every 6 hours, claimed with one UPDATE so instances never double-run it.
