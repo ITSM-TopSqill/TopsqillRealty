@@ -3,6 +3,7 @@ import type { Pool } from "pg";
 import { randomUUID } from "node:crypto";
 import { queryOn, type Q } from "../ads/db";
 import { loadAds } from "../ads/settings";
+import { ledger } from "../ads/ledger";
 import { AdsService } from "../ads/ads.service";
 import { CampaignsService } from "../campaigns/campaigns.service";
 import { CompetitiveStrategyService } from "../competitive-intelligence/competitive-strategy.service";
@@ -116,6 +117,14 @@ export class GrowthAutopilotService {
     const days = Number(b.autopilot_days) || 21;
     const budget = autopilotBudget({ monthlyInr: Number(b.autopilot_monthly_inr) || 10000, days, committedInr: await this.committed(b.id), minCampaignInr: s.minCampaignInr });
     if ("wait" in budget) { await this.noteOnce(b.id, "waiting_budget", `Waiting: ${budget.wait}`); return; }
+
+    // Enough in the wallet? Checked before any ads are written, so a short wallet costs no AI.
+    const needPaise = Math.round(budget.budgetInr * 100 * (1 + s.feePct / 100));
+    const { balancePaise } = await ledger.balance(this.q, owner);
+    if (balancePaise < needPaise) {
+      await this.noteOnce(b.id, "waiting_wallet", `Waiting for money: the next campaign needs ₹${Math.ceil(needPaise / 100).toLocaleString("en-IN")} and the wallet has ₹${Math.floor(balancePaise / 100).toLocaleString("en-IN")} free. Add money and it launches on its own.`, false, true);
+      return;
+    }
 
     // 3. Photos: the business's own (Meta needs at least one).
     // The photos and video the business's earlier campaigns used come first (they were approved for
