@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { clientApi } from "@/lib/api";
 
-type Audience = { id: string; name: string; kind: "customer_list" | "lookalike"; status: string; people: number; error?: string | null; businessId?: string | null };
+type Audience = { id: string; name: string; kind: "customer_list" | "lookalike" | "form_dropoff"; status: string; people: number; error?: string | null; businessId?: string | null };
 type Picked = { include?: string[]; exclude?: string[] };
 
 const STAGES: [string, string][] = [["new", "New"], ["contacted", "Contacted"], ["site_visit", "Visited"], ["negotiation", "In talks"], ["booked", "Bought / booked"], ["lost", "Lost"]];
@@ -80,7 +80,7 @@ export function AudiencePicker({ businessId, value, onChange, editable, property
               </select>
               <span style={{ flex: 1, minWidth: 180 }}>
                 <b>{a.name}</b>
-                <span className="muted"> · {a.kind === "lookalike" ? "lookalike" : `${a.people.toLocaleString("en-IN")} people`} · {a.status === "ready" ? "ready" : a.status === "failed" ? <span className="error">{a.error ?? "failed"}</span> : "Facebook is matching them (up to a few hours)"}</span>
+                <span className="muted"> · {a.kind === "lookalike" ? "lookalike" : a.kind === "form_dropoff" ? "warm: opened your form" : `${a.people.toLocaleString("en-IN")} people`} · {a.status === "ready" ? "ready" : a.status === "failed" ? <span className="error">{a.error ?? "failed"}</span> : "Facebook is matching them (up to a few hours)"}</span>
                 {a.kind === "customer_list" && a.people < minimum && a.status !== "failed" ? <span className="muted"> · under {minimum}: too few for Facebook to show ads to yet</span> : null}
               </span>
               {a.kind === "customer_list" && a.status !== "failed" ? (

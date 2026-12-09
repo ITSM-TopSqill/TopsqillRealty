@@ -34,6 +34,9 @@ export class AudiencesController {
   @Post() @ApiOperation({ summary: "Build a customer list from my leads (hashed) on Facebook" })
   create(@CurrentUser() u: AuthUser, @Body() dto: CreateAudienceDto) { return this.svc.create(u.id, dto); }
 
+  @Post("form-dropoffs/:campaignId") @ApiOperation({ summary: "People who opened a campaign's lead form but didn't send it" })
+  formDropoffs(@CurrentUser() u: AuthUser, @Param("campaignId") id: string) { return this.svc.fromFormDropoffs(u.id, id); }
+
   @Post(":id/lookalike") @ApiOperation({ summary: "People most like this list (1-10% of India)" })
   lookalike(@CurrentUser() u: AuthUser, @Param("id") id: string, @Body() dto: LookalikeDto) { return this.svc.lookalike(u.id, id, dto.ratioPct); }
 

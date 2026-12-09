@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { queryOn, type Q } from "./db";
 import { loadAds } from "./settings";
 import { metaCtx } from "./runner";
-import { hashContact, metaCreateCustomerList, metaAudienceUpload, metaCreateLookalike, metaAudienceStatus, metaDeleteAudience, MetaError } from "./meta";
+import { hashContact, metaCreateFormDropoffs, metaCreateCustomerList, metaAudienceUpload, metaCreateLookalike, metaAudienceStatus, metaDeleteAudience, MetaError } from "./meta";
 
 const STAGES = ["new", "contacted", "site_visit", "negotiation", "booked", "lost"] as const;
 export type AudienceSource = { businessId?: string; stages?: string[]; qualifiedOnly?: boolean; campaignId?: string };
@@ -133,6 +133,28 @@ export class AudiencesService {
     await this.q(`insert into ad_audiences (id, owner_id, business_id, name, kind, source, meta_audience_id, synced_at) values ($1,$2,$3,$4,'lookalike',$5,$6, now())`,
       [newId, userId, o.business_id, name, JSON.stringify({ originId: o.id, ratio }), made.id]);
     return { id: newId };
+  }
+
+  /**
+   * Re-target warm people: everyone who opened this campaign's lead form but didn't send it, as an
+   * audience for the member's next campaigns. Meta fills it from the last 90 days.
+   */
+  async fromFormDropoffs(userId: string, campaignId: string) {
+    const [c] = await this.q("select id, name, business_id from campaigns where id = $1 and owner_id = $2", [campaignId, userId]);
+    if (!c) throw new NotFoundException("Campaign not found.");
+    const [d] = await this.q("select external from campaign_deliveries where campaign_id = $1 and platform = 'meta' and external->>'formId' is not null order by created_at desc limit 1", [campaignId]);
+    const formId = d?.external?.formId as string | undefined;
+    if (!formId) throw new BadRequestException("This campaign has no Facebook/Instagram lead form to build from.");
+    const [dup] = await this.q("select id from ad_audiences where owner_id = $1 and kind = 'form_dropoff' and source->>'formId' = $2 limit 1", [userId, formId]);
+    if (dup) throw new BadRequestException("You already have this audience. Pick it under \"Your own audiences\" in your next campaign.");
+    const ctx = await this.ctx();
+    const name = `Opened the form, didn't send: ${String(c.name).replace(/\s*\(copy\)\s*$/i, "")}`.slice(0, 120);
+    const made = await metaCreateFormDropoffs(ctx, `tsq ${String(c.id).slice(0, 8)} · form drop-offs`, formId)
+      .catch((e) => { throw new BadRequestException(e instanceof MetaError ? e.message : "Couldn't create the audience on Facebook."); });
+    const id = randomUUID();
+    await this.q(`insert into ad_audiences (id, owner_id, business_id, name, kind, source, meta_audience_id, synced_at) values ($1,$2,$3,$4,'form_dropoff',$5,$6, now())`,
+      [id, userId, c.business_id ?? null, name, JSON.stringify({ campaignId, formId }), made.id]);
+    return { id, name };
   }
 
   /** Sends the list again from the current leads (new leads join, removed ones drop out). */

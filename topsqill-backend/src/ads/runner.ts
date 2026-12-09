@@ -9,7 +9,8 @@ import { flushConversions } from "./conversions";
 import { adsSecret } from "./secrets";
 import { metaLaunch, metaCleanupPartial, metaSetStatus, metaUpdateAdText, metaSetBudget, metaUpdateAdset, metaStats, metaAdStates, metaDaily, metaBreakdowns, type MetaCtx, type DailyInsight, type BreakdownInsight } from "./meta";
 import { metaReadBack, compareMeta, type CheckRow } from "./meta-check";
-import { runAutopilot } from "./autopilot";
+import { runAutopilot, logChange } from "./autopilot";
+import { adviceFor } from "./advice";
 import { ctaType } from "./buttons";
 import { metaFields, creativeFeatures } from "../campaigns/advanced";
 import { googleLaunch, googleSetStatus, googleSetBudget, googleStats, googleDaily, googleBreakdowns, type GoogleCtx } from "./google";
@@ -421,10 +422,39 @@ export async function syncCampaign(pool: Pool, campaignId: string, notify?: Noti
         const remainingPaise = Math.max(0, Math.floor((Number(c.hold_paise) - Number(c.charged_paise)) / (1 + fee / 100)));
         const remainingDays = c.ends_at ? Math.max(0, Math.ceil((new Date(c.ends_at).getTime() - Date.now()) / DAY_MS)) : 0;
         const targetCplPaise = Math.round(Number(c.forecast?.costPerLead ?? 0) * 100);
+        const history = await q<{ day: string; impressions: number; clicks: number; leads: number }>(
+          "select to_char(day, 'YYYY-MM-DD') as day, impressions, clicks, leads from campaign_insights_daily where delivery_id = $1 and day < $2 order by day", [d.id, istDay()]);
+        const parts = await q<{ dimension: string; value: string; spend_paise: number; leads: number }>(
+          "select dimension, value, spend_paise, leads from campaign_insight_breakdowns where delivery_id = $1 and dimension in ('age','hour')", [d.id]);
+        const objective = effectiveAdvanced(c.advanced, c.goal).objective ?? "leads";
         await runAutopilot(q, ctx, c, d, {
           housing: !!s.meta.housingCategory && property, lastDaysSpendPaise: days.map((x) => Number(x.spend_paise)), notify, versionStats,
           budget: { targetCplPaise, lastDays: days.map((x) => ({ spendPaise: Number(x.spend_paise), leads: Number(x.leads) })), remainingPaise, remainingDays },
+          totals: { impressions: Number(d.stats?.impressions ?? 0), reach: Number(d.stats?.reach ?? 0), leads: Number(d.stats?.leads ?? 0), spendPaise: Number(d.spend_paise ?? 0) },
+          days: history.map((x) => ({ impressions: Number(x.impressions), clicks: Number(x.clicks) })),
+          ages: parts.filter((x) => x.dimension === "age").map((x) => ({ value: x.value, spendPaise: Number(x.spend_paise), leads: Number(x.leads) })),
+          objective,
         });
+        // Advice, worked out once a day and shown once per campaign.
+        const [fresh] = await q<CampaignRow>("select external from campaign_deliveries where id = $1", [d.id]);
+        const adviceAt = fresh?.external?.adviceAt ? new Date(fresh.external.adviceAt).getTime() : 0;
+        if (Date.now() - adviceAt > DAY_MS) {
+          await q("update campaign_deliveries set external = coalesce(external, '{}'::jsonb) || $2::jsonb where id = $1", [d.id, JSON.stringify({ adviceAt: new Date().toISOString() })]);
+          const [{ n: leadsN, qualified }] = await q<{ n: number; qualified: number }>("select count(*)::int as n, count(*) filter (where qualified)::int as qualified from leads where campaign_id = $1", [campaignId]);
+          const [drop] = await q("select 1 from ad_audiences where owner_id = $1 and kind = 'form_dropoff' and source->>'campaignId' = $2 limit 1", [c.owner_id, campaignId]);
+          const [comp] = await q<{ new7: number; prev7: number }>(`select count(*) filter (where a.first_seen_at > now() - interval '7 days')::int as new7,
+              count(*) filter (where a.first_seen_at <= now() - interval '7 days' and a.first_seen_at > now() - interval '14 days')::int as prev7
+              from competitor_watch_ads a join competitor_watches w on w.id = a.watch_id where w.owner_id = $1`, [c.owner_id]).catch(() => [{ new7: 0, prev7: 0 }]);
+          const seen = new Set((await q<{ kind: string }>("select kind from campaign_optimizations where campaign_id = $1 and kind like 'advice_%'", [campaignId])).map((r) => r.kind));
+          const advice = adviceFor({
+            now: new Date(), leads: leadsN, qualified, formIntent: c.advanced?.leadForm === "intent",
+            hours: parts.filter((x) => x.dimension === "hour").map((x) => ({ value: x.value, leads: Number(x.leads) })),
+            days: history.map((x) => ({ day: x.day, leads: Number(x.leads) })), impressions: Number(d.stats?.impressions ?? 0),
+            launchedAt: c.launched_at ? new Date(c.launched_at) : null, hasDropoffAudience: !!drop, hasLeadForm: !!d.external?.formId,
+            competitorNew7: Number(comp?.new7 ?? 0), competitorPrev7: Number(comp?.prev7 ?? 0), property,
+          });
+          for (const a of advice) if (!seen.has(a.kind)) await logChange(q, campaignId, a.kind, a.note, null);
+        }
       })().catch(() => null);
     }
     spend += Number(d.spend_paise ?? 0); clicks += Number(d.stats?.clicks ?? 0); impressions += Number(d.stats?.impressions ?? 0);

@@ -102,6 +102,16 @@ export function RunAds({ campaignId, budgetInr, days, listingId, listingMediaIds
     finally { setBusy(null); }
   }
 
+  const [warm, setWarm] = useState<string | null>(null);
+  async function buildWarm() {
+    setBusy("warm"); setError("");
+    try {
+      const r = await clientApi<{ name: string }>(`/v1/audiences/form-dropoffs/${campaignId}`, { method: "POST" });
+      setWarm(`Made "${r.name}". Pick it under "Your own audiences" in your next campaign.`);
+    } catch (e) { setError((e as Error).message); }
+    finally { setBusy(null); }
+  }
+
   if (!info) return <section className="card pad" style={{ marginBottom: 16 }}>{error ? <p className="error small">{error}</p> : <p className="muted small">Loading…</p>}</section>;
 
   const s = info.status;
@@ -236,15 +246,29 @@ export function RunAds({ campaignId, budgetInr, days, listingId, listingMediaIds
             </label>
           </div>
         ) : null}
-        {info.optimizations?.length ? (
-          <details style={{ marginTop: 10 }} open={info.optimizations.some((o) => !o.ok)}>
-            <summary className="small" style={{ cursor: "pointer", fontWeight: 700 }}>What Topsqill changed on these ads ({info.optimizations.length})</summary>
+        {info.optimizations?.some((o) => o.kind.startsWith("advice_")) ? (
+          <div style={{ marginTop: 10, padding: "10px 12px", borderRadius: 12, background: "rgba(124,92,255,.07)" }}>
+            <b className="small">💡 Suggestions from your results</b>
             <ul className="small" style={{ margin: "6px 0 0", paddingLeft: 18, display: "grid", gap: 4 }}>
-              {info.optimizations.map((o, i) => (
+              {info.optimizations.filter((o) => o.kind.startsWith("advice_")).map((o, i) => <li key={i}>{o.note}</li>)}
+            </ul>
+          </div>
+        ) : null}
+        {info.optimizations?.some((o) => !o.kind.startsWith("advice_")) ? (
+          <details style={{ marginTop: 10 }} open={info.optimizations.some((o) => !o.ok)}>
+            <summary className="small" style={{ cursor: "pointer", fontWeight: 700 }}>What Topsqill changed on these ads ({info.optimizations.filter((o) => !o.kind.startsWith("advice_")).length})</summary>
+            <ul className="small" style={{ margin: "6px 0 0", paddingLeft: 18, display: "grid", gap: 4 }}>
+              {info.optimizations.filter((o) => !o.kind.startsWith("advice_")).map((o, i) => (
                 <li key={i}><span className="muted">{timeAgo(o.at)}:</span> {o.ok ? "" : "⚠️ "}{o.note}</li>
               ))}
             </ul>
           </details>
+        ) : null}
+        {info.deliveries.some((d) => d.platform === "meta") && ["active", "paused", "completed"].includes(s) ? (
+          <div className="row" style={{ gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 10 }}>
+            <button type="button" className="btn btn-o sm" disabled={!!busy} onClick={buildWarm}>{busy === "warm" ? "Making…" : "🎯 Re-target people who opened the form"}</button>
+            <span className="muted small">{warm ?? "An audience of everyone who opened this ad's form but didn't send it, for your next campaign."}</span>
+          </div>
         ) : null}
         <p className="small muted" style={{ margin: "10px 0 0" }}>
           Leads from these ads arrive on the business&apos;s Leads tab in <Link href="/my-business">My Business</Link> straight away. Spend is charged from your wallet as it happens{info.feePct ? `, plus a ${info.feePct}% service fee` : ""}; results update every 15 minutes.

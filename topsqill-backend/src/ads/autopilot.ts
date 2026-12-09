@@ -168,6 +168,62 @@ export function budgetMove(i: BudgetInput): { kind: "scale_up" | "scale_down" | 
   return null;
 }
 
+/**
+ * Whether the ad has gone stale: the same people have seen it over 3 times, or the share who tap it
+ * fell by 30% from its first days. Returns the reason, or null.
+ */
+export function staleReason(i: { impressions: number; reach: number; days: { impressions: number; clicks: number }[] /* oldest first */ }): string | null {
+  if (i.reach > 0 && i.impressions >= 3000 && i.impressions / i.reach > 3) return `the same people have seen it ${(i.impressions / i.reach).toFixed(1)} times on average`;
+  if (i.days.length >= 6) {
+    const w = (xs: { impressions: number; clicks: number }[]) => { const t = xs.reduce((a, x) => ({ im: a.im + x.impressions, cl: a.cl + x.clicks }), { im: 0, cl: 0 }); return t.im >= 1000 ? t.cl / t.im : null; };
+    const first = w(i.days.slice(0, 3)), last = w(i.days.slice(-3));
+    if (first && last != null && last < first * 0.7) return `taps fell from ${(first * 100).toFixed(1)}% to ${(last * 100).toFixed(1)}% of views`;
+  }
+  return null;
+}
+
+/** After 20 leads, when recent leads cost much more than usual, cap the cost at 1.2x the usual. */
+export function costCapStep(i: { leads: number; spendPaise: number; last3: { spendPaise: number; leads: number }[]; bidStrategy?: string; objective: string }) {
+  if (i.objective === "awareness" || i.bidStrategy === "COST_CAP" || i.leads < 20) return null;
+  const t = i.last3.reduce((a, x) => ({ s: a.s + x.spendPaise, l: a.l + x.leads }), { s: 0, l: 0 });
+  if (i.last3.length < 3 || t.l < 3) return null;
+  const avg = i.spendPaise / i.leads, recent = t.s / t.l;
+  if (recent <= avg * 1.3) return null;
+  const bid = Math.round(avg * 1.2);
+  return { bidPaise: bid, note: `Recent leads cost ${rupees(recent)} against ${rupees(avg)} on average, so a cost cap of ${rupees(bid)} per lead now keeps Meta from overpaying.` };
+}
+
+const AGE_BUCKETS: [string, number, number][] = [["18-24", 18, 24], ["25-34", 25, 34], ["35-44", 35, 44], ["45-54", 45, 54], ["55-64", 55, 64], ["65+", 65, 65]];
+
+/**
+ * Stops showing to the youngest or oldest age group when it has spent at least twice a lead's
+ * expected cost without bringing one, while the others bring leads. Only when the ages are a firm
+ * limit (Meta isn't finding more people) and housing rules don't fix the ages.
+ */
+export function deadAgeStep(i: { ages: { value: string; spendPaise: number; leads: number }[]; targetCplPaise: number; targeting: Record<string, any>; housing: boolean }): Step | null {
+  const t = JSON.parse(JSON.stringify(i.targeting ?? {})) as Record<string, any>;
+  if (i.housing || Number(t.targeting_automation?.advantage_audience ?? 1) !== 0 || t.age_range) return null;
+  const lo = Number(t.age_min ?? 18), hi = Number(t.age_max ?? 65);
+  const inRange = AGE_BUCKETS.filter(([, a, b]) => b >= lo && a <= hi);
+  if (inRange.length < 2) return null;
+  const stat = (k: string) => i.ages.find((x) => x.value === k) ?? { value: k, spendPaise: 0, leads: 0 };
+  const totalLeads = i.ages.reduce((a, x) => a + x.leads, 0);
+  if (totalLeads < 5) return null;
+  const limit = Math.max(i.targetCplPaise, totalLeads ? i.ages.reduce((a, x) => a + x.spendPaise, 0) / totalLeads : 0) * 2;
+  const dead = (k: string) => { const x = stat(k); return x.leads === 0 && x.spendPaise >= limit; };
+  const [yk] = inRange[0], [ok] = inRange[inRange.length - 1];
+  if (dead(yk)) {
+    t.age_min = inRange[1][1];
+    return { kind: "drop_age_group", note: `People aged ${yk} took ${rupees(stat(yk).spendPaise)} and sent no enquiry, so the ads now start at ${t.age_min}.`, body: { targeting: t }, advanced: { ageMin: t.age_min } };
+  }
+  if (dead(ok)) {
+    const prev = inRange[inRange.length - 2];
+    t.age_max = prev[2];
+    return { kind: "drop_age_group", note: `People aged ${ok} took ${rupees(stat(ok).spendPaise)} and sent no enquiry, so the ads now stop at ${t.age_max}.`, body: { targeting: t }, advanced: { ageMax: t.age_max } };
+  }
+  return null;
+}
+
 export type DriftInput = { lifetime: boolean; wantDailyPaise: number; wantEndsAt: Date | null; meta: { daily_budget?: string | number; end_time?: string } };
 
 /** What to put back on Meta (in Topsqill's units), or null when Meta matches. */
@@ -205,6 +261,11 @@ export async function runAutopilot(q: Q, ctx: MetaCtx, c: Row, d: Row, opts: {
   housing: boolean; lastDaysSpendPaise: number[]; notify?: Notify; now?: number;
   versionStats?: Omit<VersionStat, "paused">[];
   budget?: Omit<BudgetInput, "dailyPaise">;
+  /** All-time views and people reached, and the day-by-day numbers (oldest first), for staleness. */
+  totals?: { impressions: number; reach: number; leads: number; spendPaise: number };
+  days?: { impressions: number; clicks: number }[];
+  ages?: { value: string; spendPaise: number; leads: number }[];
+  objective?: string;
 }) {
   const now = opts.now ?? Date.now();
   const adsetId = d.external?.adsetId as string | undefined;
@@ -259,6 +320,48 @@ export async function runAutopilot(q: Q, ctx: MetaCtx, c: Row, d: Row, opts: {
         if (opts.notify) await opts.notify({ userId: c.owner_id, title: "AI adjusted your campaign", body: pick.note, targetType: "campaign", targetId: c.id }).catch(() => null);
         return;
       }
+    }
+    // A stale ad: bring back a paused text version for fresh wording, or ask for a new one.
+    const stale = opts.totals ? staleReason({ impressions: opts.totals.impressions, reach: opts.totals.reach, days: opts.days ?? [] }) : null;
+    if (stale) {
+      const paused = new Set<number>((ext.pausedVersions ?? []) as number[]);
+      const back = (opts.versionStats ?? []).filter((v) => paused.has(v.n)).sort((a, b) => b.clicks / Math.max(b.impressions, 1) - a.clicks / Math.max(a.impressions, 1))[0];
+      const ad = back && ids.find((x) => x.n === back.n);
+      if (ad) {
+        try { await metaSetStatus(ctx, ad.adId, true); } catch (e) { await logChange(q, c.id, "fresh_version", `Wanted to bring back text version ${back.n}, but Meta refused: ${(e as Error).message}`, { n: back.n }, false); return; }
+        paused.delete(back.n);
+        await q("update campaign_deliveries set external = coalesce(external, '{}'::jsonb) || $2::jsonb where id = $1", [d.id, JSON.stringify({ pausedVersions: [...paused].sort() })]);
+        const note = `The ad is getting stale (${stale}), so text version ${back.n} is running again for fresh wording.`;
+        await q("update campaigns set optimized_at = now(), optimize_note = $2, updated_at = now() where id = $1", [c.id, note]);
+        await logChange(q, c.id, "fresh_version", note, { n: back.n });
+        return;
+      }
+      const [prev] = await q<Row>("select 1 from campaign_optimizations where campaign_id = $1 and kind = 'advice_fresh_text' and created_at > now() - interval '7 days' limit 1", [c.id]);
+      if (!prev) {
+        const note = `The ad is getting stale (${stale}). Use "Improve with AI" to write a fresh version, then duplicate the campaign with it.`;
+        await logChange(q, c.id, "advice_fresh_text", note, null);
+        if (opts.notify) await opts.notify({ userId: c.owner_id, title: "Your ad needs fresh wording", body: note, targetType: "campaign", targetId: c.id }).catch(() => null);
+      }
+    }
+    // An age group that only costs money.
+    const age = opts.ages ? deadAgeStep({ ages: opts.ages, targetCplPaise: opts.budget?.targetCplPaise ?? 0, targeting: meta.targeting ?? {}, housing: opts.housing }) : null;
+    if (age) {
+      try { await metaPatchAdset(ctx, adsetId, age.body); } catch (e) { await logChange(q, c.id, age.kind, `Wanted to narrow the ages, but Meta refused: ${(e as Error).message}`, age.body, false); return; }
+      const adv = { ...(c.advanced ?? {}), ...age.advanced } as Row;
+      await q("update campaigns set advanced = $2, optimized_at = now(), optimize_note = $3, updated_at = now() where id = $1", [c.id, JSON.stringify(adv), age.note]);
+      await logChange(q, c.id, age.kind, age.note, age.body);
+      if (opts.notify) await opts.notify({ userId: c.owner_id, title: "AI adjusted your campaign", body: age.note, targetType: "campaign", targetId: c.id }).catch(() => null);
+      return;
+    }
+    // Recent leads much dearer than usual: a cost cap at 1.2x the usual.
+    const cap = opts.totals && opts.budget ? costCapStep({ leads: opts.totals.leads, spendPaise: opts.totals.spendPaise, last3: opts.budget.lastDays.slice(0, 3), bidStrategy: meta.bid_strategy, objective: opts.objective ?? "leads" }) : null;
+    if (cap) {
+      try { await metaPatchAdset(ctx, adsetId, { bid_strategy: "COST_CAP", bid_amount: cap.bidPaise }); } catch (e) { await logChange(q, c.id, "cost_cap", `Wanted to set a cost cap of ${rupees(cap.bidPaise)}, but Meta refused: ${(e as Error).message}`, null, false); return; }
+      const adv = { ...(c.advanced ?? {}), bidStrategy: "cost_cap", costCapInr: Math.round(cap.bidPaise / 100) } as Row;
+      await q("update campaigns set advanced = $2, optimized_at = now(), optimize_note = $3, updated_at = now() where id = $1", [c.id, JSON.stringify(adv), cap.note]);
+      await logChange(q, c.id, "cost_cap", cap.note, { bidPaise: cap.bidPaise });
+      if (opts.notify) await opts.notify({ userId: c.owner_id, title: "AI adjusted your campaign", body: cap.note, targetType: "campaign", targetId: c.id }).catch(() => null);
+      return;
     }
     // Budget: more for a winner (inside what was approved), less for a loser.
     if (lifetime || !opts.budget) return;

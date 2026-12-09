@@ -39,7 +39,7 @@ describe("meta insights readers", () => {
 
   it("reads each audience split with its own call and labels placements", async () => {
     const parts = await metaBreakdowns({ token: "t", version: "v25.0" }, "c1");
-    expect(calls).toHaveLength(5);      // age, gender, placement, region + per-ad (versions)
+    expect(calls).toHaveLength(6);      // age, gender, placement, region, hour + per-ad (versions)
     expect(parts).toContainEqual({ dimension: "age", value: "25-34", spendPaise: 15000, impressions: 1200, clicks: 40, leads: 2 });
     expect(parts).toContainEqual({ dimension: "placement", value: "instagram · story", spendPaise: 7000, impressions: 500, clicks: 10, leads: 0 });
   });

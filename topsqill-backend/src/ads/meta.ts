@@ -353,6 +353,24 @@ export async function metaLaunch(ctx: MetaCtx, ad: MetaAd, onStep?: (ids: Record
     const created = await graph<{ id: string }>(ctx, `${act}/ads`, { body: { name: `${ad.name} · ${label}`.slice(0, 100), adset_id: adset.id, creative: { creative_id: creative.id }, status: "PAUSED" } });
     ids[`adId${n}`] = created.id; adIds.push(created.id); await save();
   }
+  // Video first, photos too: with a video and 2+ photos, the photos run as a carousel version beside
+  // the video ads (first text), so Meta can show each person the format they respond to.
+  if (ad.video && videoId && ad.pictures.length >= 2 && versions.length < 5) {
+    const k = versions.length + 1;
+    const v = versions[0];
+    const carousel = { page_id: ctx.pageId, ...ig, link_data: {
+      message: v.primaryText, link: ad.link, call_to_action: cta, multi_share_end_card: false,
+      child_attachments: ad.pictures.slice(0, 10).map((p, i) => ({ link: ad.link, picture: p, name: i === 0 ? v.headline : v.headline.slice(0, 40), description: ad.description, call_to_action: cta })),
+    } };
+    const creative = await graph<{ id: string }>(ctx, `${act}/adcreatives`, { body: {
+      name: `${ad.name} · photos`.slice(0, 100), object_story_spec: carousel, ...(features ? { degrees_of_freedom_spec: features } : {}),
+    } }).catch(() => null);   // the video ads are what matter; photos are a bonus
+    if (creative) {
+      ids[`creativeId_${k}`] = creative.id; await save();
+      const created = await graph<{ id: string }>(ctx, `${act}/ads`, { body: { name: `${ad.name} · photos, version ${k}`.slice(0, 100), adset_id: adset.id, creative: { creative_id: creative.id }, status: "PAUSED" } }).catch(() => null);
+      if (created) { ids[`adId_${k}`] = created.id; adIds.push(created.id); await save(); }
+    }
+  }
   // Then switch everything on (a test launch leaves it all paused).
   if (!ctx.testLaunch) for (const id of [...adIds, adset.id, campaign.id]) await graph(ctx, id, { body: { status: "ACTIVE" } });
   return ids;
@@ -441,10 +459,11 @@ export async function metaUpdateAdset(ctx: Pick<MetaCtx, "token" | "version">, a
 /** Results so far, all time. Spend comes back in rupees as text. */
 export async function metaStats(ctx: Pick<MetaCtx, "token" | "version">, campaignId: string) {
   const r = await graph<{ data?: InsightRow[] }>(ctx, `${campaignId}/insights`, {
-    query: { fields: "spend,impressions,clicks,actions", date_preset: "maximum" },
+    query: { fields: "spend,impressions,clicks,actions,reach", date_preset: "maximum" },
   });
   const { spendPaise, impressions, clicks, leads } = insightNumbers(r.data?.[0] ?? {});
-  return { spendPaise, impressions, clicks, leads };
+  const reach = Number((r.data?.[0] as { reach?: string } | undefined)?.reach) || 0;
+  return { spendPaise, impressions, clicks, leads, reach };
 }
 
 /**
@@ -479,7 +498,7 @@ function insightNumbers(row: InsightRow) {
 }
 
 export type DailyInsight = { day: string; spendPaise: number; impressions: number; reach: number | null; clicks: number; leads: number };
-export type BreakdownInsight = { dimension: "age" | "gender" | "placement" | "region" | "device" | "ad"; value: string; spendPaise: number; impressions: number; clicks: number; leads: number };
+export type BreakdownInsight = { dimension: "age" | "gender" | "placement" | "region" | "device" | "ad" | "hour"; value: string; spendPaise: number; impressions: number; clicks: number; leads: number };
 
 /** Results per day between two dates (YYYY-MM-DD, inclusive), in the ad account's timezone. */
 export async function metaDaily(ctx: Pick<MetaCtx, "token" | "version">, campaignId: string, since: string, until: string): Promise<DailyInsight[]> {
@@ -494,7 +513,16 @@ const META_BREAKDOWNS: { dimension: BreakdownInsight["dimension"]; breakdowns: s
   { dimension: "gender", breakdowns: "gender", label: (r) => r.gender ?? "unknown" },
   { dimension: "placement", breakdowns: "publisher_platform,platform_position", label: (r) => `${r.publisher_platform ?? "unknown"} · ${r.platform_position ?? "unknown"}` },
   { dimension: "region", breakdowns: "region", label: (r) => r.region ?? "unknown" },
+  // The hour of day in the ad account's time zone (India), e.g. "7 pm", for picking the best hours.
+  { dimension: "hour", breakdowns: "hourly_stats_aggregated_by_advertiser_time_zone", label: (r) => hourLabel((r as Record<string, string>).hourly_stats_aggregated_by_advertiser_time_zone) },
 ];
+
+/** "19:00:00 - 19:59:59" → "7 pm". */
+export function hourLabel(v?: string) {
+  const h = Number(String(v ?? "").slice(0, 2));
+  if (!Number.isFinite(h) || !v) return "unknown";
+  return h === 0 ? "12 am" : h < 12 ? `${h} am` : h === 12 ? "12 pm" : `${h - 12} pm`;
+}
 
 /** All-time results split by age, gender, placement and region - one call each. */
 export async function metaBreakdowns(ctx: Pick<MetaCtx, "token" | "version">, campaignId: string): Promise<BreakdownInsight[]> {
@@ -548,6 +576,20 @@ export function hashContact(c: { phone?: string | null; email?: string | null })
 }
 
 /** A customer-list audience on Topsqill's ad account (empty; people are added with metaAudienceUpload). */
+/**
+ * People who opened a lead form and closed it without sending it (Facebook and Instagram), over up to
+ * the last 90 days: Meta's engagement audience for lead ads.
+ */
+export async function metaCreateFormDropoffs(ctx: MetaCtx, name: string, formId: string, days = 90) {
+  const rule = (type: string) => ({
+    event_sources: [{ id: formId, type }], retention_seconds: Math.min(Math.max(days, 1), 90) * 86400,
+    filter: { operator: "and", filters: [{ field: "event", operator: "eq", value: "lead_generation_dropoff" }] },
+  });
+  return graph<{ id: string }>(ctx, `act_${ctx.adAccountId}/customaudiences`, { body: {
+    name: name.slice(0, 100), prefill: 1, rule: JSON.stringify({ inclusions: { operator: "or", rules: [rule("lead"), rule("ig_lead_generation")] } }),
+  } });
+}
+
 export async function metaCreateCustomerList(ctx: MetaCtx, name: string, description: string) {
   return graph<{ id: string }>(ctx, `act_${ctx.adAccountId}/customaudiences`, { body: {
     name: name.slice(0, 100), subtype: "CUSTOM", customer_file_source: "USER_PROVIDED_ONLY", description: description.slice(0, 100),
