@@ -29,6 +29,8 @@ export type JourneyInput = {
   campaign: null | {
     id: string; name: string; status: string; budgetInr: number; spendInr: number; leads: number;
     launchedAt: string | null; endsAt: string | null; createdAt: string; autoOptimize: boolean;
+    /** The days it was built for (not how long it ran), and why it ended, if it has. */
+    days?: number | null; endReason?: string | null;
     strategy: { label: string; rationale?: string; keyMessage?: string; targetSegment?: string; confidence?: string } | null;
     concept: { angle: string; format?: string; visualConcept?: string } | null;
     headlines: string[]; primaryTexts: string[];
@@ -98,7 +100,7 @@ export function journeySteps(i: JourneyInput): { steps: JourneyStep[]; currentKe
   });
 
   // 5. Money
-  const days = c?.launchedAt && c.endsAt ? Math.max(1, Math.round((new Date(c.endsAt).getTime() - new Date(c.launchedAt).getTime()) / DAY)) : null;
+  const days = c?.days || (c?.launchedAt && c.endsAt ? Math.max(1, Math.round((new Date(c.endsAt).getTime() - new Date(c.launchedAt).getTime()) / DAY)) : null);
   steps.push({
     key: "money", title: "Set money aside",
     state: c && c.status !== "draft" ? "done" : "todo",
@@ -118,6 +120,7 @@ export function journeySteps(i: JourneyInput): { steps: JourneyStep[]; currentKe
     key: "meta", title: "Launch on Facebook and Instagram",
     state: !c || c.status === "draft" ? "todo" : c.status === "review" || (sent && inReview && !approved) ? "active" : sent ? "done" : "active",
     summary: !c || c.status === "draft" ? "Launched as soon as the money is set aside."
+      : c.status === "completed" ? `Launched${c.launchedAt ? ` ${day(c.launchedAt)}` : ""}; ended${c.endsAt ? ` ${day(c.endsAt)}` : ""}${c.endReason ? ` (${c.endReason.replace(/^Ended by you$/, "ended by you").replace(/\.$/, "")})` : ""}.`
       : c.status === "review" ? "Waiting for Topsqill's review; it goes to Meta the moment it's approved."
       : !sent ? "Sending to Meta…"
       : inReview && !approved ? `Launched. Meta is reviewing the ads (usually within 24 hours); they start showing once approved.`
@@ -125,7 +128,7 @@ export function journeySteps(i: JourneyInput): { steps: JourneyStep[]; currentKe
       : "Launched. Meta's review status shows after the next check (within the hour).",
     facts: [
       ...(c?.launchedAt ? [{ label: "Launched", value: day(c.launchedAt) }] : []),
-      ...(c?.endsAt ? [{ label: "Runs until", value: day(c.endsAt) }] : []),
+      ...(c?.endsAt ? [{ label: c.status === "completed" ? "Ended" : "Runs until", value: day(c.endsAt) }] : []),
     ],
     items: ads.filter((a) => a.issues.length).flatMap((a) => a.issues),
     at: c?.launchedAt ?? null,

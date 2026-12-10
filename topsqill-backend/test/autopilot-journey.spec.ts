@@ -54,7 +54,10 @@ describe("build-with-AI pipeline", () => {
     const r = journeySteps({ ...base, failed: { note: "The build stopped: no strategy.", at: "2026-12-09T06:00:00Z" } });
     expect(state(r, "strategy")).toBe("waiting");
   });
-  it("an ended campaign: ready to build another", () => {
-    expect(journeySteps({ ...base, campaign: { ...live, status: "completed" } }).headline).toMatch(/Ready to build another/);
+  it("an ended campaign: ready to build another, with the planned days and why it ended", () => {
+    const r = journeySteps({ ...base, campaign: { ...live, status: "completed", days: 21, endsAt: "2026-12-09T06:30:00Z", endReason: "Ended by you", delivery: null } });
+    expect(r.headline).toMatch(/Ready to build another/);
+    expect(r.steps.find((s) => s.key === "money")!.summary).toBe("₹7,000 set aside for 21 days (about ₹333 a day).");
+    expect(r.steps.find((s) => s.key === "meta")!.summary).toBe("Launched 9 Dec; ended 9 Dec (ended by you).");
   });
 });

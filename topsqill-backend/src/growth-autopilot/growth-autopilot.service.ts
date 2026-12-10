@@ -268,6 +268,7 @@ export class GrowthAutopilotService {
       campaign = {
         id: cur.id, name: cur.name, status: cur.status, budgetInr: Number(cur.budget_inr), spendInr: Number(cur.spend_inr), leads: Number(cur.leads_count),
         launchedAt: cur.launched_at, endsAt: cur.ends_at, createdAt: cur.created_at, autoOptimize: !!cur.auto_optimize,
+        days: cur.days != null ? Number(cur.days) : null, endReason: cur.end_reason ?? null,
         strategy: st ? { label: st.label, rationale: st.rationale, keyMessage: st.keyMessage, targetSegment: st.targetSegment, confidence: st.confidence } : null,
         concept: co ? { angle: co.angle, format: co.format, visualConcept: co.visualConcept } : src.angle ? { angle: src.angle } : null,
         headlines: (cur.creatives?.headlines ?? []).filter(Boolean), primaryTexts: (cur.creatives?.primaryTexts ?? []).filter(Boolean),
