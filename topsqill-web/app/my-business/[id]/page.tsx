@@ -127,12 +127,10 @@ export default async function BusinessDashboard({ params, searchParams }: {
 
       {tab === "leads" ? (
         <>
-          {realty ? (
-            <div className="row" style={{ gap: 8, marginBottom: 12, flexWrap: "wrap" }}>
-              <Link href="/my-business/real-estate/sources" className="btn btn-o sm">Connect lead sources (portals, website, WhatsApp)</Link>
-              <Link href="/customer-intelligence" className="btn btn-o sm">🎯 Customer Intelligence</Link>
-            </div>
-          ) : null}
+          <div className="row" style={{ gap: 8, marginBottom: 12, flexWrap: "wrap" }}>
+            <Link href={`/my-business/${id}/sources`} className="btn btn-o sm">🔌 Lead sources &amp; API (portals, tools, website)</Link>
+            {realty ? <Link href="/customer-intelligence" className="btn btn-o sm">🎯 Customer Intelligence</Link> : null}
+          </div>
           <LeadsOverview token={token} scope={id} kind={kind} openLeadId={sp.lead}
             emptyText={realty
               ? "Enquiries on your properties, from your ads, portals and WhatsApp land here."

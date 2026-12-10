@@ -484,6 +484,8 @@ export const leadActivities = pgTable("lead_activities", {
 export const leadSources = pgTable("lead_sources", {
   id: varchar("id", { length: 36 }).primaryKey(),
   ownerId: varchar("owner_id", { length: 36 }).notNull(),
+  /** The business its leads land on; NULL = the owner's real estate business (older sources). */
+  businessId: varchar("business_id", { length: 36 }),
   source: leadSource("source").notNull(),
   name: varchar("name", { length: 80 }).notNull(),
   config: jsonb("config").$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
@@ -496,6 +498,7 @@ export const leadSources = pgTable("lead_sources", {
 }, (t) => ({
   keyUq: uniqueIndex("lead_sources_key_uq").on(t.ingestKey),
   ownerIdx: index("lead_sources_owner_idx").on(t.ownerId, t.source),
+  businessIdx: index("lead_sources_business_idx").on(t.ownerId, t.businessId),
 }));
 
 export const ingestEvents = pgTable("ingest_events", {

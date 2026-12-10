@@ -1,11 +1,12 @@
-import { Injectable, Inject, NotFoundException, BadRequestException, Logger } from "@nestjs/common";
+import { Injectable, Inject, NotFoundException, BadRequestException, ForbiddenException, UnauthorizedException, Logger } from "@nestjs/common";
 import { randomBytes } from "node:crypto";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, or, sql } from "drizzle-orm";
 import { DB, DB_READ, type Database } from "../db/db.module";
-import { leadSources, ingestEvents } from "../db/schema";
+import { leadSources, ingestEvents, businesses } from "../db/schema";
 import { LeadsService } from "./leads.service";
 import { newId } from "../common/ids";
 import { parseBudget } from "./parse";
+import { realtyBusinessFor } from "../business/realty-business";
 
 type Normalised = {
   name?: string; phone?: string; email?: string; city?: string; locality?: string;
@@ -28,26 +29,72 @@ export class IngestService {
     private readonly leadsSvc: LeadsService,
   ) {}
 
-  async createSource(ownerId: string, source: string, name: string, config: Record<string, unknown> = {}, assignRule = "owner") {
-    const id = newId();
-    const ingestKey = randomBytes(18).toString("base64url");
-    const [row] = await this.db.insert(leadSources).values({
-      id, ownerId, source: source as never, name, config, ingestKey, assignRule,
-    }).returning();
-    // A path, not a full URL: the API does not know its own public address
-    // (staging and production differ), so the web app adds it.
-    return { ...row, webhookUrl: `/v1/ingest/${row.source}/${ingestKey}` };
+  private view(r: typeof leadSources.$inferSelect) {
+    return {
+      id: r.id, businessId: r.businessId, source: r.source, name: r.name, enabled: r.enabled, assignRule: r.assignRule,
+      leadCount: r.leadCount, lastEventAt: r.lastEventAt, createdAt: r.createdAt,
+      // Paths, not full URLs: the API does not know its own public address (staging and production differ), so the web app adds it.
+      webhookUrl: `/v1/ingest/${r.source}/${r.ingestKey}`,
+      apiKey: r.ingestKey,
+    };
   }
 
-  async listSources(ownerId: string) {
-    const rows = await this.read.select().from(leadSources).where(eq(leadSources.ownerId, ownerId)).orderBy(desc(leadSources.createdAt));
-    return {
-      items: rows.map((r) => ({
-        id: r.id, source: r.source, name: r.name, enabled: r.enabled, assignRule: r.assignRule,
-        leadCount: r.leadCount, lastEventAt: r.lastEventAt,
-        webhookUrl: `/v1/ingest/${r.source}/${r.ingestKey}`,
-      })),
-    };
+  private async own(ownerId: string, id: string) {
+    const [src] = await this.read.select().from(leadSources).where(and(eq(leadSources.id, id), eq(leadSources.ownerId, ownerId))).limit(1);
+    if (!src) throw new NotFoundException("That lead source could not be found.");
+    return src;
+  }
+
+  private async ownBusiness(ownerId: string, businessId: string) {
+    const [b] = await this.read.select({ id: businesses.id, name: businesses.name }).from(businesses)
+      .where(and(eq(businesses.id, businessId), eq(businesses.ownerId, ownerId))).limit(1);
+    if (!b) throw new NotFoundException("That business profile could not be found.");
+    return b;
+  }
+
+  async createSource(ownerId: string, source: string, name: string, config: Record<string, unknown> = {}, assignRule = "owner", businessId?: string) {
+    if (businessId) await this.ownBusiness(ownerId, businessId);
+    const ingestKey = randomBytes(18).toString("base64url");
+    const [row] = await this.db.insert(leadSources).values({
+      id: newId(), ownerId, businessId: businessId ?? null, source: source as never, name, config, ingestKey, assignRule,
+    }).returning();
+    return this.view(row);
+  }
+
+  /** All my sources, or one business's (older sources with no business count as the real estate business's). */
+  async listSources(ownerId: string, businessId?: string) {
+    const where = [eq(leadSources.ownerId, ownerId)];
+    if (businessId) {
+      await this.ownBusiness(ownerId, businessId);
+      const re = (await realtyBusinessFor(this.read as never, ownerId, null, false)) === businessId;
+      where.push(re ? or(eq(leadSources.businessId, businessId), isNull(leadSources.businessId))! : eq(leadSources.businessId, businessId));
+    }
+    const rows = await this.read.select().from(leadSources).where(and(...where)).orderBy(desc(leadSources.createdAt));
+    return { items: rows.map((r) => this.view(r)) };
+  }
+
+  async updateSource(ownerId: string, id: string, input: { enabled?: boolean; name?: string; assignRule?: string }) {
+    await this.own(ownerId, id);
+    const set: Partial<typeof leadSources.$inferInsert> = {};
+    if (input.enabled != null) set.enabled = input.enabled;
+    if (input.name?.trim()) set.name = input.name.trim().slice(0, 80);
+    if (input.assignRule) set.assignRule = input.assignRule;
+    const [row] = await this.db.update(leadSources).set(set).where(eq(leadSources.id, id)).returning();
+    return this.view(row);
+  }
+
+  /** A new key; the old one stops working at once (for a key that leaked or a partner you stopped working with). */
+  async rotateKey(ownerId: string, id: string) {
+    await this.own(ownerId, id);
+    const [row] = await this.db.update(leadSources).set({ ingestKey: randomBytes(18).toString("base64url") }).where(eq(leadSources.id, id)).returning();
+    return this.view(row);
+  }
+
+  /** Removes the source (its key stops working); leads it already brought stay on the board. */
+  async removeSource(ownerId: string, id: string) {
+    await this.own(ownerId, id);
+    await this.db.delete(leadSources).where(eq(leadSources.id, id));
+    return { ok: true };
   }
 
   async events(ownerId: string, sourceId: string, limit = 30) {
@@ -56,7 +103,7 @@ export class IngestService {
     if (!src) throw new NotFoundException("That source could not be found.");
     const rows = await this.read.select().from(ingestEvents)
       .where(eq(ingestEvents.sourceId, sourceId)).orderBy(desc(ingestEvents.createdAt)).limit(Math.min(limit, 100));
-    return { items: rows };
+    return { items: rows.map((r) => ({ id: r.id, status: r.status, leadId: r.leadId, error: r.error, at: r.createdAt, payload: r.payload })) };
   }
 
   async handle(sourceKind: string, ingestKey: string, payload: Record<string, unknown>) {
@@ -74,7 +121,7 @@ export class IngestService {
       }
       const assigneeId = await this.pickAssignee(src);
       const { lead, duplicate } = await this.leadsSvc.capture(src.ownerId, {
-        ...data, source: sourceKind, assigneeId,
+        ...data, source: sourceKind, assigneeId, businessId: src.businessId ?? undefined,
         sourceDetail: data.sourceDetail ?? src.name,
       });
       await this.db.update(leadSources)
@@ -88,6 +135,53 @@ export class IngestService {
       // Always answer 200 to the platform, or it will retry forever; the failure is recorded here.
       return { ok: true, error: "recorded" };
     }
+  }
+
+  /* ------------------------------ partner API ------------------------------ */
+
+  private async byKey(key: string | undefined) {
+    if (!key) throw new UnauthorizedException("Send your API key in the X-Api-Key header (or Authorization: Bearer <key>).");
+    const [src] = await this.read.select().from(leadSources).where(eq(leadSources.ingestKey, key)).limit(1);
+    if (!src) throw new UnauthorizedException("That API key isn't valid. Ask the business for a new one.");
+    return src;
+  }
+
+  /** For a partner to check its key: which business and source it delivers to. */
+  async partnerPing(key: string | undefined) {
+    const src = await this.byKey(key);
+    const [b] = src.businessId ? await this.read.select({ name: businesses.name }).from(businesses).where(eq(businesses.id, src.businessId)).limit(1) : [];
+    return { ok: true, source: src.name, business: b?.name ?? null, enabled: src.enabled };
+  }
+
+  /**
+   * The partner API: one lead, or { leads: [...] } up to 50. Unlike the webhooks (which always answer
+   * 200 so platforms don't retry forever), it says plainly what was wrong, so a partner's developer
+   * can fix it: 401 bad key, 403 paused, 400 for a lead with neither a name nor a phone.
+   */
+  async partnerLeads(key: string | undefined, body: Record<string, unknown>) {
+    const src = await this.byKey(key);
+    if (!src.enabled) throw new ForbiddenException("This lead source is paused by the business; leads aren't being accepted.");
+    const list = Array.isArray(body?.leads) ? (body.leads as Record<string, unknown>[]) : [body];
+    if (!list.length) throw new BadRequestException("No leads in the request.");
+    if (list.length > 50) throw new BadRequestException("Send at most 50 leads per request.");
+    const kind = src.source;
+    const results: { index: number; ok: boolean; leadId?: string; duplicate?: boolean; error?: string }[] = [];
+    for (const [index, item] of list.entries()) {
+      const data = item && typeof item === "object" ? this.parse(kind, item as Record<string, unknown>) : null;
+      if (!data || (!data.phone && !data.email) || !data.name) {
+        await this.logEvent(newId(), src.id, "failed", item, null, "Needs a name and a phone or email");
+        results.push({ index, ok: false, error: "Each lead needs a name, and a phone or an email." });
+        continue;
+      }
+      const r = await this.handle(kind, src.ingestKey, item as Record<string, unknown>);
+      results.push(r.leadId ? { index, ok: true, leadId: r.leadId, duplicate: r.duplicate } : { index, ok: false, error: "Couldn't be saved; the business can see why in its delivery log." });
+    }
+    if (!Array.isArray(body?.leads)) {
+      const one = results[0];
+      if (!one.ok) throw new BadRequestException(one.error);
+      return { ok: true, leadId: one.leadId, duplicate: one.duplicate };
+    }
+    return { ok: results.every((r) => r.ok), accepted: results.filter((r) => r.ok).length, results };
   }
 
   /**
@@ -117,7 +211,14 @@ export class IngestService {
       case "portal_magicbricks":
       case "portal_housing": return this.parsePortal(p);
       case "call": return this.parseCall(p);
-      default: return this.parseGeneric(p);
+      default: {
+        // Any other tool (Zbrick, SquareYards, a CRM): whichever field names it uses, plain or portal-style.
+        const g = this.parseGeneric(p), pt = this.parsePortal(p);
+        if (!g && !pt) return null;
+        const out: Normalised = { ...(pt ?? {}) };
+        for (const [k, v] of Object.entries(g ?? {})) if (v != null && v !== "") (out as Record<string, unknown>)[k] = v;
+        return out;
+      }
     }
   }
 
