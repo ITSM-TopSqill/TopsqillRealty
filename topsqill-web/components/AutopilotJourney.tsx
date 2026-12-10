@@ -64,7 +64,7 @@ export function AutopilotJourney({ businessId }: { businessId: string }) {
             {current ? <p className="small" style={{ margin: 0, maxWidth: "70ch" }}>{current.summary}</p> : null}
           </div>
           <div className="small muted" style={{ textAlign: "right" }}>
-            <div>Step {Math.min(doneCount + 1, j.steps.length)} of {j.steps.length}</div>
+            <div>{doneCount >= j.steps.length ? `All ${j.steps.length} steps done` : `Step ${doneCount + 1} of ${j.steps.length}`}</div>
             {updated ? <div>Page updated {when(updated.toISOString())}</div> : null}
           </div>
         </div>

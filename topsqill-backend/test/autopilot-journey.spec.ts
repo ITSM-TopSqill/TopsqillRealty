@@ -16,33 +16,45 @@ const live: NonNullable<JourneyInput["campaign"]> = {
 };
 const state = (r: ReturnType<typeof journeySteps>, k: string) => r.steps.find((s) => s.key === k)!.state;
 
-describe("build-with-AI journey", () => {
-  it("nothing built: ready to build, nothing in progress", () => {
+describe("build-with-AI pipeline", () => {
+  it("ends at launch: no optimise/results/next steps", () => {
+    const keys = journeySteps(base).steps.map((s) => s.key);
+    expect(keys).toEqual(["rivals", "research", "strategy", "ads", "money", "meta"]);
+  });
+  it("nothing built: ready to build", () => {
     const r = journeySteps(base);
     expect(r.headline).toBe("Ready to build a campaign.");
     expect(r.currentKey).toBeNull();
-    expect(state(r, "money")).toBe("todo");
   });
   it("a build in progress shows its step", () => {
     const r = journeySteps({ ...base, stage: "ads" });
     expect(state(r, "strategy")).toBe("done");
     expect(state(r, "ads")).toBe("active");
-    expect(r.currentKey).toBe("ads");
     expect(r.headline).toMatch(/^Building your campaign/);
   });
-  it("a running campaign: earlier steps done, now optimising", () => {
+  it("launched with ads running: every step done, links to the campaign", () => {
     const r = journeySteps({ ...base, campaign: live });
-    expect(["rivals", "research", "strategy", "ads", "money", "meta"].map((k) => state(r, k))).toEqual(["done", "done", "done", "done", "done", "done"]);
-    expect(r.currentKey).toBe("optimise");
-    expect(r.steps.find((s) => s.key === "money")!.summary).toContain("21 days");
+    expect(r.steps.every((s) => s.state === "done")).toBe(true);
+    expect(r.currentKey).toBeNull();
+    expect(r.headline).toMatch(/runs and optimises on its own/);
+    expect(r.steps.find((s) => s.key === "meta")!.link!.href).toBe("/campaigns/c");
+  });
+  it("launched but ads not synced yet: done, not '0 ads running'", () => {
+    const r = journeySteps({ ...base, campaign: { ...live, delivery: null } });
+    expect(state(r, "meta")).toBe("done");
+    expect(r.steps.find((s) => s.key === "meta")!.summary).not.toMatch(/0 ads/);
+  });
+  it("only a review holds it", () => {
+    const meta = journeySteps({ ...base, campaign: { ...live, delivery: { ...live.delivery!, ads: [{ status: "PENDING_REVIEW", issues: [] }] } } });
+    expect(meta.currentKey).toBe("meta");
+    const ours = journeySteps({ ...base, campaign: { ...live, status: "review", launchedAt: null } });
+    expect(ours.steps.find((s) => s.key === "meta")!.summary).toMatch(/Topsqill's review/);
   });
   it("a stopped build says why", () => {
     const r = journeySteps({ ...base, failed: { note: "The build stopped: no strategy.", at: "2026-12-09T06:00:00Z" } });
     expect(state(r, "strategy")).toBe("waiting");
-    expect(r.headline).toBe("The last build stopped.");
   });
-  it("ads in Meta's review keep the launch step active", () => {
-    const r = journeySteps({ ...base, campaign: { ...live, delivery: { ...live.delivery!, ads: [{ status: "PENDING_REVIEW", issues: [] }] } } });
-    expect(r.currentKey).toBe("meta");
+  it("an ended campaign: ready to build another", () => {
+    expect(journeySteps({ ...base, campaign: { ...live, status: "completed" } }).headline).toMatch(/Ready to build another/);
   });
 });

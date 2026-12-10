@@ -1,6 +1,7 @@
 /**
- * Autopilot's journey for one business, as steps a person can follow: where it is now, and what
- * each step produced. Pure: the service gathers the facts, this turns them into steps.
+ * The "Build with AI" pipeline for one business, research to launch, as steps a person can follow:
+ * where the build is now and what each step produced. It ends at launch; after that each campaign
+ * is watched and optimised on its own (its campaign page). Pure: the service gathers the facts, this turns them into steps.
  */
 export type StepState = "done" | "active" | "waiting" | "todo";
 export type JourneyStep = {
@@ -106,85 +107,54 @@ export function journeySteps(i: JourneyInput): { steps: JourneyStep[]; currentKe
     link: { label: "Wallet", href: "/wallet" },
   });
 
-  // 6. Meta
+  // 6. Launch: the build's last step. Only a review can hold it; after launch the campaign runs on
+  // its own (AI optimisation, results, rejected-ad rewrites), shown on its own campaign page.
   const ads = c?.delivery?.ads ?? [];
   const approved = ads.filter((a) => a.status === "ACTIVE").length;
   const rejected = ads.filter((a) => a.status === "DISAPPROVED").length;
   const inReview = ads.filter((a) => /PENDING|IN_PROCESS|REVIEW/.test(a.status)).length;
-  const launched = !!c?.delivery && ["live", "paused"].includes(c.delivery.status);
+  const sent = !!c && !!c.launchedAt && c.status !== "review" && c.status !== "draft";
   steps.push({
-    key: "meta", title: "Launch on Meta",
-    state: !c || c.status === "draft" ? "todo" : c.status === "review" ? "active" : launched ? (inReview ? "active" : "done") : "active",
-    summary: !c || c.status === "draft" ? "Launched on Facebook and Instagram once the money is set aside."
-      : c.status === "review" ? "Waiting for Topsqill's review."
-      : launched ? `${approved} ad${approved === 1 ? "" : "s"} running${inReview ? `, ${inReview} in Meta's review` : ""}${rejected ? `, ${rejected} turned down (being rewritten)` : ""}.`
-      : `Sending to Meta (${c.delivery?.status ?? "starting"}).`,
+    key: "meta", title: "Launch on Facebook and Instagram",
+    state: !c || c.status === "draft" ? "todo" : c.status === "review" || (sent && inReview && !approved) ? "active" : sent ? "done" : "active",
+    summary: !c || c.status === "draft" ? "Launched as soon as the money is set aside."
+      : c.status === "review" ? "Waiting for Topsqill's review; it goes to Meta the moment it's approved."
+      : !sent ? "Sending to Meta…"
+      : inReview && !approved ? `Launched. Meta is reviewing the ads (usually within 24 hours); they start showing once approved.`
+      : ads.length ? `Launched: ${approved} ad${approved === 1 ? "" : "s"} running${inReview ? `, ${inReview} in Meta's review` : ""}${rejected ? `, ${rejected} turned down and being rewritten` : ""}.`
+      : "Launched. Meta's review status shows after the next check (within the hour).",
     facts: [
       ...(c?.launchedAt ? [{ label: "Launched", value: day(c.launchedAt) }] : []),
-      ...(c?.endsAt ? [{ label: "Ends", value: day(c.endsAt) }] : []),
+      ...(c?.endsAt ? [{ label: "Runs until", value: day(c.endsAt) }] : []),
     ],
     items: ads.filter((a) => a.issues.length).flatMap((a) => a.issues),
     at: c?.launchedAt ?? null,
-  });
-
-  // 7. Optimise
-  steps.push({
-    key: "optimise", title: "Optimise every hour",
-    state: launched && c?.status === "active" ? "active" : c?.status === "completed" ? "done" : "todo",
-    summary: launched ? (c!.changeCount ? `${c!.changeCount} change${c!.changeCount > 1 ? "s" : ""} made so far.` : "Watching; no change needed yet (Meta's learning phase comes first).") : "Starts once the ads are live.",
-    facts: c?.delivery?.checkedAt ? [{ label: "Last check", value: new Date(c.delivery.checkedAt).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" }) }] : [],
-    items: c?.changes.map((x) => `${day(x.at)}: ${x.note}`),
-  });
-
-  // 8. Results
-  const d = c?.delivery;
-  const cpl = c && c.leads ? c.spendInr / c.leads : null;
-  steps.push({
-    key: "results", title: "Bring enquiries",
-    state: !launched ? "todo" : c!.leads ? "done" : "active",
-    summary: !launched ? "Results show here once the ads run." : c!.leads ? `${c!.leads} enquir${c!.leads > 1 ? "ies" : "y"} for ${inr(c!.spendInr)}.` : `No enquiries yet; ${inr(c!.spendInr)} spent.`,
-    facts: launched && d ? [
-      { label: "Spent", value: `${inr(c!.spendInr)} of ${inr(c!.budgetInr)}` },
-      { label: "Seen", value: `${d.impressions.toLocaleString("en-IN")} times${d.reach ? ` by ${d.reach.toLocaleString("en-IN")} people` : ""}` },
-      { label: "Clicks", value: d.clicks.toLocaleString("en-IN") },
-      { label: "Enquiries", value: String(c!.leads) },
-      ...(cpl ? [{ label: "Per enquiry", value: inr(cpl) }] : []),
-    ] : [],
-    link: c ? { label: "Open the campaign", href: `/campaigns/${c.id}` } : undefined,
-  });
-
-  // 9. When it ends
-  const daysIn = c?.launchedAt ? Math.floor((i.now.getTime() - new Date(c.launchedAt).getTime()) / DAY) : 0;
-  steps.push({
-    key: "next", title: "When it ends",
-    state: "todo",
-    summary: !c ? "Each build is one campaign. When it ends you'll get how it did, and you decide whether to build the next."
-      : `Day ${Math.min(daysIn + 1, days ?? daysIn + 1)}${days ? ` of ${days}` : ""}. It runs to ${c.endsAt ? day(c.endsAt) : "the end"}; then you'll get how it did and can build the next one.`,
-    facts: [],
+    link: c && sent ? { label: "Open the campaign: optimisation and results →", href: `/campaigns/${c.id}` } : undefined,
   });
 
   // A build in progress: steps before its stage are done, its stage is active.
-  if (i.stage && !live) {
+  if (i.stage) {
     const order = ["strategy", "ads", "money", "meta"];
     const at = i.stage === "launch" ? 2 : order.indexOf(i.stage);
-    order.forEach((k, n) => { const st = steps.find((x) => x.key === k)!; st.state = n < at ? "done" : n === at ? "active" : "todo"; });
+    order.forEach((k, n) => {
+      const st = steps.find((x) => x.key === k)!;
+      st.state = n < at ? "done" : n === at ? "active" : "todo";
+      if (n >= at) { st.summary = n === at ? "Working on it now…" : "Next."; st.facts = []; st.items = undefined; st.link = k === "money" ? st.link : undefined; }
+    });
     if (i.stage === "launch") steps.find((x) => x.key === "meta")!.state = "active";
   }
   // The last build stopped: say so on the step it was building.
-  if (!live && !i.stage && i.failed) {
+  else if (i.failed) {
     const st = steps.find((x) => x.key === "strategy")!;
     st.state = "waiting"; st.summary = i.failed.note; st.at = i.failed.at;
-  }
-  // Without a running campaign, the steps after research describe the next build.
-  if (!live && !i.stage && c) for (const k of ["strategy", "ads", "money", "meta", "optimise", "results"]) {
-    const st = steps.find((x) => x.key === k)!;
-    if (st.state !== "waiting") st.state = "todo";
   }
 
   const current = steps.find((x) => x.state === "waiting") ?? steps.find((x) => x.state === "active") ?? null;
   const headline = i.stage ? `Building your campaign: ${current?.title.toLowerCase() ?? "working"}…`
-    : live ? (current ? `Now: ${current.title.toLowerCase()}.` : "Running.")
     : i.failed ? "The last build stopped."
+    : current?.key === "meta" ? (c?.status === "review" ? "Built. Waiting for review." : "Built and launched. Meta is reviewing the ads.")
+    : c && !live ? `The last build${c.launchedAt ? ` (launched ${day(c.launchedAt)})` : ""} has ended. Ready to build another.`
+    : c && sent ? `Built and launched${c.launchedAt ? ` on ${day(c.launchedAt)}` : ""}. It now runs and optimises on its own.`
     : "Ready to build a campaign.";
   return { steps, currentKey: current?.key ?? null, headline };
 }
