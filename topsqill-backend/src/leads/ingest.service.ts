@@ -122,7 +122,8 @@ export class IngestService {
       const assigneeId = await this.pickAssignee(src);
       const { lead, duplicate } = await this.leadsSvc.capture(src.ownerId, {
         ...data, source: sourceKind, assigneeId, businessId: src.businessId ?? undefined,
-        sourceDetail: data.sourceDetail ?? src.name,
+        // Always name the partner first (the board shows where a lead came from), then their own detail (project, campaign).
+        sourceDetail: (data.sourceDetail && data.sourceDetail !== src.name ? `${src.name} · ${data.sourceDetail}` : src.name).slice(0, 120),
       });
       await this.db.update(leadSources)
         .set({ lastEventAt: new Date(), leadCount: sql`${leadSources.leadCount} + 1` })
