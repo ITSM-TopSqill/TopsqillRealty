@@ -45,7 +45,7 @@ const schema = z.object({
   SMTP_PASS: z.string().optional(),
   EMAIL_FROM: z.string().optional(),
   // The website's address, for links in alert emails.
-  WEB_URL: z.string().default("https://topsqill.ai"),            // e.g. "Topsqill.ai <no-reply@topsqill.ai>"
+  WEB_URL: z.string().default("https://topsqill.tech"),
   // Meta signs every lead-ads and WhatsApp webhook with the app secret. In
   // production, webhooks are refused outright until this is set.
   META_APP_SECRET: z.string().optional(),

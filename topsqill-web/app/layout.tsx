@@ -4,7 +4,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: { default: "Topsqill.ai | The real estate network", template: "%s | Topsqill.ai" },
   description: "Dealers, builders, buyers and owners doing real estate together. Verified listings, buyer requirements, leads and AI tools.",
-  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "https://topsqill.ai"),
+  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "https://topsqill.tech"),
   openGraph: { siteName: "Topsqill.ai", type: "website", locale: "en_IN" },
   robots: { index: true, follow: true },
 };

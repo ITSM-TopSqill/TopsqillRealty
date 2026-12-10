@@ -17,7 +17,7 @@ export class FetchError extends Error {}
 
 export type Fetched = { url: string; status: number; contentType: string; body: Buffer };
 
-const UA = "Mozilla/5.0 (compatible; TopsqillBot/1.0; +https://topsqill.ai/bot)";
+const UA = "Mozilla/5.0 (compatible; TopsqillBot/1.0; +https://topsqill.tech/bot)";
 
 /** True for loopback, private, link-local, CGNAT, multicast and other non-public addresses. */
 export function isPrivateAddress(ip: string): boolean {

@@ -64,7 +64,7 @@ export class MediaInboxService {
       if (!from) continue;
       const [member] = await this.read.select({ id: users.id }).from(users).where(eq(users.phone, from)).limit(1);
       if (!member) {
-        await this.reply(from, "Hi! To add photos and videos to Topsqill, first sign in at topsqill.ai with this WhatsApp number, then send them here again.");
+        await this.reply(from, "Hi! To add photos and videos to Topsqill, first sign in at topsqill.tech with this WhatsApp number, then send them here again.");
         continue;
       }
       const item = m.type === "image" ? m.image : m.type === "video" ? m.video

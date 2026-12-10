@@ -100,7 +100,7 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
     "@type": "RealEstateListing",
     name: listing.title,
     description: listing.description ?? undefined,
-    url: `${process.env.NEXT_PUBLIC_SITE_URL ?? "https://topsqill.ai"}/listings/${listing.id}`,
+    url: `${process.env.NEXT_PUBLIC_SITE_URL ?? "https://topsqill.tech"}/listings/${listing.id}`,
     image: imageUrl(listing.cover, "large") ?? undefined,
     datePosted: listing.publishedAt ?? undefined,
     address: { "@type": "PostalAddress", addressLocality: listing.locality, addressRegion: listing.city, addressCountry: "IN" },

@@ -192,7 +192,7 @@ export async function siteReadiness(): Promise<CheckItem[]> {
   return [ok
     ? { key: "general.site", group: "general", label: "Ad links", state: "ok", detail: `Ads and lead forms link to ${base}` }
     : { key: "general.site", group: "general", label: "Ad links", state: "fail", detail: `Ads and the lead form's privacy link would point to ${base}, which doesn't open`,
-      fix: "Set WEB_URL in the server's .env to the live site (for example https://topsqill-realty.vercel.app) and restart." }];
+      fix: "Set WEB_URL in the server's .env to the live site (for example https://topsqill.tech) and restart." }];
 }
 
 export async function readinessReport(q: Q, s: AdsSettings, metaC: MetaCtx | null, googleC: GoogleCtx | null) {

@@ -44,7 +44,7 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
     : (ads?.photos ?? []).map((p) => ({ kind: p.kind as "image" | "video", url: p.url ?? (p.kind === "image" ? p.thumb : null) }));
   // The address buyers actually land on: this site's own (ads are built from the same address on launch).
   const h = await headers();
-  const site = process.env.NEXT_PUBLIC_SITE_URL ?? `https://${h.get("x-forwarded-host") ?? h.get("host") ?? "topsqill.ai"}`;
+  const site = process.env.NEXT_PUBLIC_SITE_URL ?? `https://${h.get("x-forwarded-host") ?? h.get("host") ?? "topsqill.tech"}`;
   const adLink = c.listingId ? `${site}/listings/${c.listingId}` : c.businessListingId ? `${site}/business-listings/${c.businessListingId}` : c.link || site;
   const p = c.plan, cr = c.creatives ?? {}, f = c.forecast;
   // Real per-day results exist only once a campaign has been launched.

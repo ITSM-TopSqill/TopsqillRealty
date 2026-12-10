@@ -47,7 +47,7 @@ export async function readyPlatforms(q: Q) {
 }
 
 type CampaignRow = Record<string, any>;
-const webUrl = () => (process.env.WEB_URL ?? "https://topsqill.ai").replace(/\/$/, "");
+const webUrl = () => (process.env.WEB_URL ?? "https://topsqill.tech").replace(/\/$/, "");
 
 /** Creates the campaign on each chosen platform that isn't live yet. One platform failing never stops the others. */
 export async function launchCampaign(pool: Pool, campaignId: string) {

@@ -45,7 +45,8 @@ async function bootstrap() {
   await app.register(import("@fastify/compress"), { encodings: ["br", "gzip"], threshold: 1024 });
 
   app.enableCors({
-    origin: isProd() ? [/\.topsqill\.ai$/] : true,
+    // The site (topsqill.tech and its subdomains, the older topsqill.ai) and Vercel previews.
+    origin: isProd() ? [/^https:\/\/([a-z0-9-]+\.)*topsqill\.(tech|ai)$/, /^https:\/\/topsqill-[a-z0-9-]+\.vercel\.app$/] : true,
     credentials: true,
     // The default list stops at POST, which blocked uploads (PUT) and edits (PATCH).
     methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"],

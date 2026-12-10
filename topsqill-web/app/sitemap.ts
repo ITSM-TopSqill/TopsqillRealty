@@ -6,7 +6,7 @@ import type { Listing, Job, Paged } from "@/lib/types";
 export const revalidate = 3600;
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const base = process.env.NEXT_PUBLIC_SITE_URL ?? "https://topsqill.ai";
+  const base = process.env.NEXT_PUBLIC_SITE_URL ?? "https://topsqill.tech";
   const [listings, jobs] = await Promise.all([
     api<Paged<Listing>>("/v1/listings?limit=50", { revalidate: 3600 }).catch(() => ({ items: [], nextCursor: null })),
     api<Paged<Job>>("/v1/jobs?limit=50", { revalidate: 3600 }).catch(() => ({ items: [], nextCursor: null })),
