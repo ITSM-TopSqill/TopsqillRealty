@@ -236,7 +236,8 @@ export class GrowthAutopilotService {
   /** Every step autopilot goes through, where it is now and what each step produced (the Autopilot page). */
   async journey(userId: string, businessId: string) {
     const b = await this.business(userId, businessId);
-    const [cur] = await this.q<Row>(`select * from campaigns where business_id = $1 and autopilot and status in ('review','scheduled','active','paused') order by created_at desc limit 1`, [businessId]);
+    // The latest build, running or ended: the steps show what it produced.
+    const [cur] = await this.q<Row>(`select * from campaigns where business_id = $1 and autopilot and status <> 'draft' order by created_at desc limit 1`, [businessId]);
     const [rivals, [run], waitRows, wallet, past] = await Promise.all([
       this.q<Row>("select name from competitors where owner_id = $1 and status = 'accepted' order by updated_at desc limit 10", [userId]),
       this.q<Row>("select * from autonomous_growth_runs where business_id = $1 order by created_at desc limit 1", [businessId]),
