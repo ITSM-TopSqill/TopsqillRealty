@@ -15,7 +15,7 @@ async function bootstrap() {
     // Fastify handles roughly twice the requests per second of Express on the same CPU.
     // Trust only the proxies we know sit in front of us (a number of hops, not
     // `true`), so a client-supplied X-Forwarded-For cannot choose `req.ip`.
-    new FastifyAdapter({ trustProxy: env.TRUST_PROXY_HOPS || false, bodyLimit: 2 * 1024 * 1024, disableRequestLogging: true }),
+    new FastifyAdapter({ trustProxy: env.TRUST_PROXY_HOPS ? (_addr: string, hop: number) => hop < env.TRUST_PROXY_HOPS : false, bodyLimit: 2 * 1024 * 1024, disableRequestLogging: true }),
     // Keeps the exact request bytes on `req.rawBody`: Meta signs webhooks over
     // the raw body, which re-serialising the parsed JSON does not reproduce.
     { bufferLogs: true, rawBody: true },
