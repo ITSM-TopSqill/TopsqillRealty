@@ -1,35 +1,30 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getUser } from "@/lib/session";
 import { Shell } from "@/components/Shell";
-import { CompetitiveIntelligenceWorkspace } from "@/components/CompetitiveIntelligenceWorkspace";
-import { RivalAdLog } from "@/components/RivalAdLog";
+import { CompetitiveGrowthDashboard } from "@/components/CompetitiveGrowthDashboard";
+import { marketTab } from "@/lib/market-tabs";
 
-export const metadata = { title: "Competitive Intelligence" };
+export const metadata = { title: "Market Intelligence" };
 export const dynamic = "force-dynamic";
 
-export default async function CompetitiveIntelligencePage() {
+/**
+ * One place for competitive and market intelligence. It used to be three pages; /competitive-dashboard
+ * and /market-strategy now redirect here, to the matching tab (?tab=).
+ */
+export default async function MarketIntelligencePage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const user = await getUser();
-  if (!user) redirect("/signin?next=/competitive-intelligence");
+  const tab = marketTab((await searchParams).tab);
+  if (!user) redirect(`/signin?next=${encodeURIComponent(`/competitive-intelligence?tab=${tab}`)}`);
 
   return (
     <Shell user={user} current="/my-business">
-      <Link href="/campaigns" className="small muted">← Campaigns</Link>
-      <h1 style={{ fontSize: 26, margin: "6px 0" }}>Competitive Intelligence</h1>
-      <p className="muted small" style={{ marginBottom: 16, maxWidth: "70ch" }}>
-        Track competitors by hand or from AI suggestions grounded in your business profile, then log the rival ads you see. Meta&apos;s public Ad Library search below only lists ordinary ads shown in the UK or EU,
-        so for India, note rivals&apos; ads by hand. Google Ads Transparency Center, TikTok Creative Center and LinkedIn&apos;s ad library
-        aren&apos;t covered - no public API for them, and this build doesn&apos;t scrape.
-        Shows real ad text, how long each has run, and an AI creative-strategy breakdown - never a competitor&apos;s CTR, ROAS, spend or sales, since that data isn&apos;t available from this source.
-        Below that, fetch a competitor&apos;s real landing page for a structured read of its messaging, offers, CTAs and trust signals.
+      <h1 style={{ fontSize: 26, margin: "6px 0" }}>Market Intelligence</h1>
+      <p className="muted small" style={{ marginBottom: 16, maxWidth: "72ch" }}>
+        Watch your competitors and their ads, find the gaps in your market, and turn them into strategies and ad ideas. Rivals&apos; spend and
+        results are never shown, because they aren&apos;t public. Every opportunity and strategy is reviewed one at a time; nothing here
+        launches a campaign on its own.
       </p>
-      <RivalAdLog />
-      <CompetitiveIntelligenceWorkspace />
-      <p style={{ marginTop: 16 }}>
-        <Link href="/market-strategy">Find market-gap opportunities &amp; strategies →</Link>
-        {" · "}
-        <Link href="/competitive-dashboard">See everything on the dashboard →</Link>
-      </p>
+      <CompetitiveGrowthDashboard key={tab} initialTab={tab} />
     </Shell>
   );
 }

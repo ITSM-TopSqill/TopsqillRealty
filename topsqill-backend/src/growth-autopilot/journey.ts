@@ -54,9 +54,9 @@ export function journeySteps(i: JourneyInput): { steps: JourneyStep[]; currentKe
   steps.push({
     key: "rivals", title: "Watch your rivals",
     state: i.rivals.length ? "done" : "waiting",
-    summary: i.rivals.length ? `Tracking ${i.rivals.length} rival${i.rivals.length > 1 ? "s" : ""}.` : "No rivals accepted yet: accept at least one on Competitive Intelligence.",
+    summary: i.rivals.length ? `Tracking ${i.rivals.length} rival${i.rivals.length > 1 ? "s" : ""}.` : "No rivals accepted yet: accept at least one on Market Intelligence → Competitors & ads.",
     facts: [], items: i.rivals,
-    link: { label: "Competitive Intelligence", href: "/competitive-intelligence" },
+    link: { label: "Market Intelligence: competitors", href: "/competitive-intelligence?tab=rivals" },
   });
 
   // 2. Research
@@ -74,7 +74,7 @@ export function journeySteps(i: JourneyInput): { steps: JourneyStep[]; currentKe
       ...(nextResearch ? [{ label: "Next run", value: day(nextResearch) }] : []),
     ],
     at: i.research?.at ?? null,
-    link: { label: "Market Gap & Strategy", href: "/market-strategy" },
+    link: { label: "Market Intelligence: gaps & strategy", href: "/competitive-intelligence?tab=strategy" },
   });
 
   // 3. Strategy

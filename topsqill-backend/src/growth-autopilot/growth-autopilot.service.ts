@@ -318,7 +318,7 @@ export class GrowthAutopilotService {
     const { balancePaise } = await ledger.balance(this.q, userId);
     if (balancePaise < needPaise) throw new BadRequestException(`This needs ₹${Math.ceil(needPaise / 100).toLocaleString("en-IN")} in the wallet (budget plus Topsqill's fee); it has ₹${Math.floor(balancePaise / 100).toLocaleString("en-IN")} free. Add money or lower the budget.`);
     const [{ n: rivals }] = await this.q<{ n: number }>("select count(*)::int as n from competitors where owner_id = $1 and status = 'accepted'", [userId]);
-    if (!rivals) throw new BadRequestException("Accept at least one competitor on Competitive Intelligence first, so the ads are built against real rivals.");
+    if (!rivals) throw new BadRequestException("Accept at least one competitor on Market Intelligence (Competitors & ads) first, so the ads are built against real rivals.");
     const mediaIds = (await this.adMediaPool(businessId, userId)).next;
     if (!mediaIds.length) throw new BadRequestException("Add at least one photo or video first (Photos and videos for your ads, on the Autopilot page).");
 

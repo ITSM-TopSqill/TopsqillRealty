@@ -26,7 +26,7 @@ export default async function CampaignsPage() {
         <div className="row" style={{ gap: 8 }}>
           <Link href="/command-centre" className="btn btn-o" title="One view across campaigns, AI activity, approvals and integrations">📊 Command Centre</Link>
           <Link href="/campaigns/insights" className="btn btn-o">✨ Insights</Link>
-          <Link href="/competitive-intelligence" className="btn btn-o" title="Search Meta's public Ad Library">🔍 Competitors</Link>
+          <Link href="/competitive-intelligence?tab=rivals" className="btn btn-o" title="Search Meta's public Ad Library">🔍 Competitors</Link>
           <Link href="/my-business" className="btn btn-o" title="Marketing for something other than real estate">🏢 Business</Link>
           <Link href="/campaigns/new" className="btn btn-ai">+ New campaign</Link>
         </div>

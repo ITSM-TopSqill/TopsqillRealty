@@ -57,23 +57,23 @@ export function CompetitiveDashboardView() {
 
       {data ? (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(220px,1fr))", gap: 12 }}>
-          <StatCard title="Competitors" href="/competitive-intelligence"
+          <StatCard title="Competitors" href="/competitive-intelligence?tab=rivals"
             lines={[
               `${data.competitors.total} tracked`,
               `${data.competitors.accepted} accepted`,
               `${data.competitors.suggested} suggested (pending review)`,
               `${data.competitors.rejected} rejected`,
             ]} />
-          <StatCard title="Ad &amp; creative research" href="/competitive-intelligence"
+          <StatCard title="Ad &amp; creative research" href="/competitive-intelligence?tab=rivals"
             lines={[`${data.creativeAnalyses.total} analyses saved`]} />
-          <StatCard title="Landing page intelligence" href="/competitive-intelligence"
+          <StatCard title="Landing page intelligence" href="/competitive-intelligence?tab=rivals"
             lines={[`${data.landingPageAnalyses.total} pages analysed`]} />
-          <ModuleCard title="Market-gap opportunities" href="/market-strategy" tally={data.marketGaps} unit="opportunity" unitPlural="opportunities" />
-          <ModuleCard title="Differentiation strategies" href="/market-strategy" tally={data.strategies} unit="strategy" unitPlural="strategies" />
-          <ModuleCard title="Creative concepts" href="/market-strategy" tally={data.concepts} unit="concept" unitPlural="concepts" />
-          <ModuleCard title="Audience segments" href="/market-strategy" tally={data.audienceStrategies} unit="segment" unitPlural="segments" />
-          <ModuleCard title="Creative intelligence findings" href="/market-strategy" tally={data.creativeIntelligence} unit="finding" unitPlural="findings" />
-          <StatCard title="Draft campaigns" href={businessId ? `/business/${businessId}` : "/market-strategy"}
+          <ModuleCard title="Market-gap opportunities" href="/competitive-intelligence?tab=strategy" tally={data.marketGaps} unit="opportunity" unitPlural="opportunities" />
+          <ModuleCard title="Differentiation strategies" href="/competitive-intelligence?tab=strategy" tally={data.strategies} unit="strategy" unitPlural="strategies" />
+          <ModuleCard title="Creative concepts" href="/competitive-intelligence?tab=strategy" tally={data.concepts} unit="concept" unitPlural="concepts" />
+          <ModuleCard title="Audience segments" href="/competitive-intelligence?tab=strategy" tally={data.audienceStrategies} unit="segment" unitPlural="segments" />
+          <ModuleCard title="Creative intelligence findings" href="/competitive-intelligence?tab=strategy" tally={data.creativeIntelligence} unit="finding" unitPlural="findings" />
+          <StatCard title="Draft campaigns" href={businessId ? `/business/${businessId}` : "/competitive-intelligence?tab=strategy"}
             lines={
               "available" in data.campaigns
                 ? [data.campaigns.reason]

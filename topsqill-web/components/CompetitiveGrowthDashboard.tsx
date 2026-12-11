@@ -10,20 +10,12 @@ import { ListingsBrowserTab } from "@/components/ListingsBrowserTab";
 import { CampaignExperimentsTab } from "@/components/CampaignExperimentsTab";
 import { MonitoringAlertsTab } from "@/components/MonitoringAlertsTab";
 import { ResearchHistoryTab } from "@/components/ResearchHistoryTab";
+import { RivalAdLog } from "@/components/RivalAdLog";
+import { MARKET_TABS, marketTab, type MarketTab } from "@/lib/market-tabs";
 import type { Competitor } from "@/lib/types";
 
-const TABS = [
-  { id: "overview", label: "Overview" },
-  { id: "radar", label: "Competitor Radar" },
-  { id: "ads", label: "Ad Library & Creative Analysis" },
-  { id: "landing", label: "Landing Page Intelligence" },
-  { id: "strategy", label: "Market Gap, Strategy & Creative" },
-  { id: "listings", label: "Listings" },
-  { id: "campaigns", label: "Campaign Experiments" },
-  { id: "alerts", label: "Monitoring & Alerts" },
-  { id: "history", label: "Research History" },
-] as const;
-type TabId = (typeof TABS)[number]["id"];
+const TABS = MARKET_TABS;
+type TabId = MarketTab;
 
 /**
  * Competitive Growth Dashboard (Module 16): a single tabbed screen over
@@ -40,8 +32,10 @@ type TabId = (typeof TABS)[number]["id"];
  * none of this is a cut corner, just a different (and more honest) tab
  * grouping than naming all 12 literally would have given.
  */
-export function CompetitiveGrowthDashboard() {
-  const [tab, setTab] = useState<TabId>("overview");
+export function CompetitiveGrowthDashboard({ initialTab }: { initialTab?: string }) {
+  const [tab, setTabState] = useState<TabId>(marketTab(initialTab));
+  // The address follows the open tab, so it can be shared or bookmarked.
+  const setTab = (t: TabId) => { setTabState(t); window.history.replaceState(null, "", `?tab=${t}`); };
   const [selectedCompetitor, setSelectedCompetitor] = useState<Competitor | null>(null);
 
   return (
@@ -50,7 +44,7 @@ export function CompetitiveGrowthDashboard() {
         {TABS.map((t) => (
           <button
             key={t.id} type="button"
-            className={`btn sm ${tab === t.id ? "btn-ai" : "btn-g"}`}
+            className={`btn sm ${tab === t.id ? "btn-ai" : "btn-g"}`} aria-pressed={tab === t.id}
             onClick={() => setTab(t.id)}
           >
             {t.label}
@@ -60,6 +54,7 @@ export function CompetitiveGrowthDashboard() {
 
       {tab === "overview" ? <CompetitiveDashboardView /> : null}
       {tab === "radar" ? <CompetitorDiscovery onSelect={setSelectedCompetitor} /> : null}
+      {tab === "ads" ? <RivalAdLog /> : null}
       {tab === "ads" ? (
         <CompetitorSearch key={selectedCompetitor?.id ?? "none"} initialQuery={selectedCompetitor?.name} competitorId={selectedCompetitor?.id} competitorName={selectedCompetitor?.name} />
       ) : null}

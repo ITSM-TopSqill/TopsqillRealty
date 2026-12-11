@@ -84,7 +84,7 @@ export function AutopilotSwitch({ businessId, onStepsPage = false }: { businessI
       ) : null}
 
       {!s.acceptedRivals ? (
-        <p className="small" style={{ marginTop: 8 }}>⚠️ Accept at least one competitor on <Link href="/competitive-intelligence">Competitive Intelligence</Link> first, so the ads are built against real rivals.</p>
+        <p className="small" style={{ marginTop: 8 }}>⚠️ Accept at least one competitor on <Link href="/competitive-intelligence?tab=rivals">Market Intelligence</Link> first, so the ads are built against real rivals.</p>
       ) : null}
       {!s.building && last && (last.kind === "build_failed" || last.kind === "ended") ? (
         <p className="small" style={{ marginTop: 8 }}>{last.ok ? "" : "⚠️ "}{last.note}</p>

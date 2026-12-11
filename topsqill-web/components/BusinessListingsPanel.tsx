@@ -98,7 +98,7 @@ export function BusinessListingsPanel({ businessId }: { businessId: string }) {
         <div>
           <b>Listings</b>
           <p className="small muted" style={{ marginTop: 2, maxWidth: "60ch" }}>
-            What this business actually sells, as a {GROUP_LABEL[schema.fieldGroup] ?? schema.fieldGroup}-shaped listing - this grounds Market Gap &amp; Strategy in one
+            What this business actually sells, as a {GROUP_LABEL[schema.fieldGroup] ?? schema.fieldGroup}-shaped listing - this grounds Market Intelligence in one
             specific offering instead of just the whole business profile.
           </p>
         </div>

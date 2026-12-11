@@ -89,7 +89,7 @@ export default async function CommandCentrePage() {
         <div className="card pad">
           <div className="small muted" style={{ fontWeight: 700 }}>Integrations</div>
           <div className="small" style={{ marginTop: 4 }}>{o.integrations.connectedCount} of {o.integrations.totalCount} verified connected</div>
-          <Link href="/competitive-intelligence" className="small muted" style={{ display: "block", marginTop: 2 }}>See all →</Link>
+          <Link href="/competitive-intelligence?tab=rivals" className="small muted" style={{ display: "block", marginTop: 2 }}>See all →</Link>
         </div>
       </div>
 
