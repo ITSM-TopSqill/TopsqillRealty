@@ -15,6 +15,11 @@ export class ApiException extends Error {
 }
 
 export const API_URL = process.env.API_URL ?? process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8080";
+/**
+ * The public https address of the API, for things handed to outsiders (portals sending leads, webhook
+ * settings). API_URL is only how this app reaches the API and may be plain http or a private address.
+ */
+export const PUBLIC_API_URL = (process.env.PUBLIC_API_URL ?? "https://api.topsqill.tech").replace(/\/$/, "");
 
 type Options = {
   method?: "GET" | "POST" | "PATCH" | "DELETE";

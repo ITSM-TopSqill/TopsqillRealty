@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { api, API_URL } from "@/lib/api";
+import { api, PUBLIC_API_URL } from "@/lib/api";
 import { getUser, getToken } from "@/lib/session";
 import { Shell } from "@/components/Shell";
 import { LeadSources, type Source } from "@/components/LeadSources";
@@ -25,7 +25,7 @@ export default async function LeadSourcesPage() {
         enquiry sent to it lands on your real estate lead board within seconds, scored and with duplicates merged.
       </p>
       <WhatsAppBusinessConnect />
-      <LeadSources initial={items} apiBase={API_URL} />
+      <LeadSources initial={items} apiBase={PUBLIC_API_URL} />
     </Shell>
   );
 }

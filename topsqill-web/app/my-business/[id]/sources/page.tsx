@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { api, API_URL } from "@/lib/api";
+import { api, PUBLIC_API_URL } from "@/lib/api";
 import { getUser, getToken } from "@/lib/session";
 import { Shell } from "@/components/Shell";
 import { LeadSources, type Source } from "@/components/LeadSources";
@@ -26,7 +26,7 @@ export default async function BusinessLeadSourcesPage({ params }: { params: Prom
         channel partners, your website, ad forms or call tracking. Add a source, then send them its API details; every lead they send
         lands on this business&apos;s lead board within seconds.
       </p>
-      <LeadSources initial={items} apiBase={API_URL} businessId={id} businessName={business.name} />
+      <LeadSources initial={items} apiBase={PUBLIC_API_URL} businessId={id} businessName={business.name} />
     </Shell>
   );
 }
