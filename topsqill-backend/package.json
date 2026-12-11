@@ -15,7 +15,8 @@
     "test": "vitest run",
     "loadtest": "node scripts/load-test.js",
     "db:migrate:prod": "node dist/src/db/migrate.js",
-    "db:seed:prod": "node dist/scripts/seed.js"
+    "db:seed:prod": "node dist/scripts/seed.js",
+    "test:db": "bash scripts/test-db.sh"
   },
   "engines": {
     "node": ">=22"
