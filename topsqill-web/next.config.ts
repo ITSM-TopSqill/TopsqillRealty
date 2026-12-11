@@ -1,5 +1,28 @@
 import type { NextConfig } from "next";
 
+/**
+ * Content security policy. The first part is enforced: no plugins, no <base> hijacking, the site can't be
+ * framed (clickjacking) and forms only post back here. The full allow-list (which sites may serve scripts,
+ * styles, images, video, frames and API calls) runs in report-only mode first: browsers log anything it
+ * would have blocked without blocking it, so it can be checked on the live site before it's enforced.
+ * Next.js puts small inline scripts on every page, hence 'unsafe-inline' for scripts; outside scripts are
+ * limited to Razorpay checkout and Facebook's SDK (WhatsApp Business sign-up).
+ */
+const dev = process.env.NODE_ENV !== "production";
+const CSP_ENFORCED = ["object-src 'none'", "base-uri 'self'", "frame-ancestors 'none'", "form-action 'self'"].join("; ");
+const CSP_REPORT_ONLY = [
+  "default-src 'self'",
+  `script-src 'self' 'unsafe-inline'${dev ? " 'unsafe-eval'" : ""} https://checkout.razorpay.com https://connect.facebook.net`,
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "img-src 'self' data: blob: https:",
+  "media-src 'self' blob: https:",
+  "font-src 'self' data: https://fonts.gstatic.com",
+  `connect-src 'self' https://*.razorpay.com https://*.facebook.com https://*.facebook.net${dev ? " ws: http://localhost:*" : ""}`,
+  "frame-src https:",
+  "worker-src 'self' blob:",
+  "object-src 'none'", "base-uri 'self'", "frame-ancestors 'none'", "form-action 'self'",
+].join("; ");
+
 const config: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
@@ -31,6 +54,9 @@ const config: NextConfig = {
         { key: "X-Content-Type-Options", value: "nosniff" },
         { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
         { key: "X-Frame-Options", value: "DENY" },
+        { key: "Content-Security-Policy", value: CSP_ENFORCED },
+        { key: "Content-Security-Policy-Report-Only", value: CSP_REPORT_ONLY },
+        { key: "Permissions-Policy", value: "camera=(self), microphone=(self), geolocation=(self), payment=(self \"https://checkout.razorpay.com\" \"https://api.razorpay.com\")" },
       ],
     }];
   },
