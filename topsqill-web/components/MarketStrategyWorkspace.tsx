@@ -223,7 +223,7 @@ export function MarketStrategyWorkspace() {
               ))}
             </div>
           </div>
-        ) : <p className="small muted" style={{ marginTop: 10 }}>No accepted competitors yet - accept at least one on the Competitors &amp; ads tab first.</p>}
+        ) : <p className="small muted" style={{ marginTop: 10 }}>No accepted competitors yet - accept at least one on the Competitors tab first.</p>}
 
         <div className="row" style={{ gap: 8, marginTop: 12, flexWrap: "wrap" }}>
           <button type="button" className="btn btn-ai" disabled={gapBusy || !groundingId} onClick={findGaps}>{gapBusy ? "Finding…" : "🔎 Find market-gap opportunities"}</button>

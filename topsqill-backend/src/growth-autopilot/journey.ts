@@ -54,7 +54,7 @@ export function journeySteps(i: JourneyInput): { steps: JourneyStep[]; currentKe
   steps.push({
     key: "rivals", title: "Watch your rivals",
     state: i.rivals.length ? "done" : "waiting",
-    summary: i.rivals.length ? `Tracking ${i.rivals.length} rival${i.rivals.length > 1 ? "s" : ""}.` : "No rivals accepted yet: accept at least one on Market Intelligence → Competitors & ads.",
+    summary: i.rivals.length ? `Tracking ${i.rivals.length} rival${i.rivals.length > 1 ? "s" : ""}.` : "No rivals accepted yet: accept at least one on Market Intelligence → Competitors.",
     facts: [], items: i.rivals,
     link: { label: "Market Intelligence: competitors", href: "/competitive-intelligence?tab=rivals" },
   });
