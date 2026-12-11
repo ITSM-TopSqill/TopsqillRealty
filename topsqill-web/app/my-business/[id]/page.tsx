@@ -25,7 +25,7 @@ type Summary = {
   realty?: boolean; listings: Record<string, number>; leads: Record<string, number>; openJobs: number; openRequirementsInSector: number;
   campaigns?: { byStatus: Record<string, number>; spendInr: number; leads: number; plans: number };
 };
-type Plan = { id: string; name: string; objective: string; conversionEvent: string; budgetInr: number; days: number; status: string };
+type Plan = { id: string; name: string; objective: string; conversionEvent: string; budgetInr: number; days: number; status: string; campaignId?: string | null };
 
 const TABS = [
   ["overview", "Overview"], ["listings", "Listings"], ["leads", "Leads"], ["campaigns", "Campaigns"], ["requirements", "Buyer requirements"], ["jobs", "Jobs"], ["analytics", "Analytics"],
@@ -345,10 +345,17 @@ async function CampaignsTab({ business, token, realty }: { business: Business; t
       </div>
       {plans.items.length ? plans.items.map((p) => (
         <div key={p.id} className="card pad">
-          <b>{p.name}</b> <span className="pill" style={{ marginLeft: 8 }}>{p.status}</span>
-          <div className="small muted" style={{ marginTop: 4 }}>{p.objective} · tracking {p.conversionEvent} · ₹{p.budgetInr.toLocaleString("en-IN")} over {p.days} days</div>
+          <div className="spread" style={{ gap: 8, flexWrap: "wrap" }}>
+            <div>
+              <b>{p.name}</b> <span className="pill" style={{ marginLeft: 8 }}>{p.campaignId ? "run as a campaign" : "plan"}</span>
+              <div className="small muted" style={{ marginTop: 4 }}>{p.objective} · tracking {p.conversionEvent} · ₹{p.budgetInr.toLocaleString("en-IN")} over {p.days} days</div>
+            </div>
+            {p.campaignId
+              ? <Link href={`/campaigns/${p.campaignId}`} className="btn btn-o sm">Open its campaign →</Link>
+              : <Link href={`/campaigns/new?business=${id}&plan=${p.id}`} className="btn btn-ai sm">Run as a campaign →</Link>}
+          </div>
         </div>
-      )) : <p className="small muted">A plan is a goal, what to track and a budget, before you commit to running ads.</p>}
+      )) : <p className="small muted">A plan is a goal, what to track and a budget. When you&apos;re ready, run it as a campaign: the studio starts from the plan.</p>}
     </div>
   );
 }

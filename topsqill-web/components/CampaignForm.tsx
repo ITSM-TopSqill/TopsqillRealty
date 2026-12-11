@@ -12,13 +12,13 @@ const GOALS = ["Qualified buyers", "Site visits", "Brand awareness", "Tenants"];
 const BUDGETS = [15000, 30000, 50000, 100000];
 const STEPS = ["Reading buyer demand near the listing", "Choosing audiences and pincodes", "Writing ads in every format", "Forecasting leads"];
 
-export function CampaignForm({ listings, preselect }: { listings: MyListing[]; preselect?: string }) {
+export function CampaignForm({ listings, preselect, plan }: { listings: MyListing[]; preselect?: string; plan?: import("./NewCampaignTabs").PlanStart }) {
   const router = useRouter();
   const [listingId, setListingId] = useState(listings.some((l) => l.id === preselect) ? preselect! : listings[0].id);
   const [goal, setGoal] = useState(GOALS[0]);
-  const [budget, setBudget] = useState(30000);
-  const [days, setDays] = useState(15);
-  const [notes, setNotes] = useState("");
+  const [budget, setBudget] = useState(plan?.budgetInr ?? 30000);
+  const [days, setDays] = useState(plan ? Math.min(Math.max(plan.days, 3), 60) : 15);
+  const [notes, setNotes] = useState(plan?.notes ?? "");
   const [extraPlaces, setExtraPlaces] = useState<PickedPlace[]>([]);
   const [excludePlaces, setExcludePlaces] = useState<PickedPlace[]>([]);
   const [step, setStep] = useState(-1);
@@ -39,6 +39,7 @@ export function CampaignForm({ listings, preselect }: { listings: MyListing[]; p
         method: "POST", body: {
           listingId, goal, budgetInr: budget, days, notes: notes.trim() || undefined,
           extraPlaces: extraPlaces.length ? extraPlaces : undefined, excludePlaces: excludePlaces.length ? excludePlaces : undefined,
+          ...(plan ? { planId: plan.id } : {}),
         },
       });
       router.push(`/campaigns/${c.id}`);

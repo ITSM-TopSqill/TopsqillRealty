@@ -1051,7 +1051,9 @@ export const genericCampaigns = pgTable("generic_campaigns", {
   budgetInr: bigint("budget_inr", { mode: "number" }).notNull(),
   days: smallint("days").notNull().default(15),
   notes: text("notes"),
-  status: varchar("status", { length: 16 }).notNull().default("draft"),  // 'draft' only, for now - see known limitations
+  status: varchar("status", { length: 16 }).notNull().default("draft"),  // 'draft', or 'launched' once run as a real campaign
+  /** The real campaign this plan was run as (Run as a campaign). */
+  campaignId: varchar("campaign_id", { length: 36 }),
   // Competitive Growth Intelligence, Module 10: when this draft was created from an
   // approved creative concept, a snapshot of it (so it's still here even if the
   // concept batch is later changed) plus where it came from, for traceability.

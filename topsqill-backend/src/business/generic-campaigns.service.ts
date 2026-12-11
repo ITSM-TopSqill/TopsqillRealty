@@ -15,10 +15,8 @@ type CreateInput = {
  * non-real-estate businesses: a draft marketing plan - objective, conversion
  * event, budget - built from the business's own industry recommendations.
  *
- * KNOWN LIMITATION: this only ever creates a draft. It does not launch to
- * Meta/Google/any channel the way src/campaigns does for real estate - that
- * needs its own per-platform objective mapping, creative generation and
- * compliance checks (Sections 7, 9) which are future work, not built here.
+ * A plan is launched by running it as a real campaign (the campaign studio,
+ * prefilled from the plan): see markRun. The plan then links to that campaign.
  */
 @Injectable()
 export class GenericCampaignsService {
@@ -66,5 +64,11 @@ export class GenericCampaignsService {
     const [row] = await this.read.select().from(genericCampaigns).where(and(eq(genericCampaigns.id, id), eq(genericCampaigns.ownerId, userId))).limit(1);
     if (!row) throw new NotFoundException("That campaign could not be found.");
     return row;
+  }
+
+  /** The plan was run as this real campaign. */
+  async markRun(userId: string, planId: string, campaignId: string) {
+    await this.db.update(genericCampaigns).set({ status: "launched", campaignId })
+      .where(and(eq(genericCampaigns.id, planId), eq(genericCampaigns.ownerId, userId)));
   }
 }

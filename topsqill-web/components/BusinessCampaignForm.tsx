@@ -16,17 +16,18 @@ const STEPS = ["Reading the listing's photos and details", "Writing ads for Face
  * description), aimed at the business's city, and the leads land on the business's own board.
  * Goals come from the business's industry, and the budget starts at a realistic daily spend.
  */
-export function BusinessCampaignForm({ businessId, businessName, city, listings, objectives, preselect }: {
+export function BusinessCampaignForm({ businessId, businessName, city, listings, objectives, preselect, plan }: {
+  plan?: import("./NewCampaignTabs").PlanStart;
   businessId: string; businessName: string; city: string | null; listings: CampaignListing[]; objectives: string[]; preselect?: string;
 }) {
   const router = useRouter();
   const live = listings.filter((l) => l.status === "active");
   const [listingId, setListingId] = useState(live.some((l) => l.id === preselect) ? preselect! : live[0]?.id ?? "");
-  const [goal, setGoal] = useState(objectives[0] ?? "Lead generation");
-  const [days, setDays] = useState(15);
+  const [goal, setGoal] = useState(plan?.goal ?? objectives[0] ?? "Lead generation");
+  const [days, setDays] = useState(plan ? Math.min(Math.max(plan.days, 3), 60) : 15);
   const [minBudget, setMinBudget] = useState(5000);
-  const [budget, setBudget] = useState(6000);
-  const [notes, setNotes] = useState("");
+  const [budget, setBudget] = useState(plan?.budgetInr ?? 6000);
+  const [notes, setNotes] = useState(plan?.notes ?? "");
   const [extraPlaces, setExtraPlaces] = useState<PickedPlace[]>([]);
   const [excludePlaces, setExcludePlaces] = useState<PickedPlace[]>([]);
   const [step, setStep] = useState(-1);
@@ -56,6 +57,7 @@ export function BusinessCampaignForm({ businessId, businessName, city, listings,
         method: "POST", body: {
           businessId, businessListingId: listingId, goal, budgetInr: budget, days, notes: notes.trim() || undefined,
           extraPlaces: extraPlaces.length ? extraPlaces : undefined, excludePlaces: excludePlaces.length ? excludePlaces : undefined,
+          ...(plan ? { planId: plan.id } : {}),
         },
       });
       router.push(`/campaigns/${c.id}`);

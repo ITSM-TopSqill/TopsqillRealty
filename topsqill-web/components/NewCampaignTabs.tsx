@@ -19,7 +19,11 @@ type Tab = (typeof TABS)[number]["key"];
  * Three ways to start a campaign for one business: promote one of its live listings (a property for a
  * real estate business, a product or service for any other), or run ads from a photo or video.
  */
-export function NewCampaignTabs({ listings, preselect, business }: {
+export type PlanStart = { id: string; goal: string; budgetInr: number; days: number; notes: string | null };
+
+export function NewCampaignTabs({ listings, preselect, business, plan }: {
+  /** Running one of the business's marketing plans: the form starts from it. */
+  plan?: PlanStart;
   listings: MyListing[]; preselect?: string;
   /** Any business other than real estate: its own listings, goals and city. */
   business?: { id: string; name: string; city: string | null; objectives: string[]; listings: CampaignListing[]; realty: boolean };
@@ -38,9 +42,9 @@ export function NewCampaignTabs({ listings, preselect, business }: {
 
       {tab === "listing" ? (
         business && !business.realty
-          ? <BusinessCampaignForm businessId={business.id} businessName={business.name} city={business.city} listings={business.listings} objectives={business.objectives} preselect={preselect} />
+          ? <BusinessCampaignForm businessId={business.id} businessName={business.name} city={business.city} listings={business.listings} objectives={business.objectives} preselect={preselect} plan={plan} />
           : listings.length
-            ? <CampaignForm listings={listings} preselect={preselect} />
+            ? <CampaignForm listings={listings} preselect={preselect} plan={plan} />
             : <Empty title="Add a property first" text="This option promotes one of your live property listings."
                 action={<Link href={`/listings/new${business ? `?business=${business.id}` : ""}`} className="btn btn-ai">Add a property</Link>} />
       ) : null}

@@ -6,6 +6,7 @@ import { CampaignsService } from "./campaigns.service";
 import { MarketingAssistantService, type Turn } from "./marketing-assistant.service";
 import { CampaignEvolutionService } from "./evolution.service";
 import { CurrentUser, AuthUser } from "../auth/public.decorator";
+import { GenericCampaignsService } from "../business/generic-campaigns.service";
 
 class CreateCampaignDto {
   // Either a listingId (promote a listing) or mediaIds + headline + city
@@ -31,6 +32,8 @@ class CreateCampaignDto {
   // each { label, lat, lng, radiusKm }. Sanitised (bounds, counts) in the service.
   @IsOptional() @IsArray() @ArrayMaxSize(8) extraPlaces?: { label: string; lat: number; lng: number; radiusKm: number }[];
   @IsOptional() @IsArray() @ArrayMaxSize(8) excludePlaces?: { label: string; lat: number; lng: number; radiusKm: number }[];
+  /** Run one of my marketing plans as this campaign: the plan then links to it. */
+  @IsOptional() @IsString() @MaxLength(36) planId?: string;
 }
 
 class CreateFromConceptDto {
@@ -82,6 +85,7 @@ class CreativesDto {
 export class CampaignsController {
   constructor(
     private readonly svc: CampaignsService,
+    private readonly plans: GenericCampaignsService,
     private readonly assistant: MarketingAssistantService,
     private readonly evolution: CampaignEvolutionService,
   ) {}
@@ -104,7 +108,12 @@ export class CampaignsController {
   }
 
   @Post() @ApiOperation({ summary: "Build a campaign: targeting, creatives and a forecast" })
-  create(@CurrentUser() user: AuthUser, @Body() dto: CreateCampaignDto) { return this.svc.create(user.id, dto); }
+  async create(@CurrentUser() user: AuthUser, @Body() dto: CreateCampaignDto) {
+    const { planId, ...input } = dto;
+    const c = await this.svc.create(user.id, input) as { id: string };
+    if (planId) await this.plans.markRun(user.id, planId, c.id).catch(() => null);
+    return c;
+  }
 
   @Post("suggest-audience") @ApiOperation({ summary: "Describe the buyer in plain words; get back a reviewable goal, budget and a few real localities" })
   suggestAudience(@CurrentUser() user: AuthUser, @Body() dto: SuggestAudienceDto) { return this.svc.suggestAudience(user.id, dto); }
