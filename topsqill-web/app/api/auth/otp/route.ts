@@ -13,6 +13,9 @@ export async function POST(req: NextRequest) {
     },
     body: JSON.stringify({ channel: body?.channel, identifier: body?.identifier, intent: body?.intent }),
     cache: "no-store",
-  });
-  return NextResponse.json(await res.json(), { status: res.status });
+  }).catch(() => null);
+  // While the API restarts (a deploy) it can't answer, or answers with a non-JSON error page.
+  const data = res ? await res.json().catch(() => null) : null;
+  if (!res || !data) return NextResponse.json({ message: "Topsqill is restarting for an update. Please try again in a minute." }, { status: 503 });
+  return NextResponse.json(data, { status: res.status });
 }
