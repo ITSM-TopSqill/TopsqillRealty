@@ -1,7 +1,8 @@
 import { Injectable, Inject, BadRequestException, NotFoundException, ForbiddenException, ServiceUnavailableException, Logger } from "@nestjs/common";
 import { youtubeIdFrom } from "./youtube";
 import { YT_MIN_DAILY_PAISE } from "./google";
-import { youtubeDailyInr } from "./runner";
+import { youtubeDailyInr, platformShare } from "./runner";
+import { LI_MIN_DAILY_PAISE } from "./linkedin";
 import type { Pool } from "pg";
 import { randomUUID } from "node:crypto";
 import { NotificationsService } from "../notifications/notifications.service";
@@ -12,7 +13,7 @@ import { ledger, InsufficientFunds, rupees } from "./ledger";
 import { loadAds, forgetAds, normaliseAds, type AdsSettings } from "./settings";
 import { adsSecret, clearAdsSecrets, ADS_SECRET_NAMES, secretLabel } from "./secrets";
 import { createOrder, checkoutSignatureOk, webhookSignatureOk } from "./razorpay";
-import { launchCampaign, indiaToday, setLive, syncCampaign, endCampaign, readyPlatforms, metaCtx, googleCtx, liveBudgetPlan, applyLiveBudget, adVersions, setVersionLive, textVersions, pushLiveText, checkOnMeta, restoreCampaignOnMeta, type Notify } from "./runner";
+import { launchCampaign, indiaToday, setLive, syncCampaign, endCampaign, readyPlatforms, metaCtx, googleCtx, linkedinCtx, liveBudgetPlan, applyLiveBudget, adVersions, setVersionLive, textVersions, pushLiveText, checkOnMeta, restoreCampaignOnMeta, type Notify } from "./runner";
 import { metaLead, metaInterestSearch, metaLocaleSearch, metaSubscribePageLeads, metaRead } from "./meta";
 import { sanitizeAdvanced, describeAdvanced, effectiveAdvanced } from "../campaigns/advanced";
 import { queueConversion, conversionStats } from "./conversions";
@@ -203,7 +204,7 @@ export class AdsService {
     return {
       status: c.status, enabled: ready.settings.enabled,
       // YouTube ads run through Topsqill's Google Ads account, so they're ready whenever Google is.
-      platforms: { meta: ready.meta, google: ready.google, youtube: ready.google },
+      platforms: { meta: ready.meta, google: ready.google, youtube: ready.google, linkedin: ready.linkedin },
       /** The YouTube video the YouTube ads would play: the one chosen, else the listing's own YouTube video. */
       youtubeUrl: c.youtube_video_id ? `https://www.youtube.com/watch?v=${c.youtube_video_id}` : (youtubeIdFrom(l?.video_url) ? `https://www.youtube.com/watch?v=${youtubeIdFrom(l?.video_url)}` : null),
       chosen: c.platforms ?? [], mediaIds: c.media_ids ?? [],
@@ -402,7 +403,7 @@ export class AdsService {
     if (c.status !== "draft" && c.status !== "rejected") throw new BadRequestException("This campaign has already been sent.");
     const info = await this.adsInfo(userId, id);
     if (info.problems.length) throw new BadRequestException(info.problems[0]);
-    const platforms = [...new Set(input.platforms)].filter((p) => (p === "meta" && info.platforms.meta) || (p === "google" && info.platforms.google) || (p === "youtube" && info.platforms.youtube));
+    const platforms = [...new Set(input.platforms)].filter((p) => (p === "meta" && info.platforms.meta) || (p === "google" && info.platforms.google) || (p === "youtube" && info.platforms.youtube) || (p === "linkedin" && info.platforms.linkedin));
     if (!platforms.length) throw new BadRequestException("Choose where to run the ads.");
     // YouTube ads play a video that's on YouTube: the link given now, else the one already known.
     const youtubeVideoId = platforms.includes("youtube") ? youtubeIdFrom(input.youtubeUrl) ?? youtubeIdFrom(info.youtubeUrl) : null;
@@ -414,12 +415,17 @@ export class AdsService {
     if (budget < s.minCampaignInr) throw new BadRequestException(`The minimum budget is ${rupees(s.minCampaignInr * 100)}.`);
     const days = Math.min(Math.max(Math.round(input.days), 3), 90);
     if (budget / days < 300) throw new BadRequestException("That's under ₹300 a day: add budget or shorten the campaign, or the ads barely show.");
+    if (platforms.includes("linkedin")) {
+      const perDay = Math.floor((budget * platformShare(platforms, "linkedin")) / days);
+      if (perDay < LI_MIN_DAILY_PAISE / 100) throw new BadRequestException(`LinkedIn's share would be ${rupees(perDay * 100)} a day; LinkedIn needs at least ${rupees(LI_MIN_DAILY_PAISE)}. Add budget, run fewer days, or leave LinkedIn out.`);
+    }
     if (platforms.includes("youtube")) {
       const perDay = youtubeDailyInr(platforms, budget, days);
       if (perDay < YT_MIN_DAILY_PAISE / 100) throw new BadRequestException(`YouTube's share would be ${rupees(perDay * 100)} a day; Google needs at least ${rupees(YT_MIN_DAILY_PAISE)}. Add budget, run fewer days, or leave YouTube out.`);
     }
     const allowed = new Set(info.photos.map((p) => p.id));
     const mediaIds = input.mediaIds.filter((m) => allowed.has(m)).slice(0, 6);
+    if (platforms.includes("linkedin") && !info.photos.some((p) => p.kind === "image" && mediaIds.includes(p.id))) throw new BadRequestException("LinkedIn ads need a photo: pick at least one.");
     // A video on its own is enough: Meta uses a frame from it as the cover.
     if (!mediaIds.length) throw new BadRequestException("Pick at least one photo or a video for the ads.");
     const hold = Math.round(budget * 100 * (1 + s.feePct / 100));
@@ -552,7 +558,8 @@ export class AdsService {
     const live = results.filter((r) => r.status === "live");
     await this.q("insert into audit_log (id, actor_id, action, target_type, target_id, meta) values ($1,$2,'campaign.approved','campaign',$3,$4)", [randomUUID(), adminId, id, JSON.stringify({ results })]).catch(() => null);
     if (live.length) {
-      const names = live.map((r) => (r.platform === "meta" ? "Facebook and Instagram" : "Google Search")).join(" and ");
+      const NAMES: Record<string, string> = { meta: "Facebook and Instagram", google: "Google Search", youtube: "YouTube", linkedin: "LinkedIn" };
+      const names = live.map((r) => NAMES[r.platform] ?? r.platform).join(", ");
       await this.notify({ userId: c.owner_id, title: "Your ads are live", body: `${String(c.name).slice(0, 80)} is now running on ${names}.${text ? ` Note: ${text}` : ""}`, targetType: "campaign", targetId: id });
     }
     return { ok: live.length > 0, status: live.length ? "active" : "review", results };
@@ -567,6 +574,7 @@ export class AdsService {
   async saveSettings(adminId: string, patch: Partial<AdsSettings>) {
     const cur = await loadAds(this.q);
     const next = normaliseAds({ ...cur, ...patch, meta: { ...cur.meta, ...(patch.meta ?? {}) }, google: { ...cur.google, ...(patch.google ?? {}) },
+      linkedin: { ...cur.linkedin, ...(patch.linkedin ?? {}) },
       razorpay: { ...cur.razorpay, ...(patch.razorpay ?? {}) }, business: { ...cur.business, ...(patch.business ?? {}) } });
     await this.q(`insert into app_settings (key, value, updated_by, updated_at) values ('ads', $1, $2, now())
                   on conflict (key) do update set value = excluded.value, updated_by = excluded.updated_by, updated_at = now()`, [JSON.stringify(next), adminId]);
@@ -579,8 +587,8 @@ export class AdsService {
   async check() {
     clearAdsSecrets(); forgetAds();
     const s = await loadAds(this.q);
-    const [m, g] = await Promise.all([metaCtx(s), googleCtx(s)]);
-    return { ...(await readinessReport(this.q, s, m, g)), health: await this.health() };
+    const [m, g, li] = await Promise.all([metaCtx(s), googleCtx(s), linkedinCtx(s)]);
+    return { ...(await readinessReport(this.q, s, m, g, li)), health: await this.health() };
   }
 
   /** Subscribes Topsqill's Page to lead webhooks (the checklist's one-click fix). */

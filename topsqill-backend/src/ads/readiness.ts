@@ -1,4 +1,5 @@
 import type { Q } from "./db";
+import { linkedinCheck, type LinkedInCtx } from "./linkedin";
 import type { AdsSettings } from "./settings";
 import { adsSecret, secretLabel } from "./secrets";
 import { metaRead, metaPageLeadsSubscribed, pageToken, type MetaCtx } from "./meta";
@@ -12,7 +13,7 @@ import { env } from "../common/env";
  * "fail" blocks ads (or a feature), "warn" works but needs a look, "off" is an optional feature not set.
  */
 export type CheckState = "ok" | "warn" | "fail" | "off";
-export type CheckItem = { key: string; group: "meta" | "google" | "payments" | "general"; label: string; state: CheckState; detail?: string; fix?: string; action?: "subscribe-page" };
+export type CheckItem = { key: string; group: "meta" | "google" | "linkedin" | "payments" | "general"; label: string; state: CheckState; detail?: string; fix?: string; action?: "subscribe-page" };
 
 // What the system user token needs (pages_manage_metadata: to subscribe the Page to lead webhooks).
 export const META_PERMISSIONS = ["ads_management", "leads_retrieval", "pages_manage_ads", "pages_read_engagement", "pages_manage_metadata", "pages_show_list"];
@@ -156,6 +157,19 @@ export async function googleReadiness(ctx: GoogleCtx | null): Promise<CheckItem[
   }
 }
 
+export async function linkedinReadiness(ctx: LinkedInCtx | null): Promise<CheckItem[]> {
+  if (!ctx) return [{ key: "linkedin.setup", group: "linkedin", label: "LinkedIn ads", state: "off", detail: "Not set up: LinkedIn isn't offered to members",
+    fix: "Optional: once LinkedIn approves the Advertising API, store the linkedin-ads-oauth secret and fill in the ad account and page ids." }];
+  try {
+    const a = await linkedinCheck(ctx);
+    const items: CheckItem[] = [{ key: "linkedin.account", group: "linkedin", label: "LinkedIn ad account", state: "ok", detail: `${a.name}${a.currency ? ` · ${a.currency}` : ""}` }];
+    if (a.currency && a.currency !== ctx.currency) items.push({ key: "linkedin.currency", group: "linkedin", label: "LinkedIn currency", state: "fail", detail: `The account is in ${a.currency}, settings say ${ctx.currency}`, fix: "Set the account currency in the settings to match the ad account." });
+    return items;
+  } catch (e) {
+    return [{ key: "linkedin.account", group: "linkedin", label: "LinkedIn ad account", state: "fail", detail: msg(e), fix: "Check the app's Advertising API access, the refresh token and the ad account id." }];
+  }
+}
+
 export async function paymentsReadiness(s: AdsSettings): Promise<CheckItem[]> {
   const secret = await adsSecret("razorpay-key-secret");
   const out: CheckItem[] = [];
@@ -195,10 +209,10 @@ export async function siteReadiness(): Promise<CheckItem[]> {
       fix: "Set WEB_URL in the server's .env to the live site (for example https://topsqill.tech) and restart." }];
 }
 
-export async function readinessReport(q: Q, s: AdsSettings, metaC: MetaCtx | null, googleC: GoogleCtx | null) {
+export async function readinessReport(q: Q, s: AdsSettings, metaC: MetaCtx | null, googleC: GoogleCtx | null, linkedinC: LinkedInCtx | null = null) {
   const [last] = await q<{ at: string | null }>("select max(created_at) as at from leads where source = 'meta'");
   const [hook] = await q<{ value: { meta?: WebhookDelivery } }>("select value from app_settings where key = 'ads_webhook'").catch(() => []);
-  const [site, meta, google, pay] = await Promise.all([siteReadiness(), metaReadiness(metaC, s, last?.at ?? null, hook?.value?.meta ?? null), googleReadiness(googleC), paymentsReadiness(s)]);
-  const items = [...site, ...meta, ...google, ...pay];
+  const [site, meta, google, li, pay] = await Promise.all([siteReadiness(), metaReadiness(metaC, s, last?.at ?? null, hook?.value?.meta ?? null), googleReadiness(googleC), linkedinReadiness(linkedinC), paymentsReadiness(s)]);
+  const items = [...site, ...meta, ...google, ...li, ...pay];
   return { items: [overall(items, s.enabled), ...items] };
 }

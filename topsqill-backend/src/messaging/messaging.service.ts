@@ -156,7 +156,7 @@ export class MessagingService {
     const { lead } = await this.leadsSvc.capture(ownerId, {
       name: b?.name, phone: b?.phone ?? undefined, email: b?.email ?? undefined,
       // Google Search and YouTube ads both come through Google Ads.
-      source: ad ? ((ad.platforms?.includes("google") || ad.platforms?.includes("youtube")) && !ad.platforms?.includes("meta") ? "google" : "website") : "topsqill",
+      source: ad ? (ad.platforms?.length === 1 && ad.platforms[0] === "linkedin" ? "linkedin" : (ad.platforms?.includes("google") || ad.platforms?.includes("youtube")) && !ad.platforms?.includes("meta") ? "google" : "website") : "topsqill",
       sourceDetail: ad ? "Enquiry from an ad" : "Enquiry on Topsqill.ai",
       listingId, city: l.city, locality: l.locality, note: body?.slice(0, 500),
     });

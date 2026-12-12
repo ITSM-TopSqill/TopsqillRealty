@@ -71,6 +71,6 @@ describe("ProviderRegistryService", () => {
   it("leaves unsupported platforms exactly as unsupported regardless of any config", async () => {
     const svc = await makeRegistry({ metaAccountId: "123", googleCustomerId: "456" });
     const rows = await svc.registry();
-    expect(rows.find((r) => r.id === "linkedin")!.status).toBe("unsupported");
+    expect(rows.find((r) => r.id === "tiktok")!.status).toBe("unsupported");
   });
 });

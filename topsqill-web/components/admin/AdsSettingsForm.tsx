@@ -7,6 +7,7 @@ type S = {
   enabled: boolean; feePct: number; gstPct: number; minTopupInr: number; minCampaignInr: number;
   meta: { adAccountId: string; pageId: string; instagramUserId: string; housingCategory: boolean; apiVersion: string; radiusKm: number; webhookVerifyToken: string; crmDatasetId?: string; crmTestEventCode?: string; testLaunch?: boolean };
   google: { customerId: string; loginCustomerId: string; apiVersion: string; radiusKm: number };
+  linkedin: { adAccountId: string; organizationId: string; apiVersion: string; currency: string; maxCpcInr: number };
   razorpay: { keyId: string };
   business: { name: string; gstin: string; address: string; stateCode: string; sac: string; email: string };
 };
@@ -16,7 +17,7 @@ type Health = Record<string, { okAt?: string | null; errorAt?: string | null; er
 type CheckItem = { key: string; group: string; label: string; state: "ok" | "warn" | "fail" | "off"; detail?: string; fix?: string; action?: "subscribe-page" };
 type Check = { items: CheckItem[]; health?: Health };
 const MARK = { ok: ["✓", "#12B76A"], warn: ["!", "#E08A00"], fail: ["✕", "#E5484D"], off: ["–", "var(--ink3)"] } as const;
-const GROUP: Record<string, string> = { general: "", meta: "Facebook and Instagram", google: "Google Ads", payments: "Payments" };
+const GROUP: Record<string, string> = { general: "", meta: "Facebook and Instagram", google: "Google Ads", linkedin: "LinkedIn", payments: "Payments" };
 const when = (t?: string | null) => (t ? new Date(t).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" }) : "");
 
 const SECRET_HELP: Record<string, string> = {
@@ -42,7 +43,7 @@ export function AdsSettingsForm({ initial, apiBase }: { initial: AdsAdmin; apiBa
   const [msg, setMsg] = useState("");
   const [check, setCheck] = useState<Check | null>(null);
   const set = <K extends keyof S>(k: K, v: S[K]) => setS((x) => ({ ...x, [k]: v }));
-  const sub = <K extends "meta" | "google" | "razorpay" | "business">(k: K, f: keyof S[K], v: unknown) => setS((x) => ({ ...x, [k]: { ...x[k], [f]: v } }));
+  const sub = <K extends "meta" | "google" | "linkedin" | "razorpay" | "business">(k: K, f: keyof S[K], v: unknown) => setS((x) => ({ ...x, [k]: { ...x[k], [f]: v } }));
   const num = (v: string) => Number(v) || 0;
 
   async function save() {
@@ -156,12 +157,24 @@ export function AdsSettingsForm({ initial, apiBase }: { initial: AdsAdmin; apiBa
       </div>
 
       <div style={box}>
-        <b>Google Ads (Search)</b>
+        <b>Google Ads (Search and YouTube)</b>
         <div style={grid}>
           <Field label="Customer id" hint="The account the ads run in, e.g. 123-456-7890"><input value={s.google.customerId} onChange={(e) => sub("google", "customerId", e.target.value)} /></Field>
           <Field label="Manager (MCC) id" hint="Only if you sign in through a manager account"><input value={s.google.loginCustomerId} onChange={(e) => sub("google", "loginCustomerId", e.target.value)} /></Field>
           <Field label="Area around the property (km)"><input type="number" min={1} max={80} value={s.google.radiusKm} onChange={(e) => sub("google", "radiusKm", num(e.target.value))} /></Field>
           <Field label="API version"><input value={s.google.apiVersion} onChange={(e) => sub("google", "apiVersion", e.target.value.trim())} /></Field>
+        </div>
+      </div>
+
+      <div style={box}>
+        <b>LinkedIn ads</b>
+        <p className="small muted" style={{ margin: "4px 0 8px" }}>Needs LinkedIn&apos;s approval of Topsqill&apos;s app for the Advertising API. The sign-in goes in the <code>linkedin-ads-oauth</code> secret as {"{"}&quot;client_id&quot;, &quot;client_secret&quot;, &quot;refresh_token&quot;{"}"}.</p>
+        <div style={grid}>
+          <Field label="Ad account id" hint="Campaign Manager → the account's number"><input value={s.linkedin.adAccountId} onChange={(e) => sub("linkedin", "adAccountId", e.target.value)} /></Field>
+          <Field label="LinkedIn page (organization) id" hint="The ads post as this page: the number in its admin link"><input value={s.linkedin.organizationId} onChange={(e) => sub("linkedin", "organizationId", e.target.value)} /></Field>
+          <Field label="Account currency" hint="Must match the ad account"><input value={s.linkedin.currency} maxLength={3} onChange={(e) => sub("linkedin", "currency", e.target.value.toUpperCase())} /></Field>
+          <Field label="Most paid per click (₹)" hint="LinkedIn clicks often cost ₹100–300"><input type="number" min={20} max={5000} value={s.linkedin.maxCpcInr} onChange={(e) => sub("linkedin", "maxCpcInr", num(e.target.value))} /></Field>
+          <Field label="API version" hint="YYYYMM"><input value={s.linkedin.apiVersion} onChange={(e) => sub("linkedin", "apiVersion", e.target.value.trim())} /></Field>
         </div>
       </div>
 

@@ -22,7 +22,7 @@ export type AdminCampaign = {
   photos: string[]; videos?: string[]; deliveries: { platform: string; status: string; error?: string | null; spendPaise: number }[];
 };
 const rs = (p: number) => `₹${Math.round(p / 100).toLocaleString("en-IN")}`;
-const NAME: Record<string, string> = { meta: "Facebook + Instagram", google: "Google Search", youtube: "YouTube" };
+const NAME: Record<string, string> = { meta: "Facebook + Instagram", google: "Google Search", youtube: "YouTube", linkedin: "LinkedIn" };
 
 export function CampaignReviewCard({ c }: { c: AdminCampaign }) {
   const router = useRouter();

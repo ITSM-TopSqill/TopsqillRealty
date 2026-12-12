@@ -14,6 +14,7 @@ import { adviceFor } from "./advice";
 import { ctaType } from "./buttons";
 import { metaFields, creativeFeatures } from "../campaigns/advanced";
 import { squareLogo, youtubeThumb } from "./youtube";
+import { linkedinLaunch, linkedinSetStatus, linkedinSetBudget, linkedinStats, linkedinDaily, linkedinGeo, type LinkedInCtx } from "./linkedin";
 import { youtubeLaunch, googleLaunch, googleSetStatus, googleSetBudget, googleStats, googleDaily, googleBreakdowns, type GoogleCtx } from "./google";
 
 /**
@@ -22,7 +23,7 @@ import { youtubeLaunch, googleLaunch, googleSetStatus, googleSetBudget, googleSt
  * wallet, and stops a campaign when its days or budget run out. Shared by
  * the API (launch on approval, member's buttons) and the worker (sync).
  */
-export type Platform = "meta" | "google" | "youtube";
+export type Platform = "meta" | "google" | "youtube" | "linkedin";
 /** Google Search and YouTube both run on Topsqill's Google Ads account. */
 export const onGoogleAds = (p: string) => p === "google" || p === "youtube";
 export type Notify = (n: { userId: string; title: string; body?: string; targetType: string; targetId: string }) => Promise<unknown>;
@@ -42,18 +43,28 @@ export async function googleCtx(s: AdsSettings): Promise<GoogleCtx | null> {
   } catch { return null; }
 }
 
+export async function linkedinCtx(s: AdsSettings): Promise<LinkedInCtx | null> {
+  const raw = await adsSecret("linkedin-ads-oauth");
+  if (!raw || !s.linkedin.adAccountId || !s.linkedin.organizationId) return null;
+  try {
+    const oauth = JSON.parse(raw);
+    if (!oauth.client_id || !oauth.client_secret || !oauth.refresh_token) return null;
+    return { version: s.linkedin.apiVersion, adAccountId: s.linkedin.adAccountId, organizationId: s.linkedin.organizationId, currency: s.linkedin.currency, maxCpcInr: s.linkedin.maxCpcInr, oauth };
+  } catch { return null; }
+}
+
 /** Which platforms can take campaigns right now (credentials and ids are all set). */
 export async function readyPlatforms(q: Q) {
   const s = await loadAds(q);
-  const [m, g] = await Promise.all([metaCtx(s), googleCtx(s)]);
-  return { settings: s, meta: !!m, google: !!g };
+  const [m, g, li] = await Promise.all([metaCtx(s), googleCtx(s), linkedinCtx(s)]);
+  return { settings: s, meta: !!m, google: !!g, linkedin: !!li };
 }
 
 type CampaignRow = Record<string, any>;
 const webUrl = () => (process.env.WEB_URL ?? "https://topsqill.tech").replace(/\/$/, "");
 
 /** How a budget is split: Meta brings most property leads; Search and YouTube take smaller, equal slices. */
-const WEIGHT: Record<Platform, number> = { meta: 7, google: 3, youtube: 3 };
+const WEIGHT: Record<Platform, number> = { meta: 7, google: 3, youtube: 3, linkedin: 3 };
 export function platformShare(platforms: string[], p: Platform) {
   const chosen = platforms.filter((x): x is Platform => x in WEIGHT);
   const sum = chosen.reduce((a, x) => a + WEIGHT[x], 0);
@@ -94,7 +105,7 @@ export async function launchCampaign(pool: Pool, campaignId: string) {
   const days = Math.max(Number(c.days) || 15, 1);
   const budgetPaise = Number(c.budget_inr) * 100;
   const endsAt = c.ends_at ? new Date(c.ends_at) : new Date(Date.now() + days * 86_400_000);
-  const platforms: Platform[] = (c.platforms ?? []).filter((p: string) => p === "meta" || p === "google" || p === "youtube");
+  const platforms: Platform[] = (c.platforms ?? []).filter((p: string) => p === "meta" || p === "google" || p === "youtube" || p === "linkedin");
   // How the budget is split: Meta brings most property leads; Search and YouTube take smaller, equal slices.
   const share = (p: Platform) => platformShare(platforms, p);
   const bhk = l?.bhk ? `${l.bhk} BHK` : "";
@@ -139,6 +150,22 @@ export async function launchCampaign(pool: Pool, campaignId: string) {
         // Keep what Meta was actually asked for, so the summary never changes if goal rules change later.
         await q(`update campaigns set advanced = coalesce(advanced, '{}'::jsonb) || jsonb_build_object('objective', $2::text)
                   where id = $1 and (advanced is null or advanced->>'objective' is null)`, [campaignId, effectiveAdvanced(c.advanced, c.goal).objective]);
+      } else if (platform === "linkedin") {
+        const ctx = await linkedinCtx(s);
+        if (!ctx) throw new Error("LinkedIn ads aren't set up (Admin → Ads).");
+        if (!pictures.length) throw new Error("LinkedIn ads need a photo.");
+        const g = cr.linkedinAd ?? {};
+        const placeNames = [place.city, ...extraPlaces.map((p) => p.label.split(",").pop()?.trim() ?? "")].filter(Boolean);
+        const locations = (await Promise.all([...new Set(placeNames)].slice(0, 5).map((n) => linkedinGeo(ctx, n).catch(() => null)))).filter((x): x is string => !!x);
+        if (!locations.length) { const india = await linkedinGeo(ctx, "India").catch(() => null); if (india) locations.push(india); }
+        if (!locations.length) throw new Error("LinkedIn didn't recognise the city to show the ads in.");
+        const ids = await linkedinLaunch(ctx, {
+          name: c.name, finalUrl: link, dailyBudgetPaise: daily, startsAt: c.advanced?.startDate ? new Date(c.advanced.startDate) : undefined,
+          headline: g.headline || (cr.headlines ?? [])[0] || (l ? `${bhk} in ${l.locality}` : adName(c.name)),
+          commentary: g.commentary || (cr.primaryTexts ?? [])[0] || (l ? `See photos, price and location of this ${bhk} ${l.kind} in ${l.locality}.` : c.name),
+          imageUrl: pictures[0], locations,
+        });
+        await q("update campaign_deliveries set status = 'live', external = $2, external_campaign_id = $3, daily_budget_paise = $4, synced_at = now(), error = null where id = $1", [deliveryId, JSON.stringify(ids), ids.campaignId, daily]);
       } else if (platform === "youtube") {
         const ctx = await googleCtx(s);
         if (!ctx) throw new Error("Google Ads isn't set up (Admin → Ads): YouTube ads run through it.");
@@ -251,6 +278,7 @@ export async function setLive(pool: Pool, campaignId: string, on: boolean) {
     try {
       if (d.platform === "meta") { const ctx = await metaCtx(s); if (ctx) await metaSetStatus(ctx, d.external_campaign_id, on); }
       if (onGoogleAds(d.platform)) { const ctx = await googleCtx(s); if (ctx) await googleSetStatus(ctx, d.external_campaign_id, on); }
+      if (d.platform === "linkedin") { const ctx = await linkedinCtx(s); if (ctx) await linkedinSetStatus(ctx, d.external_campaign_id, on); }
       await q("update campaign_deliveries set status = $2 where id = $1", [d.id, on ? "live" : "paused"]);
     } catch (e) { errors.push(`${d.platform}: ${(e as Error).message}`); }
   }
@@ -294,13 +322,17 @@ export async function applyLiveBudget(pool: Pool, campaignId: string, plan: Retu
         await metaUpdateAdset(ctx, d.external?.adsetId, lifetime
           ? { lifetimeBudgetPaise: p.budgetInr * 100, endsAt: extended ? plan.endsAt : undefined }
           : { dailyBudgetPaise: p.dailyPaise, endsAt: extended ? plan.endsAt : undefined });
+      } else if (p.platform === "linkedin") {
+        const ctx = await linkedinCtx(s);
+        if (!ctx) throw new Error("LinkedIn ads aren't set up.");
+        await linkedinSetBudget(ctx, d.external_campaign_id, p.dailyPaise);   // like Google: the sync ends it on the day
       } else {
         const ctx = await googleCtx(s);
         if (!ctx) throw new Error("Google Ads isn't set up.");
         await googleSetBudget(ctx, d.external?.budgetId, p.dailyPaise);   // Google has no end date here: the sync ends it on the day
       }
       await q("update campaign_deliveries set budget_inr = $2, daily_budget_paise = $3 where id = $1", [p.id, p.budgetInr, lifetime && p.platform === "meta" ? d.daily_budget_paise : p.dailyPaise]);
-    } catch (e) { errors.push(`${p.platform === "meta" ? "Facebook/Instagram" : p.platform === "youtube" ? "YouTube" : "Google"}: ${(e as Error).message}`); }
+    } catch (e) { errors.push(`${p.platform === "meta" ? "Facebook/Instagram" : p.platform === "youtube" ? "YouTube" : p.platform === "linkedin" ? "LinkedIn" : "Google"}: ${(e as Error).message}`); }
   }
   return { errors };
 }
@@ -437,7 +469,9 @@ export async function syncCampaign(pool: Pool, campaignId: string, notify?: Noti
             const [numbers, states] = await Promise.all([metaStats(ctx, d.external_campaign_id), metaAdStates(ctx, d.external_campaign_id).catch(() => null)]);
             return { ...numbers, ...(states ? { meta: states } : {}) };
           })()
-        : await (async () => { const ctx = await googleCtx(s); return ctx ? googleStats(ctx, d.external_campaign_id) : null; })();
+        : d.platform === "linkedin"
+          ? await (async () => { const ctx = await linkedinCtx(s); return ctx ? linkedinStats(ctx, d.external_campaign_id) : null; })()
+          : await (async () => { const ctx = await googleCtx(s); return ctx ? googleStats(ctx, d.external_campaign_id) : null; })();
       if (st) {
         await q("update campaign_deliveries set stats = $2, spend_paise = $3, synced_at = now() where id = $1", [d.id, JSON.stringify(st), st.spendPaise]);
         d.spend_paise = st.spendPaise; d.stats = st;
@@ -565,7 +599,7 @@ export async function recordHealth(q: Q, platform: string, error: string | null,
            on conflict (key) do update set value = excluded.value, updated_at = now()`, [JSON.stringify({ ...all, [platform]: h })]);
   if (alert && notify) {
     const admins = await q<{ id: string }>("select id from users where is_admin and status = 'active' limit 50");
-    const name = platform === "meta" ? "Facebook/Instagram" : platform === "google" ? "Google Ads" : platform === "youtube" ? "YouTube (Google Ads)" : platform;
+    const name = platform === "meta" ? "Facebook/Instagram" : platform === "google" ? "Google Ads" : platform === "youtube" ? "YouTube (Google Ads)" : platform === "linkedin" ? "LinkedIn" : platform;
     for (const a of admins) {
       await notify({ userId: a.id, title: `Ads connection problem: ${name}`, body: `Results and charges for running campaigns aren't updating. ${h.error} · Admin → Ads → Check connections.`.slice(0, 500),
         targetType: "admin-ads", targetId: platform }).catch(() => null);
@@ -587,13 +621,16 @@ export async function syncInsights(q: Q, s: AdsSettings, campaignId: string, d: 
   const platform = d.platform as Platform;
   const metaC = platform === "meta" ? await metaCtx(s) : null;
   const googleC = onGoogleAds(platform) ? await googleCtx(s) : null;
-  if (!metaC && !googleC) return;
+  const linkedinC = platform === "linkedin" ? await linkedinCtx(s) : null;
+  if (!metaC && !googleC && !linkedinC) return;
 
   const [{ n }] = await q<{ n: number }>("select count(*)::int as n from campaign_insights_daily where delivery_id = $1", [d.id]);
   const launched = d.created_at ? new Date(d.created_at).getTime() : Date.now();
   const since = istDay(n ? Date.now() - 6 * DAY_MS : Math.max(launched, Date.now() - 89 * DAY_MS));
   const until = istDay();
-  const days: DailyInsight[] = metaC ? await metaDaily(metaC, d.external_campaign_id, since, until) : await googleDaily(googleC!, d.external_campaign_id, since, until);
+  const days: DailyInsight[] = metaC ? await metaDaily(metaC, d.external_campaign_id, since, until)
+    : linkedinC ? await linkedinDaily(linkedinC, d.external_campaign_id, since, until)
+    : await googleDaily(googleC!, d.external_campaign_id, since, until);
   for (const r of days) {
     await q(`insert into campaign_insights_daily (id, campaign_id, delivery_id, platform, day, spend_paise, impressions, reach, clicks, leads, synced_at)
              values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10, now())
@@ -603,7 +640,7 @@ export async function syncInsights(q: Q, s: AdsSettings, campaignId: string, d: 
   }
 
   const last = d.breakdowns_synced_at ? new Date(d.breakdowns_synced_at).getTime() : 0;
-  if (Date.now() - last < BREAKDOWN_EVERY_MS) return;
+  if (Date.now() - last < BREAKDOWN_EVERY_MS || linkedinC) return;   // LinkedIn: no audience breakdowns yet
   const refused: Record<string, string> = {};
   const parts: BreakdownInsight[] = metaC ? await metaBreakdowns(metaC, d.external_campaign_id, (k, m) => { refused[k] = m.slice(0, 200); }) : await googleBreakdowns(googleC!, d.external_campaign_id);
   // Replace the whole set, so a slice that stops appearing doesn't linger.
@@ -617,7 +654,7 @@ export async function syncInsights(q: Q, s: AdsSettings, campaignId: string, d: 
   await q("update campaign_deliveries set breakdowns_synced_at = now(), external = coalesce(external, '{}'::jsonb) || $2::jsonb where id = $1", [d.id, JSON.stringify({ breakdownRefused: refused })]);
 }
 
-const PLATFORM_NAME: Record<Platform, string> = { meta: "Facebook and Instagram", google: "Google Search", youtube: "YouTube" };
+const PLATFORM_NAME: Record<Platform, string> = { meta: "Facebook and Instagram", google: "Google Search", youtube: "YouTube", linkedin: "LinkedIn" };
 
 /**
  * Phase 4, opt-in only: once a day at most, and only once both platforms have

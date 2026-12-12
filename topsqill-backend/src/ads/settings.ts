@@ -16,6 +16,8 @@ export type AdsSettings = {
     /** Test launches: campaigns are built on Meta but left paused (no spend, nothing shown), to check the whole flow safely. */
     testLaunch: boolean };
   google: { customerId: string; loginCustomerId: string; apiVersion: string; radiusKm: number };
+  /** LinkedIn ads: Topsqill's ad account and LinkedIn page, the account's currency, and the most paid per click. */
+  linkedin: { adAccountId: string; organizationId: string; apiVersion: string; currency: string; maxCpcInr: number };
   razorpay: { keyId: string };
   business: { name: string; gstin: string; address: string; stateCode: string; sac: string; email: string };
 };
@@ -24,6 +26,7 @@ export const DEFAULT_ADS: AdsSettings = {
   enabled: false, feePct: 0, gstPct: 18, minTopupInr: 2000, minCampaignInr: 5000,
   meta: { adAccountId: "", pageId: "", instagramUserId: "", housingCategory: false, apiVersion: "v25.0", radiusKm: 10, webhookVerifyToken: "", crmDatasetId: "", crmTestEventCode: "", testLaunch: false },
   google: { customerId: "", loginCustomerId: "", apiVersion: "v24", radiusKm: 10 },
+  linkedin: { adAccountId: "", organizationId: "", apiVersion: "202611", currency: "INR", maxCpcInr: 150 },
   razorpay: { keyId: "" },
   business: { name: "Topsqill", gstin: "", address: "", stateCode: "", sac: "", email: "" },
 };
@@ -35,6 +38,12 @@ export function normaliseAds(v: Partial<AdsSettings> | null | undefined): AdsSet
   const s = { ...DEFAULT_ADS, ...(v ?? {}) } as AdsSettings;
   s.meta = { ...DEFAULT_ADS.meta, ...(v?.meta ?? {}) };
   s.google = { ...DEFAULT_ADS.google, ...(v?.google ?? {}) };
+  s.linkedin = { ...DEFAULT_ADS.linkedin, ...(v?.linkedin ?? {}) };
+  s.linkedin.adAccountId = digits(s.linkedin.adAccountId);
+  s.linkedin.organizationId = digits(s.linkedin.organizationId);
+  s.linkedin.apiVersion = /^\d{6}$/.test(String(s.linkedin.apiVersion)) ? String(s.linkedin.apiVersion) : DEFAULT_ADS.linkedin.apiVersion;
+  s.linkedin.currency = /^[A-Z]{3}$/.test(String(s.linkedin.currency ?? "").toUpperCase()) ? String(s.linkedin.currency).toUpperCase() : "INR";
+  s.linkedin.maxCpcInr = Math.min(Math.max(Math.round(Number(s.linkedin.maxCpcInr) || 150), 20), 5000);
   s.razorpay = { ...DEFAULT_ADS.razorpay, ...(v?.razorpay ?? {}) };
   s.business = { ...DEFAULT_ADS.business, ...(v?.business ?? {}) };
   s.meta.adAccountId = digits(s.meta.adAccountId);

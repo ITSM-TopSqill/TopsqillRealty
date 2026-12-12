@@ -10,6 +10,7 @@ import { env } from "../common/env";
  *   meta-ads-token              Meta system user token (ads_management, leads_retrieval, pages_manage_ads, pages_read_engagement, pages_manage_metadata, pages_show_list)
  *   google-ads-developer-token  Google Ads API developer token
  *   google-ads-oauth            JSON: {"client_id","client_secret","refresh_token"}
+ *   linkedin-ads-oauth          JSON: {"client_id","client_secret","refresh_token"} for LinkedIn's Advertising API
  *   razorpay-key-secret         Razorpay API key secret
  *   razorpay-webhook-secret     Razorpay webhook secret
  *   meta-capi-token             Optional: the CRM dataset's Conversions API token (else meta-ads-token is used)
@@ -17,8 +18,8 @@ import { env } from "../common/env";
  * Without Google Cloud (local development), the same values come from
  * environment variables: ADS_META_ADS_TOKEN, ADS_RAZORPAY_KEY_SECRET, ...
  */
-export type AdsSecretName = "meta-ads-token" | "google-ads-developer-token" | "google-ads-oauth" | "razorpay-key-secret" | "razorpay-webhook-secret" | "meta-capi-token";
-export const ADS_SECRET_NAMES: AdsSecretName[] = ["meta-ads-token", "google-ads-developer-token", "google-ads-oauth", "razorpay-key-secret", "razorpay-webhook-secret", "meta-capi-token"];
+export type AdsSecretName = "meta-ads-token" | "google-ads-developer-token" | "google-ads-oauth" | "linkedin-ads-oauth" | "razorpay-key-secret" | "razorpay-webhook-secret" | "meta-capi-token";
+export const ADS_SECRET_NAMES: AdsSecretName[] = ["meta-ads-token", "google-ads-developer-token", "google-ads-oauth", "linkedin-ads-oauth", "razorpay-key-secret", "razorpay-webhook-secret", "meta-capi-token"];
 
 let client: SecretManagerServiceClient | null = null;
 const cache = new Map<string, { v: string | null; at: number }>();

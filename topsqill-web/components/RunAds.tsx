@@ -8,7 +8,7 @@ import { compact, timeAgo } from "@/lib/format";
 import { MediaUploader, type UploadedItem } from "./MediaUploader";
 
 type Info = {
-  status: string; enabled: boolean; platforms: { meta: boolean; google: boolean; youtube?: boolean }; chosen: string[]; mediaIds: string[];
+  status: string; enabled: boolean; platforms: { meta: boolean; google: boolean; youtube?: boolean; linkedin?: boolean }; chosen: string[]; mediaIds: string[];
   /** The YouTube video the YouTube ads would play (chosen before, or the listing's own). */
   youtubeUrl?: string | null;
   feePct: number; minBudgetInr: number; wallet: { balancePaise: number; heldPaise: number }; holdPaise: number; chargedPaise: number;
@@ -25,10 +25,11 @@ type Info = {
 };
 const PLATFORM = { meta: { name: "Facebook and Instagram", icon: "📘", note: "Lead form ads: people send their name and number without leaving the app." },
   google: { name: "Google Search", icon: "🔎", note: "Shows when people search for homes in this locality." },
-  youtube: { name: "YouTube", icon: "▶️", note: "Your video on YouTube, Shorts and the YouTube feed, to people in the city." } } as const;
+  youtube: { name: "YouTube", icon: "▶️", note: "Your video on YouTube, Shorts and the YouTube feed, to people in the city." },
+  linkedin: { name: "LinkedIn", icon: "💼", note: "Professionals in the city. Clicks cost more (often ₹100–300): best for offices, commercial and premium projects." } } as const;
 type PlatformKey = keyof typeof PLATFORM;
 /** How the budget is split (the same weights the server uses): Meta most, Search and YouTube equal smaller slices. */
-const WEIGHT: Record<PlatformKey, number> = { meta: 7, google: 3, youtube: 3 };
+const WEIGHT: Record<PlatformKey, number> = { meta: 7, google: 3, youtube: 3, linkedin: 3 };
 const shareOf = (chosen: string[], p: PlatformKey) => {
   const sum = chosen.reduce((a, x) => a + (WEIGHT[x as PlatformKey] ?? 0), 0);
   return sum && chosen.includes(p) ? WEIGHT[p] / sum : 0;
@@ -37,6 +38,8 @@ const shareOf = (chosen: string[], p: PlatformKey) => {
 const youtubeId = (u: string) => /(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/|live\/)|youtu\.be\/)([\w-]{11})/.exec(u.trim())?.[1] ?? null;
 /** Google's floor for a YouTube (Demand Gen) daily budget is about US$5; Topsqill asks for ₹500. */
 const YT_MIN_DAILY_INR = 500;
+/** LinkedIn's own daily minimum is about US$10; Topsqill asks for ₹1,000. */
+const LI_MIN_DAILY_INR = 1000;
 /** Meta's own state for an ad set or ad, in plain words. */
 const META_STATUS: Record<string, string> = {
   ACTIVE: "running", PENDING_REVIEW: "in Meta's review", IN_PROCESS: "being processed", PAUSED: "paused", CAMPAIGN_PAUSED: "paused",
@@ -140,11 +143,14 @@ export function RunAds({ campaignId, budgetInr, days, listingId, listingMediaIds
     ...(platforms.includes("youtube") && !youtubeId(ytUrl) ? ["Paste the YouTube link of your video (or untick YouTube)."] : []),
     ...(platforms.includes("youtube") && Math.floor((budget * shareOf(platforms, "youtube")) / Math.max(nDays, 1)) < YT_MIN_DAILY_INR
       ? [`YouTube needs at least ₹${YT_MIN_DAILY_INR} a day of its own: raise the budget, run fewer days, or untick YouTube.`] : []),
+    ...(platforms.includes("linkedin") && Math.floor((budget * shareOf(platforms, "linkedin")) / Math.max(nDays, 1)) < LI_MIN_DAILY_INR
+      ? [`LinkedIn needs at least ₹${LI_MIN_DAILY_INR.toLocaleString("en-IN")} a day of its own: raise the budget, run fewer days, or untick LinkedIn.`] : []),
+    ...(platforms.includes("linkedin") && !info.photos.some((p) => p.kind === "image" && picked.includes(p.id)) ? ["LinkedIn ads need a photo: pick at least one."] : []),
     ...(!picked.length ? ["Pick at least one photo or a video."] : []),
     ...(short > 0 ? [`Add ${rs(short)} to your wallet.`] : []),
     ...(!agree ? ["Tick the confirmation box."] : []),
   ];
-  const anyPlatform = info.platforms.meta || info.platforms.google || !!info.platforms.youtube;
+  const anyPlatform = info.platforms.meta || info.platforms.google || !!info.platforms.youtube || !!info.platforms.linkedin;
 
   /* ---------------- running, paused, finished ---------------- */
   if (["active", "paused", "completed"].includes(s)) {
@@ -347,7 +353,7 @@ export function RunAds({ campaignId, budgetInr, days, listingId, listingMediaIds
       <fieldset style={{ border: 0, padding: 0, margin: "0 0 12px" }}>
         <legend className="small" style={{ fontWeight: 800, marginBottom: 6 }}>1. Where</legend>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(230px,1fr))", gap: 8 }}>
-          {(["meta", "google", "youtube"] as const).map((k) => (
+          {(["meta", "google", "youtube", "linkedin"] as const).map((k) => (
             <label key={k} className="card" style={{ padding: "10px 12px", display: "flex", gap: 10, alignItems: "flex-start", opacity: info.platforms[k] ? 1 : .5, cursor: info.platforms[k] ? "pointer" : "not-allowed", borderColor: platforms.includes(k) ? "var(--vio)" : undefined }}>
               <input type="checkbox" disabled={!info.platforms[k]} checked={platforms.includes(k)} onChange={(e) => setPlatforms((p) => (e.target.checked ? [...p, k] : p.filter((x) => x !== k)))} style={{ marginTop: 3 }} />
               <span><b>{PLATFORM[k].icon} {PLATFORM[k].name}</b><br /><span className="small muted">{info.platforms[k] ? PLATFORM[k].note : "Not available yet"}</span></span>
