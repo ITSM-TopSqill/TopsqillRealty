@@ -1,4 +1,7 @@
 import { Injectable, Inject, BadRequestException, NotFoundException, ForbiddenException, ServiceUnavailableException, Logger } from "@nestjs/common";
+import { youtubeIdFrom } from "./youtube";
+import { YT_MIN_DAILY_PAISE } from "./google";
+import { youtubeDailyInr } from "./runner";
 import type { Pool } from "pg";
 import { randomUUID } from "node:crypto";
 import { NotificationsService } from "../notifications/notifications.service";
@@ -182,7 +185,7 @@ export class AdsService {
     const c = await this.campaign(userId, id);
     const ready = await readyPlatforms(this.q);
     const w = await ledger.balance(this.q, userId);
-    const [l] = c.listing_id ? await this.q("select id, title, status, hidden, purpose, possession, rera_number, lat, lng, cover_media_id from listings where id = $1", [c.listing_id]) : [null];
+    const [l] = c.listing_id ? await this.q("select id, title, status, hidden, purpose, possession, rera_number, lat, lng, cover_media_id, video_url from listings where id = $1", [c.listing_id]) : [null];
     const photos = l
       ? await this.q(`select m.id, m.kind, m.variants from listing_media lm join media m on m.id = lm.media_id where lm.listing_id = $1 and m.status = 'ready' and m.kind in ('image','video') order by lm.position`, [l.id])
       : (c.media_ids?.length ? await this.q(`select id, kind, variants from media where id = any($1) and status = 'ready' and kind in ('image','video')`, [c.media_ids]) : []);
@@ -199,7 +202,10 @@ export class AdsService {
     }
     return {
       status: c.status, enabled: ready.settings.enabled,
-      platforms: { meta: ready.meta, google: ready.google },
+      // YouTube ads run through Topsqill's Google Ads account, so they're ready whenever Google is.
+      platforms: { meta: ready.meta, google: ready.google, youtube: ready.google },
+      /** The YouTube video the YouTube ads would play: the one chosen, else the listing's own YouTube video. */
+      youtubeUrl: c.youtube_video_id ? `https://www.youtube.com/watch?v=${c.youtube_video_id}` : (youtubeIdFrom(l?.video_url) ? `https://www.youtube.com/watch?v=${youtubeIdFrom(l?.video_url)}` : null),
       chosen: c.platforms ?? [], mediaIds: c.media_ids ?? [],
       feePct: Number(c.status === "draft" ? ready.settings.feePct : c.fee_pct), minBudgetInr: ready.settings.minCampaignInr,
       wallet: w, holdPaise: Number(c.hold_paise), chargedPaise: Number(c.charged_paise),
@@ -391,18 +397,27 @@ export class AdsService {
   }
 
   /** The member sends the campaign for review; the budget plus fee is set aside from the wallet. */
-  async submit(userId: string, id: string, input: { platforms: string[]; budgetInr: number; days: number; mediaIds: string[] }) {
+  async submit(userId: string, id: string, input: { platforms: string[]; budgetInr: number; days: number; mediaIds: string[]; youtubeUrl?: string }) {
     const c = await this.campaign(userId, id);
     if (c.status !== "draft" && c.status !== "rejected") throw new BadRequestException("This campaign has already been sent.");
     const info = await this.adsInfo(userId, id);
     if (info.problems.length) throw new BadRequestException(info.problems[0]);
-    const platforms = [...new Set(input.platforms)].filter((p) => (p === "meta" && info.platforms.meta) || (p === "google" && info.platforms.google));
+    const platforms = [...new Set(input.platforms)].filter((p) => (p === "meta" && info.platforms.meta) || (p === "google" && info.platforms.google) || (p === "youtube" && info.platforms.youtube));
     if (!platforms.length) throw new BadRequestException("Choose where to run the ads.");
+    // YouTube ads play a video that's on YouTube: the link given now, else the one already known.
+    const youtubeVideoId = platforms.includes("youtube") ? youtubeIdFrom(input.youtubeUrl) ?? youtubeIdFrom(info.youtubeUrl) : null;
+    if (platforms.includes("youtube") && !youtubeVideoId) {
+      throw new BadRequestException(input.youtubeUrl?.trim() ? "That isn't a YouTube video link. Paste the link from YouTube's Share button." : "Add the YouTube link of your video to run YouTube ads.");
+    }
     const s = await loadAds(this.q);
     const budget = Math.round(input.budgetInr);
     if (budget < s.minCampaignInr) throw new BadRequestException(`The minimum budget is ${rupees(s.minCampaignInr * 100)}.`);
     const days = Math.min(Math.max(Math.round(input.days), 3), 90);
     if (budget / days < 300) throw new BadRequestException("That's under ₹300 a day: add budget or shorten the campaign, or the ads barely show.");
+    if (platforms.includes("youtube")) {
+      const perDay = youtubeDailyInr(platforms, budget, days);
+      if (perDay < YT_MIN_DAILY_PAISE / 100) throw new BadRequestException(`YouTube's share would be ${rupees(perDay * 100)} a day; Google needs at least ${rupees(YT_MIN_DAILY_PAISE)}. Add budget, run fewer days, or leave YouTube out.`);
+    }
     const allowed = new Set(info.photos.map((p) => p.id));
     const mediaIds = input.mediaIds.filter((m) => allowed.has(m)).slice(0, 6);
     // A video on its own is enough: Meta uses a frame from it as the cover.
@@ -412,8 +427,9 @@ export class AdsService {
       await inTx(this.pool, async (q) => {
         await ledger.hold(q, userId, id, hold, `hold:${id}:${Date.now()}`);
         await q(`update campaigns set status = 'review', platforms = $2, media_ids = $3, budget_inr = $4, days = $5, hold_paise = $6, charged_paise = 0,
-                   fee_pct = $7, submitted_at = now(), review_note = null, reviewed_at = null, ends_at = null, end_reason = null, updated_at = now() where id = $1`,
-          [id, JSON.stringify(platforms), JSON.stringify(mediaIds), budget, days, hold, s.feePct]);
+                   fee_pct = $7, submitted_at = now(), review_note = null, reviewed_at = null, ends_at = null, end_reason = null,
+                   youtube_video_id = coalesce($8, youtube_video_id), updated_at = now() where id = $1`,
+          [id, JSON.stringify(platforms), JSON.stringify(mediaIds), budget, days, hold, s.feePct, youtubeVideoId]);
       });
     } catch (e) {
       if (e instanceof InsufficientFunds) throw new BadRequestException(`You need ${rupees(hold)} in your wallet (you have ${rupees(e.havePaise)}). Add ${rupees(hold - e.havePaise)} to continue.`);
@@ -480,7 +496,7 @@ export class AdsService {
              c.charged_paise as "chargedPaise", c.fee_pct as "feePct", c.submitted_at as "submittedAt", c.reviewed_at as "reviewedAt", c.review_note as "reviewNote",
              c.launched_at as "launchedAt", c.ends_at as "endsAt", c.end_reason as "endReason", c.creatives, c.advanced, c.leads_count as "leads", c.spend_inr as "spendInr",
              l.id as "listingId", l.title as "listingTitle", l.status as "listingStatus", coalesce(l.city, c.city) as city, l.locality, l.price_inr as "priceInr", l.rera_number as "reraNumber", l.possession,
-             c.business_listing_id as "businessListingId", bl.name as "businessListingName", bl.status as "businessListingStatus", b.name as "businessName", c.link,
+             c.business_listing_id as "businessListingId", c.youtube_video_id as "youtubeVideoId", bl.name as "businessListingName", bl.status as "businessListingStatus", b.name as "businessName", c.link,
              u.id as "ownerId", u.name as "ownerName", u.type as "ownerType", u.kyc_verified as "kycVerified", u.rera_verified as "reraVerified", u.phone, u.email
         from campaigns c left join listings l on l.id = c.listing_id left join business_listings bl on bl.id = c.business_listing_id
         left join businesses b on b.id = c.business_id join users u on u.id = c.owner_id

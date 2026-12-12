@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, Param, Post } from "@nestjs/common";
 import { ApiTags, ApiOperation } from "@nestjs/swagger";
-import { ArrayMaxSize, IsArray, IsInt, IsString, Max, Min } from "class-validator";
+import { ArrayMaxSize, IsArray, IsInt, IsOptional, IsString, Max, MaxLength, Min } from "class-validator";
 import { Type } from "class-transformer";
 import { GrowthAutopilotService } from "./growth-autopilot.service";
 import { CurrentUser, AuthUser } from "../auth/public.decorator";
@@ -8,6 +8,8 @@ import { CurrentUser, AuthUser } from "../auth/public.decorator";
 class BuildDto {
   @Type(() => Number) @IsInt() @Min(1) @Max(10_000_000) budgetInr: number;
   @Type(() => Number) @IsInt() @Min(7) @Max(90) days: number;
+  /** Also run it on YouTube, playing this YouTube video. */
+  @IsOptional() @IsString() @MaxLength(300) youtubeUrl?: string;
 }
 
 class AddMediaDto {

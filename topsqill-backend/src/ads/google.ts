@@ -112,6 +112,85 @@ export async function googleLaunch(ctx: GoogleCtx, ad: GoogleAd) {
   return { campaignId: campaign, budgetId: budget ?? "" };
 }
 
+/** The Google location id for a city in India (India itself when the city isn't found). */
+async function cityTarget(ctx: GoogleCtx, city: string) {
+  const res = await fetch(`https://googleads.googleapis.com/${ctx.version}/geoTargetConstants:suggest`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${await accessToken(ctx)}`, "developer-token": ctx.developerToken, "content-type": "application/json", ...(ctx.loginCustomerId ? { "login-customer-id": ctx.loginCustomerId } : {}) },
+    body: JSON.stringify({ locale: "en", countryCode: "IN", locationNames: { names: [city] } }),
+  });
+  const j = await res.json().catch(() => ({})) as { geoTargetConstantSuggestions?: { geoTargetConstant?: { resourceName: string } }[] };
+  return j.geoTargetConstantSuggestions?.[0]?.geoTargetConstant?.resourceName ?? "geoTargetConstants/2356";   // 2356 = India
+}
+
+export type YouTubeAd = {
+  name: string; finalUrl: string; dailyBudgetPaise: number;
+  youtubeVideoId: string; businessName: string;
+  headlines: string[]; longHeadlines: string[]; descriptions: string[];
+  /** Square JPEG (1:1, at least 144px, under 150 KB): Google requires a logo on every Demand Gen ad. */
+  logoJpeg: Buffer;
+  /** Cities the ads show in (the property's city, plus any extra localities' cities). */
+  cities: string[];
+};
+
+/** Google's limits for a Demand Gen video ad. */
+export const YT_LIMITS = { headline: 40, longHeadline: 90, description: 90, businessName: 25, count: 5 } as const;
+/** Google's own floor for a Demand Gen daily budget is about US$5 a day; ₹500 keeps clear of it. */
+export const YT_MIN_DAILY_PAISE = 50_000;
+
+/** Builds the Demand Gen operations (pure, so it can be tested without Google). */
+export function youtubeOps(customerId: string, ad: YouTubeAd, locations: string[]) {
+  const c = `customers/${customerId}`;
+  const L = YT_LIMITS;
+  const headlines = uniq(ad.headlines.map((h) => fit(h, L.headline))).slice(0, L.count);
+  const longHeadlines = uniq(ad.longHeadlines.map((h) => fit(h, L.longHeadline))).slice(0, L.count);
+  const descriptions = uniq(ad.descriptions.map((d) => fit(d, L.description))).slice(0, L.count);
+  if (!headlines.length || !longHeadlines.length || !descriptions.length) throw new GoogleAdsError("YouTube ads need a headline, a long headline and a description.");
+  if (!/^[\w-]{11}$/.test(ad.youtubeVideoId)) throw new GoogleAdsError("That isn't a YouTube video link.");
+  const t = Date.now();
+  return [
+    // A Demand Gen campaign can't share its budget.
+    { campaignBudgetOperation: { create: { resourceName: `${c}/campaignBudgets/-1`, name: `${ad.name} YouTube budget ${t}`.slice(0, 250), amountMicros: String(Math.max(ad.dailyBudgetPaise, YT_MIN_DAILY_PAISE) * 10_000), deliveryMethod: "STANDARD", explicitlyShared: false } } },
+    { campaignOperation: { create: {
+      resourceName: `${c}/campaigns/-2`, name: `${ad.name} · YouTube ${t}`.slice(0, 250), status: "PAUSED", advertisingChannelType: "DEMAND_GEN",
+      campaignBudget: `${c}/campaignBudgets/-1`, targetSpend: {},          // as many clicks as the budget allows
+      containsEuPoliticalAdvertising: "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING",
+    } } },
+    // Demand Gen sets location and language on the ad group, and this one only shows on YouTube.
+    { adGroupOperation: { create: {
+      resourceName: `${c}/adGroups/-3`, name: "YouTube", campaign: `${c}/campaigns/-2`, status: "ENABLED",
+      demandGenAdGroupSettings: { channelControls: { selectedChannels: { youtubeInStream: true, youtubeInFeed: true, youtubeShorts: true, discover: false, gmail: false, display: false, maps: false } } },
+    } } },
+    ...[...new Set(locations)].slice(0, 10).map((geo) => ({ adGroupCriterionOperation: { create: { adGroup: `${c}/adGroups/-3`, location: { geoTargetConstant: geo } } } })),
+    { adGroupCriterionOperation: { create: { adGroup: `${c}/adGroups/-3`, language: { languageConstant: "languageConstants/1000" } } } },
+    { assetOperation: { create: { resourceName: `${c}/assets/-4`, name: `${ad.name} video ${t}`.slice(0, 120), youtubeVideoAsset: { youtubeVideoId: ad.youtubeVideoId } } } },
+    { assetOperation: { create: { resourceName: `${c}/assets/-5`, name: `${ad.name} logo ${t}`.slice(0, 120), type: "IMAGE", imageAsset: { data: ad.logoJpeg.toString("base64") } } } },
+    { adGroupAdOperation: { create: { adGroup: `${c}/adGroups/-3`, status: "ENABLED", ad: {
+      name: fit(ad.name, 200), finalUrls: [ad.finalUrl],
+      demandGenVideoResponsiveAd: {
+        headlines: headlines.map((text) => ({ text })), longHeadlines: longHeadlines.map((text) => ({ text })), descriptions: descriptions.map((text) => ({ text })),
+        videos: [{ asset: `${c}/assets/-4` }], logoImages: [{ asset: `${c}/assets/-5` }],
+        businessName: { text: fit(ad.businessName, L.businessName) || "Topsqill" },
+      },
+    } } } },
+  ];
+}
+
+/**
+ * YouTube ads on Topsqill's own Google Ads account: a Demand Gen campaign limited to YouTube (videos,
+ * Shorts and the YouTube feed) playing the member's YouTube video, in the property's city. Created in
+ * one request, so it all exists or none of it does; then switched on.
+ */
+export async function youtubeLaunch(ctx: GoogleCtx, ad: YouTubeAd) {
+  const locations = await Promise.all((ad.cities.length ? ad.cities : ["India"]).slice(0, 5).map((city) => cityTarget(ctx, city)));
+  const r = await call<{ mutateOperationResponses?: Record<string, { resourceName?: string }>[] }>(ctx, "googleAds:mutate", { mutateOperations: youtubeOps(ctx.customerId, ad, locations) });
+  const campaign = r.mutateOperationResponses?.map((x) => x.campaignResult?.resourceName).find(Boolean);
+  const budget = r.mutateOperationResponses?.map((x) => x.campaignBudgetResult?.resourceName).find(Boolean);
+  if (!campaign) throw new GoogleAdsError("Google Ads: the YouTube campaign wasn't created.");
+  await googleSetStatus(ctx, campaign, true);
+  return { campaignId: campaign, budgetId: budget ?? "" };
+}
+
 export async function googleSetStatus(ctx: GoogleCtx, campaignResource: string, on: boolean) {
   await call(ctx, "googleAds:mutate", { mutateOperations: [{ campaignOperation: { update: { resourceName: campaignResource, status: on ? "ENABLED" : "PAUSED" }, updateMask: "status" } }] });
 }

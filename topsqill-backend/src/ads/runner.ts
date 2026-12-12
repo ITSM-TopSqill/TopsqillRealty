@@ -13,7 +13,8 @@ import { runAutopilot, logChange, restoreOnMeta } from "./autopilot";
 import { adviceFor } from "./advice";
 import { ctaType } from "./buttons";
 import { metaFields, creativeFeatures } from "../campaigns/advanced";
-import { googleLaunch, googleSetStatus, googleSetBudget, googleStats, googleDaily, googleBreakdowns, type GoogleCtx } from "./google";
+import { squareLogo, youtubeThumb } from "./youtube";
+import { youtubeLaunch, googleLaunch, googleSetStatus, googleSetBudget, googleStats, googleDaily, googleBreakdowns, type GoogleCtx } from "./google";
 
 /**
  * Runs managed campaigns on Topsqill's ad accounts: launch, pause, resume,
@@ -21,7 +22,9 @@ import { googleLaunch, googleSetStatus, googleSetBudget, googleStats, googleDail
  * wallet, and stops a campaign when its days or budget run out. Shared by
  * the API (launch on approval, member's buttons) and the worker (sync).
  */
-export type Platform = "meta" | "google";
+export type Platform = "meta" | "google" | "youtube";
+/** Google Search and YouTube both run on Topsqill's Google Ads account. */
+export const onGoogleAds = (p: string) => p === "google" || p === "youtube";
 export type Notify = (n: { userId: string; title: string; body?: string; targetType: string; targetId: string }) => Promise<unknown>;
 
 export async function metaCtx(s: AdsSettings): Promise<MetaCtx | null> {
@@ -48,6 +51,16 @@ export async function readyPlatforms(q: Q) {
 
 type CampaignRow = Record<string, any>;
 const webUrl = () => (process.env.WEB_URL ?? "https://topsqill.tech").replace(/\/$/, "");
+
+/** How a budget is split: Meta brings most property leads; Search and YouTube take smaller, equal slices. */
+const WEIGHT: Record<Platform, number> = { meta: 7, google: 3, youtube: 3 };
+export function platformShare(platforms: string[], p: Platform) {
+  const chosen = platforms.filter((x): x is Platform => x in WEIGHT);
+  const sum = chosen.reduce((a, x) => a + WEIGHT[x], 0);
+  return sum && chosen.includes(p) ? WEIGHT[p] / sum : 0;
+}
+/** YouTube's daily rupees for a budget split across these platforms. */
+export const youtubeDailyInr = (platforms: string[], budgetInr: number, days: number) => Math.floor((budgetInr * platformShare(platforms, "youtube")) / Math.max(days, 1));
 
 /** Creates the campaign on each chosen platform that isn't live yet. One platform failing never stops the others. */
 export async function launchCampaign(pool: Pool, campaignId: string) {
@@ -81,8 +94,9 @@ export async function launchCampaign(pool: Pool, campaignId: string) {
   const days = Math.max(Number(c.days) || 15, 1);
   const budgetPaise = Number(c.budget_inr) * 100;
   const endsAt = c.ends_at ? new Date(c.ends_at) : new Date(Date.now() + days * 86_400_000);
-  const platforms: Platform[] = (c.platforms ?? []).filter((p: string) => p === "meta" || p === "google");
-  const share = (p: Platform) => platforms.length === 1 ? 1 : p === "meta" ? 0.7 : 0.3;     // Meta brings most property leads
+  const platforms: Platform[] = (c.platforms ?? []).filter((p: string) => p === "meta" || p === "google" || p === "youtube");
+  // How the budget is split: Meta brings most property leads; Search and YouTube take smaller, equal slices.
+  const share = (p: Platform) => platformShare(platforms, p);
   const bhk = l?.bhk ? `${l.bhk} BHK` : "";
   // A listing has a pinned address to target around; a creative/video campaign only has a city.
   const place = l ? { lat: l.lat ?? null, lng: l.lng ?? null, city: l.city } : { lat: null, lng: null, city: c.city || "India" };
@@ -125,6 +139,24 @@ export async function launchCampaign(pool: Pool, campaignId: string) {
         // Keep what Meta was actually asked for, so the summary never changes if goal rules change later.
         await q(`update campaigns set advanced = coalesce(advanced, '{}'::jsonb) || jsonb_build_object('objective', $2::text)
                   where id = $1 and (advanced is null or advanced->>'objective' is null)`, [campaignId, effectiveAdvanced(c.advanced, c.goal).objective]);
+      } else if (platform === "youtube") {
+        const ctx = await googleCtx(s);
+        if (!ctx) throw new Error("Google Ads isn't set up (Admin → Ads): YouTube ads run through it.");
+        if (!c.youtube_video_id) throw new Error("Add the YouTube link of the video to run YouTube ads.");
+        const g = cr.youtubeAd ?? {};
+        const first = (xs?: string[]) => (xs ?? []).find((x) => x?.trim()) ?? "";
+        const where = l ? `${l.locality}, ${l.city}` : c.city || "";
+        const logoJpeg = await squareLogo([...pictures, youtubeThumb(c.youtube_video_id)]);
+        const ids = await youtubeLaunch(ctx, {
+          name: c.name, finalUrl: link, dailyBudgetPaise: daily, youtubeVideoId: c.youtube_video_id,
+          businessName: biz?.name ?? "Topsqill",
+          headlines: [...(g.headlines ?? []), ...(cr.headlines ?? []), l ? `${bhk} in ${l.locality}` : adName(c.name), "Book a Site Visit"].filter(Boolean),
+          longHeadlines: [...(g.longHeadlines ?? []), first(cr.headlines) && where ? `${first(cr.headlines)} · ${where}` : "", l ? l.title : adName(c.name)].filter(Boolean),
+          descriptions: [...(g.descriptions ?? []), ...(cr.primaryTexts ?? []), l ? `See photos, price and location of this ${bhk} ${l.kind} in ${l.locality}.` : "Get in touch today."].filter(Boolean),
+          logoJpeg,
+          cities: [place.city, ...extraPlaces.map((p) => p.label.split(",").pop()?.trim() ?? "")].filter(Boolean),
+        });
+        await q("update campaign_deliveries set status = 'live', external = $2, external_campaign_id = $3, daily_budget_paise = $4, synced_at = now(), error = null where id = $1", [deliveryId, JSON.stringify(ids), ids.campaignId, daily]);
       } else {
         const ctx = await googleCtx(s);
         if (!ctx) throw new Error("Google Ads isn't set up (Admin → Ads).");
@@ -218,7 +250,7 @@ export async function setLive(pool: Pool, campaignId: string, on: boolean) {
   for (const d of ds) {
     try {
       if (d.platform === "meta") { const ctx = await metaCtx(s); if (ctx) await metaSetStatus(ctx, d.external_campaign_id, on); }
-      if (d.platform === "google") { const ctx = await googleCtx(s); if (ctx) await googleSetStatus(ctx, d.external_campaign_id, on); }
+      if (onGoogleAds(d.platform)) { const ctx = await googleCtx(s); if (ctx) await googleSetStatus(ctx, d.external_campaign_id, on); }
       await q("update campaign_deliveries set status = $2 where id = $1", [d.id, on ? "live" : "paused"]);
     } catch (e) { errors.push(`${d.platform}: ${(e as Error).message}`); }
   }
@@ -268,7 +300,7 @@ export async function applyLiveBudget(pool: Pool, campaignId: string, plan: Retu
         await googleSetBudget(ctx, d.external?.budgetId, p.dailyPaise);   // Google has no end date here: the sync ends it on the day
       }
       await q("update campaign_deliveries set budget_inr = $2, daily_budget_paise = $3 where id = $1", [p.id, p.budgetInr, lifetime && p.platform === "meta" ? d.daily_budget_paise : p.dailyPaise]);
-    } catch (e) { errors.push(`${p.platform === "meta" ? "Facebook/Instagram" : "Google"}: ${(e as Error).message}`); }
+    } catch (e) { errors.push(`${p.platform === "meta" ? "Facebook/Instagram" : p.platform === "youtube" ? "YouTube" : "Google"}: ${(e as Error).message}`); }
   }
   return { errors };
 }
@@ -533,7 +565,7 @@ export async function recordHealth(q: Q, platform: string, error: string | null,
            on conflict (key) do update set value = excluded.value, updated_at = now()`, [JSON.stringify({ ...all, [platform]: h })]);
   if (alert && notify) {
     const admins = await q<{ id: string }>("select id from users where is_admin and status = 'active' limit 50");
-    const name = platform === "meta" ? "Facebook/Instagram" : platform === "google" ? "Google Ads" : platform;
+    const name = platform === "meta" ? "Facebook/Instagram" : platform === "google" ? "Google Ads" : platform === "youtube" ? "YouTube (Google Ads)" : platform;
     for (const a of admins) {
       await notify({ userId: a.id, title: `Ads connection problem: ${name}`, body: `Results and charges for running campaigns aren't updating. ${h.error} · Admin → Ads → Check connections.`.slice(0, 500),
         targetType: "admin-ads", targetId: platform }).catch(() => null);
@@ -554,7 +586,7 @@ const BREAKDOWN_EVERY_MS = 6 * 3_600_000;
 export async function syncInsights(q: Q, s: AdsSettings, campaignId: string, d: CampaignRow) {
   const platform = d.platform as Platform;
   const metaC = platform === "meta" ? await metaCtx(s) : null;
-  const googleC = platform === "google" ? await googleCtx(s) : null;
+  const googleC = onGoogleAds(platform) ? await googleCtx(s) : null;
   if (!metaC && !googleC) return;
 
   const [{ n }] = await q<{ n: number }>("select count(*)::int as n from campaign_insights_daily where delivery_id = $1", [d.id]);
@@ -585,7 +617,7 @@ export async function syncInsights(q: Q, s: AdsSettings, campaignId: string, d: 
   await q("update campaign_deliveries set breakdowns_synced_at = now(), external = coalesce(external, '{}'::jsonb) || $2::jsonb where id = $1", [d.id, JSON.stringify({ breakdownRefused: refused })]);
 }
 
-const PLATFORM_NAME: Record<Platform, string> = { meta: "Facebook and Instagram", google: "Google Search" };
+const PLATFORM_NAME: Record<Platform, string> = { meta: "Facebook and Instagram", google: "Google Search", youtube: "YouTube" };
 
 /**
  * Phase 4, opt-in only: once a day at most, and only once both platforms have

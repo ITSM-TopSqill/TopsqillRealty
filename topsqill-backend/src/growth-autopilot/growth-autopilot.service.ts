@@ -1,4 +1,7 @@
 import { Injectable, Inject, NotFoundException, BadRequestException, Logger } from "@nestjs/common";
+import { youtubeIdFrom } from "../ads/youtube";
+import { YT_MIN_DAILY_PAISE } from "../ads/google";
+import { readyPlatforms, youtubeDailyInr } from "../ads/runner";
 import type { Pool } from "pg";
 import { randomUUID } from "node:crypto";
 import { queryOn, type Q } from "../ads/db";
@@ -306,7 +309,7 @@ export class GrowthAutopilotService {
    * ads → the best photos and videos → money set aside → launch, with AI optimisation on. Runs once;
    * the checks that need the owner (money, photos, rivals) happen first so a build never stops halfway.
    */
-  async build(userId: string, businessId: string, input: { budgetInr: number; days: number }) {
+  async build(userId: string, businessId: string, input: { budgetInr: number; days: number; youtubeUrl?: string }) {
     const b = await this.business(userId, businessId);
     if (await this.isBuilding(businessId)) throw new BadRequestException("A campaign is already being built for this business. Follow it on the Autopilot page.");
     const s = await loadAds(this.q);
@@ -321,10 +324,19 @@ export class GrowthAutopilotService {
     if (!rivals) throw new BadRequestException("Accept at least one competitor on Market Intelligence (Competitors tab) first, so the ads are built against real rivals.");
     const mediaIds = (await this.adMediaPool(businessId, userId)).next;
     if (!mediaIds.length) throw new BadRequestException("Add at least one photo or video first (Photos and videos for your ads, on the Autopilot page).");
+    // YouTube too, when a YouTube link is given: checked now so the build never stops halfway.
+    let youtubeUrl: string | undefined;
+    if (input.youtubeUrl?.trim()) {
+      if (!youtubeIdFrom(input.youtubeUrl)) throw new BadRequestException("That isn't a YouTube video link. Paste the link from YouTube's Share button.");
+      if (!(await readyPlatforms(this.q)).google) throw new BadRequestException("YouTube ads aren't available yet (Topsqill's Google Ads isn't connected). Leave the YouTube link empty to build for Facebook and Instagram.");
+      const perDay = youtubeDailyInr(["meta", "youtube"], budgetInr, days);
+      if (perDay < YT_MIN_DAILY_PAISE / 100) throw new BadRequestException(`YouTube's share would be ₹${perDay} a day; Google needs at least ₹${YT_MIN_DAILY_PAISE / 100}. Raise the budget, shorten the days, or leave YouTube out.`);
+      youtubeUrl = input.youtubeUrl.trim();
+    }
 
     this.building.add(businessId);
     await this.note(businessId, null, "build_started", `Building a campaign: ₹${budgetInr.toLocaleString("en-IN")} over ${days} days. Researching and picking a strategy…`);
-    void this.runBuild(b, userId, { budgetInr, days, mediaIds })
+    void this.runBuild(b, userId, { budgetInr, days, mediaIds, youtubeUrl })
       .catch(async (e) => {
         const msg = (e as Error).message;
         this.log.error(`build ${businessId}: ${msg}`);
@@ -335,7 +347,7 @@ export class GrowthAutopilotService {
     return this.status(userId, businessId);
   }
 
-  private async runBuild(b: Row, owner: string, x: { budgetInr: number; days: number; mediaIds: string[] }) {
+  private async runBuild(b: Row, owner: string, x: { budgetInr: number; days: number; mediaIds: string[]; youtubeUrl?: string }) {
     // Strategy: the best-supported one not used yet (fresh research when there's none from the last 14 days).
     const rivals = await this.q<Row>("select id from competitors where owner_id = $1 and status = 'accepted' order by updated_at desc limit $2", [owner, MAX_COMPETITORS]);
     const used = new Set((await this.q<Row>("select autopilot_source->>'strategyItemId' as s from campaigns where business_id = $1 and autopilot and autopilot_source is not null", [b.id])).map((r) => r.s));
@@ -370,7 +382,7 @@ export class GrowthAutopilotService {
 
     // Money set aside from the wallet, then launch (an admin's own business skips Topsqill's review; Meta still reviews).
     try {
-      await this.ads.submit(owner, created.id, { platforms: ["meta"], budgetInr: x.budgetInr, days: x.days, mediaIds: x.mediaIds });
+      await this.ads.submit(owner, created.id, { platforms: x.youtubeUrl ? ["meta", "youtube"] : ["meta"], budgetInr: x.budgetInr, days: x.days, mediaIds: x.mediaIds, youtubeUrl: x.youtubeUrl });
     } catch (e) {
       await this.q("delete from campaigns where id = $1 and status = 'draft'", [created.id]).catch(() => null);
       throw e;

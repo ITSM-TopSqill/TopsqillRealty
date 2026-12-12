@@ -8,7 +8,9 @@ import { compact, timeAgo } from "@/lib/format";
 import { MediaUploader, type UploadedItem } from "./MediaUploader";
 
 type Info = {
-  status: string; enabled: boolean; platforms: { meta: boolean; google: boolean }; chosen: string[]; mediaIds: string[];
+  status: string; enabled: boolean; platforms: { meta: boolean; google: boolean; youtube?: boolean }; chosen: string[]; mediaIds: string[];
+  /** The YouTube video the YouTube ads would play (chosen before, or the listing's own). */
+  youtubeUrl?: string | null;
   feePct: number; minBudgetInr: number; wallet: { balancePaise: number; heldPaise: number }; holdPaise: number; chargedPaise: number;
   advanced?: { startDate?: string } | null;
   reviewNote?: string | null; submittedAt?: string | null; launchedAt?: string | null; endsAt?: string | null; endReason?: string | null;
@@ -22,7 +24,19 @@ type Info = {
   versions?: { n: number; headline: string | null; primaryText: string | null; on: boolean }[];
 };
 const PLATFORM = { meta: { name: "Facebook and Instagram", icon: "📘", note: "Lead form ads: people send their name and number without leaving the app." },
-  google: { name: "Google Search", icon: "🔎", note: "Shows when people search for homes in this locality." } } as const;
+  google: { name: "Google Search", icon: "🔎", note: "Shows when people search for homes in this locality." },
+  youtube: { name: "YouTube", icon: "▶️", note: "Your video on YouTube, Shorts and the YouTube feed, to people in the city." } } as const;
+type PlatformKey = keyof typeof PLATFORM;
+/** How the budget is split (the same weights the server uses): Meta most, Search and YouTube equal smaller slices. */
+const WEIGHT: Record<PlatformKey, number> = { meta: 7, google: 3, youtube: 3 };
+const shareOf = (chosen: string[], p: PlatformKey) => {
+  const sum = chosen.reduce((a, x) => a + (WEIGHT[x as PlatformKey] ?? 0), 0);
+  return sum && chosen.includes(p) ? WEIGHT[p] / sum : 0;
+};
+/** The video id in a YouTube link (watch, youtu.be, Shorts), or null. */
+const youtubeId = (u: string) => /(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/|live\/)|youtu\.be\/)([\w-]{11})/.exec(u.trim())?.[1] ?? null;
+/** Google's floor for a YouTube (Demand Gen) daily budget is about US$5; Topsqill asks for ₹500. */
+const YT_MIN_DAILY_INR = 500;
 /** Meta's own state for an ad set or ad, in plain words. */
 const META_STATUS: Record<string, string> = {
   ACTIVE: "running", PENDING_REVIEW: "in Meta's review", IN_PROCESS: "being processed", PAUSED: "paused", CAMPAIGN_PAUSED: "paused",
@@ -43,6 +57,7 @@ export function RunAds({ campaignId, budgetInr, days, listingId, listingMediaIds
   const [error, setError] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [platforms, setPlatforms] = useState<string[]>([]);
+  const [ytUrl, setYtUrl] = useState("");
   const [budget, setBudget] = useState(budgetInr);
   const [nDays, setDays] = useState(days);
   const [picked, setPicked] = useState<string[]>([]);
@@ -59,6 +74,7 @@ export function RunAds({ campaignId, budgetInr, days, listingId, listingMediaIds
   function apply(i: Info) {
     setInfo(i);
     setPlatforms((p) => (p.length ? p : i.chosen.length ? i.chosen : (["meta", "google"] as const).filter((k) => i.platforms[k])));
+    setYtUrl((u) => u || i.youtubeUrl || "");
     setPicked((p) => (p.length ? p : i.mediaIds.length ? i.mediaIds : i.photos.filter((x) => x.kind === "image").slice(0, 4).map((x) => x.id)));
   }
   useEffect(() => { clientApi<Info>(`/v1/campaigns/${campaignId}/ads`).then(apply).catch((e) => setError((e as Error).message)); }, [campaignId]);
@@ -121,11 +137,14 @@ export function RunAds({ campaignId, budgetInr, days, listingId, listingMediaIds
   const blockers = [
     ...info.problems,
     ...(!platforms.length ? ["Choose where to run the ads."] : []),
+    ...(platforms.includes("youtube") && !youtubeId(ytUrl) ? ["Paste the YouTube link of your video (or untick YouTube)."] : []),
+    ...(platforms.includes("youtube") && Math.floor((budget * shareOf(platforms, "youtube")) / Math.max(nDays, 1)) < YT_MIN_DAILY_INR
+      ? [`YouTube needs at least ₹${YT_MIN_DAILY_INR} a day of its own: raise the budget, run fewer days, or untick YouTube.`] : []),
     ...(!picked.length ? ["Pick at least one photo or a video."] : []),
     ...(short > 0 ? [`Add ${rs(short)} to your wallet.`] : []),
     ...(!agree ? ["Tick the confirmation box."] : []),
   ];
-  const anyPlatform = info.platforms.meta || info.platforms.google;
+  const anyPlatform = info.platforms.meta || info.platforms.google || !!info.platforms.youtube;
 
   /* ---------------- running, paused, finished ---------------- */
   if (["active", "paused", "completed"].includes(s)) {
@@ -302,7 +321,7 @@ export function RunAds({ campaignId, budgetInr, days, listingId, listingMediaIds
           Our team checks every campaign before it goes live, usually within a few hours. {rs(info.holdPaise)} is set aside from your wallet for it.
           You'll get a notification and an email when the ads start.
         </p>
-        <p className="small muted" style={{ margin: 0 }}>Running on: {info.chosen.map((p) => PLATFORM[p as keyof typeof PLATFORM]?.name ?? p).join(" and ")}{info.submittedAt ? ` · sent ${timeAgo(info.submittedAt)}` : ""}</p>
+        <p className="small muted" style={{ margin: 0 }}>Running on: {info.chosen.map((p) => PLATFORM[p as keyof typeof PLATFORM]?.name ?? p).join(", ")}{info.submittedAt ? ` · sent ${timeAgo(info.submittedAt)}` : ""}</p>
         <button className="btn btn-g sm" style={{ marginTop: 10 }} disabled={!!busy} onClick={() => act("withdraw", undefined, "Take this campaign back? The money set aside returns to your wallet.")}>{busy ? "…" : "Take back"}</button>
         {error ? <p className="error small" role="alert">{error}</p> : null}
       </section>
@@ -328,14 +347,26 @@ export function RunAds({ campaignId, budgetInr, days, listingId, listingMediaIds
       <fieldset style={{ border: 0, padding: 0, margin: "0 0 12px" }}>
         <legend className="small" style={{ fontWeight: 800, marginBottom: 6 }}>1. Where</legend>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(230px,1fr))", gap: 8 }}>
-          {(["meta", "google"] as const).map((k) => (
+          {(["meta", "google", "youtube"] as const).map((k) => (
             <label key={k} className="card" style={{ padding: "10px 12px", display: "flex", gap: 10, alignItems: "flex-start", opacity: info.platforms[k] ? 1 : .5, cursor: info.platforms[k] ? "pointer" : "not-allowed", borderColor: platforms.includes(k) ? "var(--vio)" : undefined }}>
               <input type="checkbox" disabled={!info.platforms[k]} checked={platforms.includes(k)} onChange={(e) => setPlatforms((p) => (e.target.checked ? [...p, k] : p.filter((x) => x !== k)))} style={{ marginTop: 3 }} />
               <span><b>{PLATFORM[k].icon} {PLATFORM[k].name}</b><br /><span className="small muted">{info.platforms[k] ? PLATFORM[k].note : "Not available yet"}</span></span>
             </label>
           ))}
         </div>
-        {platforms.length === 2 ? <p className="small muted" style={{ margin: "6px 0 0" }}>The budget is split 70% Facebook and Instagram, 30% Google: Meta brings most property leads.</p> : null}
+        {platforms.includes("youtube") ? (
+          <div className="field" style={{ marginTop: 8 }}>
+            <label htmlFor="yt-url" className="small"><b>Your video&apos;s YouTube link</b></label>
+            <input id="yt-url" type="url" inputMode="url" placeholder="https://youtu.be/…" value={ytUrl} onChange={(e) => setYtUrl(e.target.value)} />
+            <span className="small muted">YouTube ads play a video that&apos;s already on YouTube (public or unlisted). Upload it on YouTube, then paste the link from its Share button. Upright videos also show in Shorts.</span>
+            {ytUrl && !youtubeId(ytUrl) ? <span className="small error">That doesn&apos;t look like a YouTube video link.</span> : null}
+          </div>
+        ) : null}
+        {platforms.length > 1 ? (
+          <p className="small muted" style={{ margin: "6px 0 0" }}>
+            The budget is split {platforms.map((p) => `${Math.round(shareOf(platforms, p as PlatformKey) * 100)}% ${PLATFORM[p as PlatformKey]?.name ?? p}`).join(", ")}: Meta brings most property leads.
+          </p>
+        ) : null}
         {listingId && !info.hasMapPin ? <p className="small muted" style={{ margin: "6px 0 0" }}>Tip: <Link href={`/listings/${listingId}/edit`}>add a map pin to the listing</Link> so the ads reach people around the property, not the whole city.</p> : null}
       </fieldset>
 
@@ -396,7 +427,7 @@ export function RunAds({ campaignId, budgetInr, days, listingId, listingMediaIds
         <span>I confirm {listingId ? "the listing's details are true, I may advertise this property" : "this ad's details are true"}, and {rs(holdPaise)} can be set aside from my wallet for these ads.</span>
       </label>
       <button className="btn btn-ai" disabled={!!busy || !agree || short > 0 || !platforms.length || !picked.length || info.problems.length > 0}
-        onClick={() => act("submit", { platforms, budgetInr: budget, days: nDays, mediaIds: picked })}>
+        onClick={() => act("submit", { platforms, budgetInr: budget, days: nDays, mediaIds: picked, ...(platforms.includes("youtube") ? { youtubeUrl: ytUrl.trim() } : {}) })}>
         {busy === "submit" ? "Sending…" : s === "rejected" ? "Send for review again" : "Send for review"}
       </button>
       {!busy && (blockers.length) ? (

@@ -49,7 +49,7 @@ export class ProviderRegistryService {
       let status: CapabilityStatus = p.baseStatus;
 
       if (p.id === "meta") status = this.resolveAdPlatform(!!ads?.meta.adAccountId, s);
-      else if (p.id === "google") status = this.resolveAdPlatform(!!ads?.google.customerId, s);
+      else if (p.id === "google" || p.id === "youtube") status = this.resolveAdPlatform(!!ads?.google.customerId, s);
       else if (p.id === "whatsapp") status = env.WHATSAPP_TOKEN && env.WHATSAPP_PHONE_NUMBER_ID ? "connected" : "awaiting_credentials";
 
       return { ...p, status, lastSuccessfulSyncAt: s?.last_sync ?? null, lastError: s?.last_error ?? null };

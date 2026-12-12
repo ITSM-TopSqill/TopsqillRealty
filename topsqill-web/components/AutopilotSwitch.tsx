@@ -22,6 +22,7 @@ export function AutopilotSwitch({ businessId, onStepsPage = false }: { businessI
   const [s, setS] = useState<Status | null>(null);
   const [budget, setBudget] = useState(7000);
   const [days, setDays] = useState(21);
+  const [yt, setYt] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
@@ -36,9 +37,9 @@ export function AutopilotSwitch({ businessId, onStepsPage = false }: { businessI
 
   async function build() {
     const need = Math.ceil(budget * (1 + (s?.feePct ?? 0) / 100));
-    if (!confirm(`Build and launch a campaign with AI: ${inr(budget)} over ${days} days (${inr(need)} set aside from your wallet, including Topsqill's fee)? Meta still reviews the ads.`)) return;
+    if (!confirm(`Build and launch a campaign with AI: ${inr(budget)} over ${days} days (${inr(need)} set aside from your wallet, including Topsqill's fee)? ${yt.trim() ? " It also runs on YouTube with your video." : ""} Meta${yt.trim() ? " and Google" : ""} still review the ads.`)) return;
     setBusy(true); setErr(null);
-    try { setS(await clientApi<Status>(`/v1/autopilot/${businessId}/build`, { method: "POST", body: { budgetInr: budget, days } })); }
+    try { setS(await clientApi<Status>(`/v1/autopilot/${businessId}/build`, { method: "POST", body: { budgetInr: budget, days, ...(yt.trim() ? { youtubeUrl: yt.trim() } : {}) } })); }
     catch (e) { setErr((e as Error).message); }
     setBusy(false);
   }
@@ -78,6 +79,10 @@ export function AutopilotSwitch({ businessId, onStepsPage = false }: { businessI
             <input type="number" min={7} max={90} value={days} onChange={(e) => setDays(Number(e.target.value) || 0)} style={{ width: 60 }} disabled={busy} aria-label="Number of days" /> days
           </label>
           <span className="small muted">about {inr(perDay)} a day · wallet: {inr(s.walletFreeInr)} free</span>
+          <label className="small" style={{ flexBasis: "100%" }}>Also on YouTube (optional): your video&apos;s YouTube link{" "}
+            <input type="url" inputMode="url" placeholder="https://youtu.be/…" value={yt} onChange={(e) => setYt(e.target.value)} style={{ width: 260 }} disabled={busy} aria-label="YouTube video link" />
+            <span className="muted"> · YouTube gets about 30% of the budget and needs ₹500 a day of its own.</span>
+          </label>
           <button type="button" className="btn btn-ai" disabled={busy || budget < s.minBudgetInr || days < 7 || days > 90}
             onClick={build}>{busy ? "Starting…" : s.current ? "Build another campaign" : "Build and launch"}</button>
         </div>

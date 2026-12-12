@@ -17,10 +17,12 @@ export type AdminCampaign = {
   /** Business campaigns: the business listing (product or service) or just the business, and the ad's own link. */
   businessListingId?: string | null; businessListingName?: string | null; businessListingStatus?: string | null; businessName?: string | null; link?: string | null; priceInr?: number | null; reraNumber?: string | null; possession?: string | null;
   ownerId: string; ownerName: string; ownerType: string; kycVerified: boolean; reraVerified: boolean; phone?: string | null; email?: string | null;
+  /** The YouTube video its YouTube ads play. */
+  youtubeVideoId?: string | null;
   photos: string[]; videos?: string[]; deliveries: { platform: string; status: string; error?: string | null; spendPaise: number }[];
 };
 const rs = (p: number) => `₹${Math.round(p / 100).toLocaleString("en-IN")}`;
-const NAME: Record<string, string> = { meta: "Facebook + Instagram", google: "Google Search" };
+const NAME: Record<string, string> = { meta: "Facebook + Instagram", google: "Google Search", youtube: "YouTube" };
 
 export function CampaignReviewCard({ c }: { c: AdminCampaign }) {
   const router = useRouter();
@@ -88,6 +90,9 @@ export function CampaignReviewCard({ c }: { c: AdminCampaign }) {
           <b>Ad text</b>
           {cr.headlines?.length ? <div style={{ marginTop: 4 }}><span className="muted">Headline:</span> {cr.headlines[0]}</div> : null}
           {cr.primaryTexts?.length ? <div style={{ marginTop: 4, whiteSpace: "pre-wrap" }}><span className="muted">Text:</span> {cr.primaryTexts[0]}</div> : null}
+          {c.platforms.includes("youtube") ? <div style={{ marginTop: 4 }}><span className="muted">YouTube video:</span> {c.youtubeVideoId
+            ? <a href={`https://www.youtube.com/watch?v=${c.youtubeVideoId}`} target="_blank" rel="noopener noreferrer">watch it on YouTube ↗</a>
+            : <span className="error">no YouTube link</span>}</div> : null}
           {c.platforms.includes("google") && cr.googleAd ? <div style={{ marginTop: 4 }}><span className="muted">Google:</span> {cr.googleAd.headlines.slice(0, 3).join(" | ")}</div> : null}
           {c.deliveries.length ? (
             <div style={{ marginTop: 8 }}>

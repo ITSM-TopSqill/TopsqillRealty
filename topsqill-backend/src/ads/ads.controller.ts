@@ -25,7 +25,9 @@ class ConfirmDto {
 }
 class AdvancedDto { @IsObject() advanced: Record<string, unknown>; }
 class SubmitDto {
-  @IsArray() @ArrayMaxSize(2) @IsIn(["meta", "google"], { each: true }) platforms: string[];
+  @IsArray() @ArrayMaxSize(3) @IsIn(["meta", "google", "youtube"], { each: true }) platforms: string[];
+  /** The video's YouTube link, for YouTube ads (a listing's own YouTube video is used when this is left out). */
+  @IsOptional() @IsString() @MaxLength(300) youtubeUrl?: string;
   @IsInt() @Min(500) @Max(10_000_000) budgetInr: number;
   @IsInt() @Min(3) @Max(90) days: number;
   @IsArray() @ArrayMaxSize(10) @IsString({ each: true }) mediaIds: string[];

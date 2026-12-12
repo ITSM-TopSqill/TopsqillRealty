@@ -611,6 +611,8 @@ export const campaigns = pgTable("campaigns", {
   businessId: varchar("business_id", { length: 36 }),
   businessListingId: varchar("business_listing_id", { length: 36 }),
   listingId: varchar("listing_id", { length: 36 }),
+  /** The YouTube video its YouTube ads play (Google Ads only runs YouTube ads from videos on YouTube). */
+  youtubeVideoId: varchar("youtube_video_id", { length: 16 }),
   projectId: varchar("project_id", { length: 36 }),
   name: varchar("name", { length: 160 }).notNull(),
   /** Set only for a listing-less campaign ("From Creative" / "From Video"): the city to target and the ad's destination link. */
