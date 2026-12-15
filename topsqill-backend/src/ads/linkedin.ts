@@ -98,7 +98,8 @@ export function linkedinBodies(ctx: Pick<LinkedInCtx, "adAccountId" | "organizat
       type: "SPONSORED_UPDATES", objectiveType: "WEBSITE_VISIT",
       costType: "CPC", unitCost: money(Math.min(Math.max(ctx.maxCpcInr, 20), 5_000) * 100, ctx.currency),   // manual cost per click: the most paid per click
       dailyBudget: money(daily, ctx.currency),
-      locale: { country: "US", language: "en" },   // the ad's language (English); LinkedIn has no en_IN. Where it shows is the location targeting. offsiteDeliveryEnabled: false, audienceExpansionEnabled: false,
+      // The ad's language (English); LinkedIn has no en_IN. Where it shows is set by the location targeting.
+      locale: { country: "US", language: "en" }, offsiteDeliveryEnabled: false, audienceExpansionEnabled: false,
       politicalIntent: "NOT_POLITICAL", creativeSelection: "OPTIMIZED",
       runSchedule: { start },
       targetingCriteria: { include: { and: [{ or: { "urn:li:adTargetingFacet:locations": [...new Set(ad.locations)].slice(0, 20) } }] } },
