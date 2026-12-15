@@ -22,7 +22,7 @@ describe("LinkedIn campaign bodies", () => {
     expect(b.campaign).toMatchObject({
       campaignGroup: "urn:li:sponsoredCampaignGroup:9", type: "SPONSORED_UPDATES", objectiveType: "WEBSITE_VISIT",
       costType: "CPC", unitCost: { amount: "150.00", currencyCode: "INR" }, dailyBudget: { amount: "1500.00", currencyCode: "INR" },
-      locale: { country: "IN", language: "en" }, offsiteDeliveryEnabled: false, politicalIntent: "NOT_POLITICAL", status: "PAUSED",
+      locale: { country: "US", language: "en" }, offsiteDeliveryEnabled: false, politicalIntent: "NOT_POLITICAL", status: "PAUSED",
     });
     expect(b.campaign.targetingCriteria.include.and[0].or["urn:li:adTargetingFacet:locations"]).toEqual(["urn:li:geo:1", "urn:li:geo:2"]);
   });

@@ -98,7 +98,7 @@ export function linkedinBodies(ctx: Pick<LinkedInCtx, "adAccountId" | "organizat
       type: "SPONSORED_UPDATES", objectiveType: "WEBSITE_VISIT",
       costType: "CPC", unitCost: money(Math.min(Math.max(ctx.maxCpcInr, 20), 5_000) * 100, ctx.currency),   // manual cost per click: the most paid per click
       dailyBudget: money(daily, ctx.currency),
-      locale: { country: "IN", language: "en" }, offsiteDeliveryEnabled: false, audienceExpansionEnabled: false,
+      locale: { country: "US", language: "en" },   // the ad's language (English); LinkedIn has no en_IN. Where it shows is the location targeting. offsiteDeliveryEnabled: false, audienceExpansionEnabled: false,
       politicalIntent: "NOT_POLITICAL", creativeSelection: "OPTIMIZED",
       runSchedule: { start },
       targetingCriteria: { include: { and: [{ or: { "urn:li:adTargetingFacet:locations": [...new Set(ad.locations)].slice(0, 20) } }] } },
@@ -162,7 +162,11 @@ export async function linkedinLaunch(ctx: LinkedInCtx, ad: LinkedInAd) {
   const draft = linkedinBodies(ctx, ad);
   const g = await call(ctx, "POST", `${acct}/adCampaignGroups`, draft.group);
   const groupUrn = `urn:li:sponsoredCampaignGroup:${idOf(g.id)}`;
-  const c = await call(ctx, "POST", `${acct}/adCampaigns`, linkedinBodies(ctx, ad, groupUrn).campaign);
+  // If the campaign is refused, archive the empty group so failed tries don't pile up in Campaign Manager.
+  const c = await call(ctx, "POST", `${acct}/adCampaigns`, linkedinBodies(ctx, ad, groupUrn).campaign).catch(async (e) => {
+    await call(ctx, "POST", `${acct}/adCampaignGroups/${idOf(g.id)}`, { patch: { $set: { status: "ARCHIVED" } } }, { "x-restli-method": "PARTIAL_UPDATE" }).catch(() => null);
+    throw e;
+  });
   const campaignId = idOf(c.id);
   if (!campaignId) throw new LinkedInAdsError("LinkedIn: the campaign wasn't created.");
   const campaignUrn = `urn:li:sponsoredCampaign:${campaignId}`;
