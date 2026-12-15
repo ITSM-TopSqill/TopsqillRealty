@@ -11,7 +11,7 @@ export default function Privacy() {
         <li><b>Your account:</b> name, mobile number or email, city, the kind of member you are, and anything you add to your profile.</li>
         <li><b>What you post:</b> listings, photos, videos, requirements, jobs, posts, comments and messages.</li>
         <li><b>Verification:</b> KYC and RERA documents you upload. These are stored privately and seen only by our review team.</li>
-        <li><b>When you respond to an ad:</b> if you fill in a form on one of our Facebook, Instagram or Google ads, we receive the name, phone number, email and answers you entered in that form.</li>
+        <li><b>When you respond to an ad:</b> if you fill in a form on one of our Facebook, Instagram, Google or LinkedIn ads, we receive the name, phone number, email and answers you entered in that form.</li>
         <li><b>Payments:</b> when you add money to an ad wallet, Razorpay processes the payment. We receive the amount and a payment reference, never your card, UPI or bank details.</li>
         <li><b>Usage:</b> pages viewed and actions taken, used to keep the service working and safe.</li>
       </ul>
@@ -27,7 +27,7 @@ export default function Privacy() {
       <ul>
         <li><b>Other members</b> see what you publish (your profile, listings, posts). Your phone and email are shared with someone only when you contact them or respond to their listing or ad.</li>
         <li><b>The member who listed a property</b> receives your details when you enquire about it or fill in a form on its ad.</li>
-        <li><b>Service providers</b> who run parts of Topsqill for us under contract: Google Cloud (hosting), Meta and Google (ads), Razorpay (payments), email and messaging providers, and AI providers that help write text. They may use the data only to provide their service to us.</li>
+        <li><b>Service providers</b> who run parts of Topsqill for us under contract: our hosting provider, Meta, Google and LinkedIn (ads), Razorpay (payments), email and messaging providers, and AI providers that help write text. They may use the data only to provide their service to us.</li>
         <li><b>Authorities</b>, when the law requires it.</li>
       </ul>
       <p>We do not sell your personal data.</p>

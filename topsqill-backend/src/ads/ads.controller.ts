@@ -132,6 +132,9 @@ export class CampaignAdsController {
 export class AdsWebhooksController {
   constructor(private readonly ads: AdsService) {}
 
+  @Public() @Get("company") @Header("cache-control", "public, max-age=300") @ApiOperation({ summary: "Topsqill's public company details and ad prices, for the contact, pricing and refund pages" })
+  company() { return this.ads.publicInfo(); }
+
   @Public() @Post("payments/razorpay/webhook") @Header("cache-control", "no-store")
   razorpay(@Body() body: Record<string, unknown>, @Req() req: RawBodyRequest<{ headers: Record<string, string | string[] | undefined> }>) {
     const sig = req.headers["x-razorpay-signature"];

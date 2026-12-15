@@ -19,7 +19,7 @@ export type AdsSettings = {
   /** LinkedIn ads: Topsqill's ad account and LinkedIn page, the account's currency, and the most paid per click. */
   linkedin: { adAccountId: string; organizationId: string; apiVersion: string; currency: string; maxCpcInr: number; maxCpcCeilingInr: number };
   razorpay: { keyId: string };
-  business: { name: string; gstin: string; address: string; stateCode: string; sac: string; email: string };
+  business: { name: string; gstin: string; address: string; stateCode: string; sac: string; email: string; phone: string; supportHours: string; grievanceName: string };
 };
 
 export const DEFAULT_ADS: AdsSettings = {
@@ -28,7 +28,7 @@ export const DEFAULT_ADS: AdsSettings = {
   google: { customerId: "", loginCustomerId: "", apiVersion: "v24", radiusKm: 10 },
   linkedin: { adAccountId: "", organizationId: "", apiVersion: "202611", currency: "INR", maxCpcInr: 150, maxCpcCeilingInr: 400 },
   razorpay: { keyId: "" },
-  business: { name: "Topsqill", gstin: "", address: "", stateCode: "", sac: "", email: "" },
+  business: { name: "Topsqill", gstin: "", address: "", stateCode: "", sac: "", email: "", phone: "", supportHours: "Monday to Saturday, 10 am to 7 pm IST", grievanceName: "" },
 };
 
 const digits = (s: unknown) => String(s ?? "").replace(/\D/g, "");

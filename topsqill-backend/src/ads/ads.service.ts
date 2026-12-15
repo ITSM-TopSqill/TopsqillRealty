@@ -44,6 +44,19 @@ export class AdsService {
     this.pool = pools.writePool;
     this.q = queryOn(this.pool);
   }
+  /** What the public contact, pricing and refund pages show: from Admin → Ads (business details, fee, minimums). */
+  async publicInfo() {
+    const s = await loadAds(this.q);
+    const b = s.business;
+    return {
+      company: { name: b.name, address: b.address, email: b.email, phone: b.phone, gstin: b.gstin, supportHours: b.supportHours, grievanceName: b.grievanceName },
+      pricing: {
+        feePct: s.feePct, gstPct: s.gstPct, minTopupInr: s.minTopupInr, minCampaignInr: s.minCampaignInr,
+        dailyMinInr: { meta: 300, google: 300, youtube: YT_MIN_DAILY_PAISE / 100, linkedin: LI_MIN_DAILY_PAISE / 100 },
+      },
+    };
+  }
+
 
   readonly notify: Notify = (n) => this.notifs.create({ userId: n.userId, kind: "campaign", title: n.title, body: n.body, targetType: n.targetType, targetId: n.targetId });
 

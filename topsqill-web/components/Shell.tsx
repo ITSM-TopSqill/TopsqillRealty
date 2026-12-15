@@ -78,6 +78,10 @@ export function Shell({ user, current, unread, children }: {
       </header>
 
       <main className="wrap">{children}</main>
+      <footer className="wrap small muted site-foot">
+        <Link href="/pricing">Pricing</Link> · <Link href="/contact">Contact us</Link> · <Link href="/terms">Terms</Link> · <Link href="/privacy">Privacy</Link> · <Link href="/refund">Refunds and cancellation</Link>
+        <style>{`.site-foot{padding:24px 16px 96px;text-align:center}.site-foot a{color:inherit}`}</style>
+      </footer>
       {user ? <LiveAlerts /> : null}
       {user ? <MessageDock me={{ id: user.id, name: user.name, type: user.type, avatar: user.avatar }} /> : null}
 

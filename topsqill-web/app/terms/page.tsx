@@ -4,17 +4,17 @@ export const metadata = { title: "Terms, payments and refunds", description: "Th
 
 export default function Terms() {
   return (
-    <LegalPage title="Terms, payments and refunds" updated="13 November 2026">
+    <LegalPage title="Terms, payments and refunds" updated="15 December 2026">
       <h2>Using Topsqill.ai</h2>
       <ul>
-        <li>Post only properties you own or are authorised to market, with true details, real photos you have the right to use, and a valid RERA number where the law requires one.</li>
+        <li>Post only properties, products and services you own or are authorised to market, with true details, real photos you have the right to use, and a valid RERA number for property where the law requires one.</li>
         <li>No misleading prices, fake listings, spam, or contact details in places meant for property information.</li>
         <li>Our team reviews listings and ad campaigns and may decline, edit or remove anything that breaks these rules or the law.</li>
       </ul>
       <h2>Ad campaigns</h2>
       <ul>
-        <li>When you run ads through Topsqill, we place them on Topsqill&apos;s own Meta (Facebook, Instagram) and Google accounts on your behalf, using your listing and the ad text you approve.</li>
-        <li>Each campaign is reviewed before it goes live. Meta and Google may also decline or limit ads under their own policies.</li>
+        <li>When you run ads through Topsqill, we place them on Topsqill&apos;s own Meta (Facebook, Instagram), Google (Search, YouTube) and LinkedIn accounts on your behalf, using your listing and the ad text you approve.</li>
+        <li>Each campaign is reviewed before it goes live. Meta, Google and LinkedIn may also decline or limit ads under their own policies.</li>
         <li>Results such as reach, clicks and leads depend on the platforms and the market; forecasts are estimates, not guarantees.</li>
       </ul>
       <h2>The ad wallet</h2>
@@ -29,6 +29,7 @@ export default function Terms() {
         <li>You can ask for unused wallet money to be refunded at any time by messaging the Topsqill team from your account. Refunds go back to the original payment method, usually within 7 working days of approval.</li>
         <li>Money already spent on ads that ran can&apos;t be refunded.</li>
         <li>If a payment was taken but didn&apos;t reach your wallet, it is added automatically within a few minutes; if not, contact us with the payment reference and we will fix it.</li>
+        <li>The full rules are in our <a href="/refund">refund and cancellation policy</a>.</li>
       </ul>
       <h2>Liability</h2>
       <p>Topsqill connects people; deals are between buyers, sellers and agents. Check every property, its papers and its seller yourself before paying anything.</p>

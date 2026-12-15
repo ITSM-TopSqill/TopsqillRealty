@@ -11,7 +11,7 @@ export async function LegalPage({ title, updated, children }: { title: string; u
         <h1 style={{ fontSize: 28 }}>{title}</h1>
         <p className="small muted">Last updated {updated}</p>
         {children}
-        <p className="small muted" style={{ marginTop: 24 }}><Link href="/privacy">Privacy policy</Link> · <Link href="/terms">Terms, payments and refunds</Link></p>
+        <p className="small muted" style={{ marginTop: 24 }}><Link href="/privacy">Privacy policy</Link> · <Link href="/terms">Terms</Link> · <Link href="/refund">Refunds and cancellation</Link> · <Link href="/pricing">Pricing</Link> · <Link href="/contact">Contact us</Link></p>
       </article>
       <style>{`.legal h2{font-size:18px;margin:22px 0 6px}.legal p,.legal li{line-height:1.6}`}</style>
     </Shell>

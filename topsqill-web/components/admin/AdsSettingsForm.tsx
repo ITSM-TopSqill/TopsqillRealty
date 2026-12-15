@@ -9,7 +9,7 @@ type S = {
   google: { customerId: string; loginCustomerId: string; apiVersion: string; radiusKm: number };
   linkedin: { adAccountId: string; organizationId: string; apiVersion: string; currency: string; maxCpcInr: number; maxCpcCeilingInr?: number };
   razorpay: { keyId: string };
-  business: { name: string; gstin: string; address: string; stateCode: string; sac: string; email: string };
+  business: { name: string; gstin: string; address: string; stateCode: string; sac: string; email: string; phone?: string; supportHours?: string; grievanceName?: string };
 };
 export type AdsAdmin = { settings: S; secrets: Record<string, { set: boolean; id: string }>;
   conversions?: { last30: Record<string, number>; lastError: string | null; lastSentAt: string | null } | null; health?: Health };
@@ -186,7 +186,10 @@ export function AdsSettingsForm({ initial, apiBase }: { initial: AdsAdmin; apiBa
           <Field label="GSTIN"><input value={s.business.gstin} onChange={(e) => sub("business", "gstin", e.target.value.toUpperCase())} /></Field>
           <Field label="State code" hint="First 2 digits of the GSTIN, e.g. 09 for Uttar Pradesh"><input value={s.business.stateCode} maxLength={2} onChange={(e) => sub("business", "stateCode", e.target.value)} /></Field>
           <Field label="SAC code" hint="Ask your CA which code applies"><input value={s.business.sac} onChange={(e) => sub("business", "sac", e.target.value)} /></Field>
-          <Field label="Billing email"><input value={s.business.email} onChange={(e) => sub("business", "email", e.target.value)} /></Field>
+          <Field label="Billing and support email" hint="Shown on invoices and the Contact, Refund pages"><input value={s.business.email} onChange={(e) => sub("business", "email", e.target.value)} /></Field>
+          <Field label="Support phone / WhatsApp" hint="Shown on the Contact page"><input value={s.business.phone ?? ""} onChange={(e) => sub("business", "phone", e.target.value)} /></Field>
+          <Field label="Support hours"><input value={s.business.supportHours ?? ""} onChange={(e) => sub("business", "supportHours", e.target.value)} /></Field>
+          <Field label="Grievance officer name" hint="Indian IT Rules: named on the Contact page"><input value={s.business.grievanceName ?? ""} onChange={(e) => sub("business", "grievanceName", e.target.value)} /></Field>
         </div>
         <Field label="Registered address"><textarea rows={2} value={s.business.address} onChange={(e) => sub("business", "address", e.target.value)} /></Field>
       </div>
