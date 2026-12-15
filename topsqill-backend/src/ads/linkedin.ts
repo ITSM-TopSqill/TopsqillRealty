@@ -49,8 +49,27 @@ async function call<T = any>(ctx: LinkedInCtx, method: string, path: string, bod
   });
   const text = await res.text();
   const data = text ? (() => { try { return JSON.parse(text); } catch { return {}; } })() : {};
-  if (!res.ok) throw new LinkedInAdsError(`LinkedIn: ${(data as { message?: string }).message ?? `error ${res.status}`}`);
+  if (!res.ok) throw new LinkedInAdsError(`LinkedIn (${stepOf(method, path)}): ${linkedinErrorText(data, res.status)}`);
   return { id: res.headers.get("x-restli-id"), data: data as T };
+}
+
+/** Which step a request is, for error messages. */
+function stepOf(method: string, path: string) {
+  if (path.includes("adCampaignGroups")) return "campaign group";
+  if (path.includes("creatives")) return "ad";
+  if (path.includes("images")) return "photo upload";
+  if (path.includes("adCampaigns")) return method === "POST" && !/adCampaigns\/\d/.test(path) ? "campaign" : "campaign update";
+  if (path.includes("adTargetingEntities")) return "location lookup";
+  if (path.includes("adAnalytics")) return "results";
+  return "request";
+}
+
+/** LinkedIn's message plus each field it refused (errorDetails.inputErrors), in one line. */
+export function linkedinErrorText(data: unknown, status: number) {
+  const d = (data ?? {}) as { message?: string; errorDetails?: { inputErrors?: { description?: string; code?: string; input?: { inputPath?: { fieldPath?: string } } }[] } };
+  const fields = (d.errorDetails?.inputErrors ?? []).map((e) => [e.input?.inputPath?.fieldPath, e.description ?? e.code].filter(Boolean).join(": ")).filter(Boolean);
+  const base = d.message ?? `error ${status}`;
+  return (fields.length ? `${base.replace(/ Please see errorDetails for more information\.?/, "")} ${fields.join("; ")}` : base).slice(0, 900);
 }
 
 const urn = { account: (id: string) => `urn:li:sponsoredAccount:${id}`, org: (id: string) => `urn:li:organization:${id}` };
@@ -69,7 +88,7 @@ export type LinkedInAd = {
 /** The campaign group, campaign and ad bodies (pure, so they can be tested without LinkedIn). */
 export function linkedinBodies(ctx: Pick<LinkedInCtx, "adAccountId" | "organizationId" | "currency" | "maxCpcInr">, ad: LinkedInAd, groupUrn = "urn:li:sponsoredCampaignGroup:0", campaignUrn = "urn:li:sponsoredCampaign:0", imageUrn = "urn:li:image:0") {
   if (!ad.locations.length) throw new LinkedInAdsError("LinkedIn needs at least one location.");
-  const start = (ad.startsAt ?? new Date()).getTime();
+  const start = Math.max((ad.startsAt ?? new Date(0)).getTime(), Date.now() + 10 * 60_000);   // never in the past
   const t = Date.now();
   const daily = Math.max(ad.dailyBudgetPaise, LI_MIN_DAILY_PAISE);
   return {

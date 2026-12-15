@@ -58,3 +58,13 @@ describe("LinkedIn settings and budget share", () => {
     expect(platformShare(["linkedin"], "linkedin")).toBe(1);
   });
 });
+
+import { linkedinErrorText } from "../src/ads/linkedin";
+describe("LinkedIn error text", () => {
+  it("lists each field LinkedIn refused", () => {
+    const t = linkedinErrorText({ message: "Multiple errors occurred during the input validation. Please see errorDetails for more information.",
+      errorDetails: { inputErrors: [{ description: "Start date must be in the future", input: { inputPath: { fieldPath: "runSchedule.start" } } }, { code: "INVALID_VALUE", input: { inputPath: { fieldPath: "unitCost" } } }] } }, 422);
+    expect(t).toBe("Multiple errors occurred during the input validation. runSchedule.start: Start date must be in the future; unitCost: INVALID_VALUE");
+  });
+  it("falls back to the status", () => expect(linkedinErrorText(null, 500)).toBe("error 500"));
+});
