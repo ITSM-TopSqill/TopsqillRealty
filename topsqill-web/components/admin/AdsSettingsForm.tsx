@@ -7,7 +7,7 @@ type S = {
   enabled: boolean; feePct: number; gstPct: number; minTopupInr: number; minCampaignInr: number;
   meta: { adAccountId: string; pageId: string; instagramUserId: string; housingCategory: boolean; apiVersion: string; radiusKm: number; webhookVerifyToken: string; crmDatasetId?: string; crmTestEventCode?: string; testLaunch?: boolean };
   google: { customerId: string; loginCustomerId: string; apiVersion: string; radiusKm: number };
-  linkedin: { adAccountId: string; organizationId: string; apiVersion: string; currency: string; maxCpcInr: number };
+  linkedin: { adAccountId: string; organizationId: string; apiVersion: string; currency: string; maxCpcInr: number; maxCpcCeilingInr?: number };
   razorpay: { keyId: string };
   business: { name: string; gstin: string; address: string; stateCode: string; sac: string; email: string };
 };
@@ -174,6 +174,7 @@ export function AdsSettingsForm({ initial, apiBase }: { initial: AdsAdmin; apiBa
           <Field label="LinkedIn page (organization) id" hint="The ads post as this page: the number in its admin link"><input value={s.linkedin.organizationId} onChange={(e) => sub("linkedin", "organizationId", e.target.value)} /></Field>
           <Field label="Account currency" hint="Must match the ad account"><input value={s.linkedin.currency} maxLength={3} onChange={(e) => sub("linkedin", "currency", e.target.value.toUpperCase())} /></Field>
           <Field label="Most paid per click (₹)" hint="LinkedIn clicks often cost ₹100–300"><input type="number" min={20} max={5000} value={s.linkedin.maxCpcInr} onChange={(e) => sub("linkedin", "maxCpcInr", num(e.target.value))} /></Field>
+          <Field label="AI may raise it up to (₹)" hint="When a campaign under-spends, AI optimisation raises the bid ~20% at a time, never above this"><input type="number" min={20} max={5000} value={s.linkedin.maxCpcCeilingInr ?? 400} onChange={(e) => sub("linkedin", "maxCpcCeilingInr", num(e.target.value))} /></Field>
           <Field label="API version" hint="YYYYMM"><input value={s.linkedin.apiVersion} onChange={(e) => sub("linkedin", "apiVersion", e.target.value.trim())} /></Field>
         </div>
       </div>

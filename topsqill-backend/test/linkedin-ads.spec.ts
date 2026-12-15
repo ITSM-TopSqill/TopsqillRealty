@@ -51,7 +51,7 @@ describe("LinkedIn campaign bodies", () => {
 describe("LinkedIn settings and budget share", () => {
   it("tidies the ids, currency and click cap", () => {
     const s = normaliseAds({ linkedin: { adAccountId: "urn:li:sponsoredAccount:512", organizationId: " 55 15 ", apiVersion: "latest", currency: "inr", maxCpcInr: 1 } } as never);
-    expect(s.linkedin).toEqual({ adAccountId: "512", organizationId: "5515", apiVersion: "202611", currency: "INR", maxCpcInr: 20 });
+    expect(s.linkedin).toEqual({ adAccountId: "512", organizationId: "5515", apiVersion: "202611", currency: "INR", maxCpcInr: 20, maxCpcCeilingInr: 400 });
   });
   it("takes the same slice as Search and YouTube", () => {
     expect(platformShare(["meta", "linkedin"], "linkedin")).toBeCloseTo(0.3);

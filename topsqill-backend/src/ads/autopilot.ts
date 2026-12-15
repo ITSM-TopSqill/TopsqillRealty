@@ -423,3 +423,59 @@ export async function runAutopilot(q: Q, ctx: MetaCtx, c: Row, d: Row, opts: {
   await logChange(q, c.id, step.kind, step.note, step.body);
   if (opts.notify) await opts.notify({ userId: c.owner_id, title: "AI adjusted your campaign", body: step.note, targetType: "campaign", targetId: c.id }).catch(() => null);
 }
+
+/* ------------------------------- LinkedIn ------------------------------- */
+
+export const BID_GAP_MS = 2 * DAY;          // let LinkedIn settle for two days between bid changes
+
+export type BidInput = {
+  now: number;
+  lastChangeAt: number;             // launch, or the last bid change
+  adsActive: boolean;               // at least one ad approved by LinkedIn and running
+  dailyTargetPaise: number;
+  lastDaysSpendPaise: number[];     // full days, most recent first
+  cpcPaise: number;                 // the most paid per click now
+  ceilingPaise: number;             // never above this
+};
+
+/**
+ * LinkedIn's auction: a campaign whose most-paid-per-click is too low barely spends. When it spends
+ * under half its daily budget two full days running, raise the bid ~20% (whole rupees), never past
+ * the ceiling; at the ceiling, say so once instead.
+ */
+export function linkedinBidStep(i: BidInput): { kind: "raise_cpc"; cpcPaise: number; note: string } | { kind: "bid_ceiling"; note: string } | null {
+  if (!i.adsActive || i.dailyTargetPaise <= 0 || i.cpcPaise <= 0) return null;
+  if (i.now - i.lastChangeAt < BID_GAP_MS) return null;
+  const [y, before] = i.lastDaysSpendPaise;
+  if (y === undefined || before === undefined) return null;
+  const half = i.dailyTargetPaise * 0.5;
+  if (y >= half || before >= half) return null;
+  const next = Math.min(Math.round((i.cpcPaise * 1.2) / 100) * 100, i.ceilingPaise);
+  if (next <= i.cpcPaise) {
+    return { kind: "bid_ceiling", note: `LinkedIn is still spending under half of the ${rupees(i.dailyTargetPaise)} a day, and the most paid per click is already at the ceiling (${rupees(i.ceilingPaise)}). Raise the ceiling in Admin → Ads → LinkedIn, or move this budget to another platform.` };
+  }
+  return { kind: "raise_cpc", cpcPaise: next, note: `LinkedIn spent only ${rupees(before)} and ${rupees(y)} of the ${rupees(i.dailyTargetPaise)} a day on the last two days, so the most paid per click went up from ${rupees(i.cpcPaise)} to ${rupees(next)} to win more of LinkedIn's auctions.` };
+}
+
+/* ------------------------- budget between platforms ------------------------- */
+
+export type PlatformResult = { platform: string; dailyPaise: number; spendPaise: number; qualified: number; floorPaise: number };
+
+/**
+ * Moves ~20% of a day's budget from the platform with the costliest qualified leads to the one with
+ * the cheapest. Needs 4+ qualified leads in all; a platform only loses budget once it has spent at
+ * least what a lead costs on the best one (a fair chance), and never drops under its own minimum.
+ */
+export function budgetShift(rows: PlatformResult[]) {
+  const live = rows.filter((r) => r.dailyPaise > 0);
+  if (live.length < 2 || live.reduce((a, r) => a + r.qualified, 0) < 4) return null;
+  const cpl = (r: PlatformResult) => (r.qualified ? r.spendPaise / r.qualified : Infinity);
+  const ranked = [...live].sort((a, b) => cpl(a) - cpl(b));
+  const best = ranked[0];
+  if (!Number.isFinite(cpl(best))) return null;
+  const worst = [...ranked].reverse().find((r) => r !== best && r.spendPaise >= cpl(best) && r.dailyPaise > r.floorPaise);
+  if (!worst || cpl(worst) - cpl(best) < cpl(best) * 0.15) return null;
+  const shiftPaise = Math.min(Math.round(worst.dailyPaise * 0.2), worst.dailyPaise - worst.floorPaise);
+  if (shiftPaise <= 0) return null;
+  return { from: worst.platform, to: best.platform, shiftPaise, fromDaily: worst.dailyPaise - shiftPaise, toDaily: best.dailyPaise + shiftPaise, fromCpl: cpl(worst), toCpl: cpl(best) };
+}

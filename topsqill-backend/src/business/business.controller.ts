@@ -86,6 +86,8 @@ class EnquiryDto {
   @IsOptional() @IsString() @MaxLength(16) phone?: string;
   /** The ad the buyer came from (the ?ad= on an ad's link), so the lead counts toward it. */
   @IsOptional() @IsString() @MaxLength(36) campaignId?: string;
+  /** Which platform's ad (utm_source on the ad link). */
+  @IsOptional() @IsString() @MaxLength(12) adSource?: string;
 }
 
 class CreateGenericCampaignDto {

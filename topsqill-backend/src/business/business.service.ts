@@ -1,4 +1,5 @@
 import { Injectable, Inject, NotFoundException, BadRequestException } from "@nestjs/common";
+import { adPlatformOf } from "../ads/attribution";
 import { and, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
 import { DB, DB_READ, type Database } from "../db/db.module";
 import { businesses, businessListings, businessRequirements, jobs, jobApplications, leads, leadActivities, media, users, listings, projects, campaigns, requirements, genericCampaigns } from "../db/schema";
@@ -165,7 +166,7 @@ export class BusinessService {
    * A signed-in member asks a business about itself (or one of its listings): becomes a lead in that
    * business's own board, never the owner's real estate group or another business's.
    */
-  async enquire(userId: string, id: string, input: { businessListingId?: string; message: string; phone?: string; campaignId?: string }) {
+  async enquire(userId: string, id: string, input: { businessListingId?: string; message: string; phone?: string; campaignId?: string; adSource?: string }) {
     const [biz] = await this.read.select().from(businesses).where(eq(businesses.id, id)).limit(1);
     if (!biz || biz.status !== "active") throw new NotFoundException("That business profile could not be found.");
     if (biz.ownerId === userId) throw new BadRequestException("You can't send an enquiry to your own business.");
@@ -187,10 +188,11 @@ export class BusinessService {
     });
     // Arrived from one of this business's ads (?ad= on the link): the lead counts toward that campaign.
     if (input.campaignId && !duplicate) {
-      const [c] = await this.read.select({ id: campaigns.id }).from(campaigns)
+      const [c] = await this.read.select({ id: campaigns.id, platforms: campaigns.platforms }).from(campaigns)
         .where(and(eq(campaigns.id, input.campaignId), eq(campaigns.businessId, id))).limit(1);
       if (c) {
-        await this.db.update(leads).set({ campaignId: c.id }).where(and(eq(leads.id, lead.id), sql`${leads.campaignId} is null`));
+        await this.db.update(leads).set({ campaignId: c.id, adPlatform: adPlatformOf(input.adSource, c.platforms) })
+          .where(and(eq(leads.id, lead.id), sql`${leads.campaignId} is null`));
         await this.db.update(campaigns).set({
           leadsCount: sql`(select count(*) from leads where campaign_id = ${c.id})`,
           qualifiedCount: sql`(select count(*) filter (where qualified) from leads where campaign_id = ${c.id})`,

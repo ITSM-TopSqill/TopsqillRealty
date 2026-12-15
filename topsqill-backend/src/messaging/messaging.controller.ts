@@ -12,6 +12,7 @@ class SendDto {
   @IsOptional() @IsString() refId?: string;
   /** Set when the buyer arrived from one of the listing's ads (the link carries ?ad=). */
   @IsOptional() @IsString() @MaxLength(40) adCampaignId?: string;
+  @IsOptional() @IsString() @MaxLength(12) adSource?: string;
 }
 class HistoryDto {
   @IsOptional() @IsString() cursor?: string;

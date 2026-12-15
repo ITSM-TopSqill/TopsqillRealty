@@ -83,7 +83,38 @@ export type LinkedInAd = {
   headline: string; commentary: string; imageUrl: string;
   /** LinkedIn location urns (urn:li:geo:…) the ads show in. */
   locations: string[];
+  /** Text versions to run side by side (up to 3); the first is headline/commentary when empty. */
+  versions?: LinkedInVersion[];
 };
+export type LinkedInVersion = { headline: string; commentary: string };
+
+/** One single-image ad posted as Topsqill's LinkedIn page, in a campaign. */
+export function linkedinCreativeBody(ctx: Pick<LinkedInCtx, "adAccountId" | "organizationId">, campaignUrn: string, imageUrn: string, finalUrl: string, v: LinkedInVersion) {
+  return {
+    creative: {
+      inlineContent: {
+        post: {
+          adContext: { dscAdAccount: urn.account(ctx.adAccountId), dscStatus: "ACTIVE" },
+          author: urn.org(ctx.organizationId),
+          commentary: fit(v.commentary, LI_LIMITS.commentary),
+          visibility: "PUBLIC", lifecycleState: "PUBLISHED", isReshareDisabledByAuthor: false,
+          contentCallToActionLabel: "LEARN_MORE", contentLandingPage: finalUrl,
+          content: { media: { title: fit(v.headline, LI_LIMITS.headline), id: imageUrn } },
+        },
+      },
+      campaign: campaignUrn, intendedStatus: "ACTIVE",
+    },
+  };
+}
+
+/** The text versions to launch: the given ones (or the ad's own text), duplicates dropped, at most 3. */
+export function linkedinVersions(ad: Pick<LinkedInAd, "headline" | "commentary" | "versions">) {
+  const all = [{ headline: ad.headline, commentary: ad.commentary }, ...(ad.versions ?? [])]
+    .map((v) => ({ headline: String(v.headline ?? "").trim(), commentary: String(v.commentary ?? "").trim() }))
+    .filter((v) => v.headline && v.commentary);
+  const seen = new Set<string>();
+  return all.filter((v) => { const k = `${v.headline}\u0000${v.commentary}`; if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 3);
+}
 
 /** The campaign group, campaign and ad bodies (pure, so they can be tested without LinkedIn). */
 export function linkedinBodies(ctx: Pick<LinkedInCtx, "adAccountId" | "organizationId" | "currency" | "maxCpcInr">, ad: LinkedInAd, groupUrn = "urn:li:sponsoredCampaignGroup:0", campaignUrn = "urn:li:sponsoredCampaign:0", imageUrn = "urn:li:image:0") {
@@ -105,21 +136,7 @@ export function linkedinBodies(ctx: Pick<LinkedInCtx, "adAccountId" | "organizat
       targetingCriteria: { include: { and: [{ or: { "urn:li:adTargetingFacet:locations": [...new Set(ad.locations)].slice(0, 20) } }] } },
       status: "PAUSED",     // switched on once the ad exists
     },
-    creative: {
-      creative: {
-        inlineContent: {
-          post: {
-            adContext: { dscAdAccount: urn.account(ctx.adAccountId), dscStatus: "ACTIVE" },
-            author: urn.org(ctx.organizationId),
-            commentary: fit(ad.commentary, LI_LIMITS.commentary),
-            visibility: "PUBLIC", lifecycleState: "PUBLISHED", isReshareDisabledByAuthor: false,
-            contentCallToActionLabel: "LEARN_MORE", contentLandingPage: ad.finalUrl,
-            content: { media: { title: fit(ad.headline, LI_LIMITS.headline), id: imageUrn } },
-          },
-        },
-        campaign: campaignUrn, intendedStatus: "ACTIVE",
-      },
-    },
+    creative: linkedinCreativeBody(ctx, campaignUrn, imageUrn, ad.finalUrl, { headline: ad.headline, commentary: ad.commentary }),
   };
 }
 
@@ -172,15 +189,55 @@ export async function linkedinLaunch(ctx: LinkedInCtx, ad: LinkedInAd) {
   if (!campaignId) throw new LinkedInAdsError("LinkedIn: the campaign wasn't created.");
   const campaignUrn = `urn:li:sponsoredCampaign:${campaignId}`;
   const image = await uploadImage(ctx, ad.imageUrl);
-  const cr = await call(ctx, "POST", `${acct}/creatives?action=createInline`, linkedinBodies(ctx, ad, groupUrn, campaignUrn, image).creative);
+  // One ad per text version; LinkedIn rotates them ("OPTIMIZED") and Topsqill pauses the weak ones later.
+  const creatives: { n: number; id: string; headline: string; commentary: string }[] = [];
+  for (const [i, v] of linkedinVersions(ad).entries()) {
+    const id = await linkedinAddCreative(ctx, campaignUrn, image, ad.finalUrl, v);
+    creatives.push({ n: i + 1, id, headline: v.headline, commentary: v.commentary });
+  }
   await linkedinSetStatus(ctx, campaignId, true);
-  return { campaignId, groupId: idOf(g.id), creativeId: cr.id ?? "" };
+  return { campaignId, groupId: idOf(g.id), creativeId: creatives[0]?.id ?? "", creatives, image, finalUrl: ad.finalUrl, cpcPaise: Math.min(Math.max(ctx.maxCpcInr, 20), 5_000) * 100 };
+}
+
+const creativeUrn = (id: string) => (id.startsWith("urn:") ? id : `urn:li:sponsoredCreative:${id}`);
+
+/** Adds one more ad (text version) to a campaign; returns its id. */
+export async function linkedinAddCreative(ctx: LinkedInCtx, campaign: string, imageUrn: string, finalUrl: string, v: LinkedInVersion) {
+  const campaignUrn = campaign.startsWith("urn:") ? campaign : `urn:li:sponsoredCampaign:${idOf(campaign)}`;
+  const cr = await call(ctx, "POST", `adAccounts/${ctx.adAccountId}/creatives?action=createInline`, linkedinCreativeBody(ctx, campaignUrn, imageUrn, finalUrl, v));
+  return cr.id ?? "";
+}
+
+/** Runs, pauses or archives one ad. */
+export const linkedinSetCreative = (ctx: LinkedInCtx, creativeId: string, status: "ACTIVE" | "PAUSED" | "ARCHIVED") =>
+  call(ctx, "POST", `adAccounts/${ctx.adAccountId}/creatives/${encodeURIComponent(creativeUrn(creativeId))}`, { patch: { $set: { intendedStatus: status } } }, { "x-restli-method": "PARTIAL_UPDATE" });
+
+export type LinkedInCreativeState = { id: string; intended: string; review: string; reasons: string[] };
+
+/** Each ad's run status and LinkedIn's review result (APPROVED, PENDING, REJECTED…). */
+export async function linkedinCreatives(ctx: LinkedInCtx, campaignId: string): Promise<LinkedInCreativeState[]> {
+  const c = encodeURIComponent(`urn:li:sponsoredCampaign:${idOf(campaignId)}`);
+  const r = await call<{ elements?: { id?: string; intendedStatus?: string; review?: { status?: string; rejectionReasons?: unknown[] } }[] }>(
+    ctx, "GET", `adAccounts/${ctx.adAccountId}/creatives?q=criteria&campaigns=List(${c})&count=20`);
+  return (r.data.elements ?? []).filter((e) => e.id).map((e) => ({
+    id: String(e.id), intended: String(e.intendedStatus ?? ""), review: String(e.review?.status ?? ""),
+    reasons: (e.review?.rejectionReasons ?? []).map((x) => String(typeof x === "object" && x ? JSON.stringify(x) : x).replace(/_/g, " ").toLowerCase()).slice(0, 5),
+  }));
+}
+
+/** Results per ad (creative urn → numbers). */
+export async function linkedinCreativeStats(ctx: LinkedInCtx, campaignId: string) {
+  const c = encodeURIComponent(`urn:li:sponsoredCampaign:${idOf(campaignId)}`);
+  const r = await call<{ elements?: (Row & { pivotValues?: string[] })[] }>(ctx, "GET", `adAnalytics?q=analytics&pivot=CREATIVE&timeGranularity=ALL&dateRange=(start:(year:2024,month:1,day:1))&campaigns=List(${c})&fields=${FIELDS}`);
+  return (r.data.elements ?? []).map((x) => ({ creative: String(x.pivotValues?.[0] ?? ""), ...toNumbers(x) })).filter((x) => x.creative);
 }
 
 const patch = (ctx: LinkedInCtx, campaignId: string, set: Record<string, unknown>) =>
   call(ctx, "POST", `adAccounts/${ctx.adAccountId}/adCampaigns/${idOf(campaignId)}`, { patch: { $set: set } }, { "x-restli-method": "PARTIAL_UPDATE" });
 
 export const linkedinSetStatus = (ctx: LinkedInCtx, campaignId: string, on: boolean) => patch(ctx, campaignId, { status: on ? "ACTIVE" : "PAUSED" });
+/** The most paid per click (manual CPC bid). */
+export const linkedinSetBid = (ctx: LinkedInCtx, campaignId: string, cpcPaise: number) => patch(ctx, campaignId, { unitCost: money(cpcPaise, ctx.currency) });
 export const linkedinSetBudget = (ctx: LinkedInCtx, campaignId: string, dailyPaise: number) => patch(ctx, campaignId, { dailyBudget: money(Math.max(dailyPaise, LI_MIN_DAILY_PAISE), ctx.currency) });
 
 type Row = { impressions?: number; clicks?: number; landingPageClicks?: number; costInLocalCurrency?: string | number; oneClickLeads?: number; dateRange?: { start?: { year: number; month: number; day: number } } };

@@ -30,6 +30,16 @@ const PLATFORM = { meta: { name: "Facebook and Instagram", icon: "📘", note: "
 type PlatformKey = keyof typeof PLATFORM;
 /** How the budget is split (the same weights the server uses): Meta most, Search and YouTube equal smaller slices. */
 const WEIGHT: Record<PlatformKey, number> = { meta: 7, google: 3, youtube: 3, linkedin: 3 };
+/** What "Let AI optimise" does for the platforms this campaign runs on. */
+function optimiseText(chosen: string[], liveCount: number) {
+  const parts: string[] = [];
+  if (chosen.includes("meta")) parts.push("on Facebook/Instagram, when Meta spends less than half the budget for 2 days it reaches more people one safe step at a time (never while Meta is still learning)");
+  if (chosen.includes("linkedin")) parts.push("on LinkedIn, when it spends less than half the budget for 2 days it raises the most paid per click about 20% (never above Admin's ceiling, 2 days between changes)");
+  parts.push("it pauses a text version that does clearly worse than another");
+  if (liveCount > 1) parts.push("it moves budget between the platforms toward cheaper qualified leads");
+  return `${parts.join("; ")}. Never past the budget you approved, and every change is shown here with its reason.`;
+}
+
 const shareOf = (chosen: string[], p: PlatformKey) => {
   const sum = chosen.reduce((a, x) => a + (WEIGHT[x as PlatformKey] ?? 0), 0);
   return sum && chosen.includes(p) ? WEIGHT[p] / sum : 0;
@@ -266,7 +276,7 @@ export function RunAds({ campaignId, budgetInr, days, listingId, listingMediaIds
             <input id="auto-optimize" type="checkbox" checked={info.autoOptimize} disabled={!!busy}
               onChange={(e) => act("auto-optimize", { on: e.target.checked })} style={{ marginTop: 3 }} />
             <label htmlFor="auto-optimize" className="small">
-              <b>Let AI optimise this campaign</b>: when Meta spends less than half the budget for 2 days, it reaches more people one safe step at a time{info.deliveries.filter((d) => d.status === "live").length > 1 ? ", and it moves budget between Facebook/Instagram and Google toward cheaper qualified leads" : ""}. Never past the budget you approved, at most one change every 3 days, and never while Meta is still learning.
+              <b>Let AI optimise this campaign</b>: {optimiseText(info.chosen, info.deliveries.filter((d) => d.status === "live").length)}
               {info.autopilotCheckedAt ? <div className="muted" style={{ marginTop: 4 }}>✓ Checked on Meta {timeAgo(info.autopilotCheckedAt)}{info.autoOptimize ? "" : " (budget and end date only, while this is off)"}</div> : null}
               {info.autoOptimize && info.optimizeNote ? <div className="muted" style={{ marginTop: 4 }}>Last move{info.optimizedAt ? ` (${timeAgo(info.optimizedAt)})` : ""}: {info.optimizeNote}</div> : null}
             </label>

@@ -113,7 +113,7 @@ export class CampaignAdsController {
   @Post(":id/refresh") @ApiOperation({ summary: "Fetch the latest results from the ad platforms now" })
   refresh(@CurrentUser() u: AuthUser, @Param("id") id: string) { return this.ads.refresh(u.id, id); }
 
-  @Post(":id/auto-optimize") @ApiOperation({ summary: "Let the AI shift budget between Meta and Google on its own, within what's already approved" })
+  @Post(":id/auto-optimize") @ApiOperation({ summary: "Let AI optimise the campaign on every platform it runs on, within what's already approved" })
   autoOptimize(@CurrentUser() u: AuthUser, @Param("id") id: string, @Body() dto: AutoOptimizeDto) { return this.ads.setAutoOptimize(u.id, id, dto.on); }
 
   @Post(":id/add-budget") @ApiOperation({ summary: "Add money and/or days to a running campaign (the extra is set aside from the wallet)" })

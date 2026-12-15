@@ -9,13 +9,13 @@ import { flushConversions } from "./conversions";
 import { adsSecret } from "./secrets";
 import { metaLaunch, metaCleanupPartial, metaSetStatus, metaUpdateAdText, metaSetBudget, metaUpdateAdset, metaStats, metaAdStates, metaDaily, metaBreakdowns, type MetaCtx, type DailyInsight, type BreakdownInsight } from "./meta";
 import { metaReadBack, compareMeta, type CheckRow } from "./meta-check";
-import { runAutopilot, logChange, restoreOnMeta } from "./autopilot";
+import { runAutopilot, logChange, restoreOnMeta, versionToPause, linkedinBidStep, budgetShift } from "./autopilot";
 import { adviceFor } from "./advice";
 import { ctaType } from "./buttons";
 import { metaFields, creativeFeatures } from "../campaigns/advanced";
 import { squareLogo, youtubeThumb } from "./youtube";
-import { linkedinLaunch, linkedinSetStatus, linkedinSetBudget, linkedinStats, linkedinDaily, linkedinGeo, type LinkedInCtx } from "./linkedin";
-import { youtubeLaunch, googleLaunch, googleSetStatus, googleSetBudget, googleStats, googleDaily, googleBreakdowns, type GoogleCtx } from "./google";
+import { linkedinLaunch, linkedinSetStatus, linkedinSetBudget, linkedinSetBid, linkedinSetCreative, linkedinCreatives, linkedinCreativeStats, linkedinStats, linkedinDaily, linkedinGeo, LI_MIN_DAILY_PAISE, type LinkedInCtx } from "./linkedin";
+import { YT_MIN_DAILY_PAISE, youtubeLaunch, googleLaunch, googleSetStatus, googleSetBudget, googleStats, googleDaily, googleBreakdowns, type GoogleCtx } from "./google";
 
 /**
  * Runs managed campaigns on Topsqill's ad accounts: launch, pause, resume,
@@ -164,6 +164,7 @@ export async function launchCampaign(pool: Pool, campaignId: string) {
           headline: g.headline || (cr.headlines ?? [])[0] || (l ? `${bhk} in ${l.locality}` : adName(c.name)),
           commentary: g.commentary || (cr.primaryTexts ?? [])[0] || (l ? `See photos, price and location of this ${bhk} ${l.kind} in ${l.locality}.` : c.name),
           imageUrl: pictures[0], locations,
+          versions: textVersions(cr).map((v) => ({ headline: v.headline, commentary: v.primaryText })),
         });
         await q("update campaign_deliveries set status = 'live', external = $2, external_campaign_id = $3, daily_budget_paise = $4, synced_at = now(), error = null where id = $1", [deliveryId, JSON.stringify(ids), ids.campaignId, daily]);
       } else if (platform === "youtube") {
@@ -470,7 +471,14 @@ export async function syncCampaign(pool: Pool, campaignId: string, notify?: Noti
             return { ...numbers, ...(states ? { meta: states } : {}) };
           })()
         : d.platform === "linkedin"
-          ? await (async () => { const ctx = await linkedinCtx(s); return ctx ? linkedinStats(ctx, d.external_campaign_id) : null; })()
+          ? await (async () => {
+              const ctx = await linkedinCtx(s);
+              if (!ctx) return null;
+              const [numbers, states] = await Promise.all([linkedinStats(ctx, d.external_campaign_id), linkedinCreatives(ctx, d.external_campaign_id).catch(() => null)]);
+              const known = (d.external?.creatives ?? []) as { n: number; id: string }[];
+              const nOf = (id: string) => known.find((k) => idOfUrn(k.id) === idOfUrn(id))?.n ?? null;
+              return { ...numbers, ...(states ? { linkedin: states.map((x) => ({ ...x, n: nOf(x.id) })) } : {}) };
+            })()
           : await (async () => { const ctx = await googleCtx(s); return ctx ? googleStats(ctx, d.external_campaign_id) : null; })();
       if (st) {
         await q("update campaign_deliveries set stats = $2, spend_paise = $3, synced_at = now() where id = $1", [d.id, JSON.stringify(st), st.spendPaise]);
@@ -485,6 +493,13 @@ export async function syncCampaign(pool: Pool, campaignId: string, notify?: Noti
     await syncInsights(q, s, campaignId, d).catch(() => null);
     // Autopilot: puts back a budget or end date changed on Meta and, when the member allows it, helps an
     // under-spending campaign reach more people. Never holds up charging or ending.
+    if (d.platform === "linkedin" && d.status === "live" && c.status === "active" && c.auto_optimize) {
+      await linkedinAutopilot(q, s, c, d).catch(async (e) => {
+        const msg = (e as Error)?.message ?? String(e);
+        const [prev] = await q("select 1 from campaign_optimizations where campaign_id = $1 and kind = 'autopilot_error' and created_at > now() - interval '1 day' limit 1", [campaignId]).catch(() => [1]);
+        if (!prev) await logChange(q, campaignId, "autopilot_error", `Topsqill couldn't optimise this campaign on LinkedIn: ${msg}`, null, false).catch(() => null);
+      });
+    }
     if (d.platform === "meta" && d.status === "live" && c.status === "active") {
       await (async () => {
         const ctx = await metaCtx(s);
@@ -640,7 +655,24 @@ export async function syncInsights(q: Q, s: AdsSettings, campaignId: string, d: 
   }
 
   const last = d.breakdowns_synced_at ? new Date(d.breakdowns_synced_at).getTime() : 0;
-  if (Date.now() - last < BREAKDOWN_EVERY_MS || linkedinC) return;   // LinkedIn: no audience breakdowns yet
+  if (Date.now() - last < BREAKDOWN_EVERY_MS) return;
+  if (linkedinC) {
+    // LinkedIn: no audience splits yet; results per ad (text version) when there's more than one.
+    const known = (d.external?.creatives ?? []) as { n: number; id: string }[];
+    if (known.length > 1) {
+      const rows = await linkedinCreativeStats(linkedinC, d.external_campaign_id);
+      await q("delete from campaign_insight_breakdowns where delivery_id = $1 and dimension = 'ad'", [d.id]);
+      for (const r of rows) {
+        const k = known.find((x) => idOfUrn(x.id) === idOfUrn(r.creative));
+        if (!k) continue;
+        await q(`insert into campaign_insight_breakdowns (id, campaign_id, delivery_id, platform, dimension, value, spend_paise, impressions, clicks, leads)
+                 values ($1,$2,$3,'linkedin','ad',$4,$5,$6,$7,$8) on conflict (delivery_id, dimension, value) do nothing`,
+          [randomUUID(), campaignId, d.id, `Version ${k.n}`, r.spendPaise, r.impressions, r.clicks, r.leads]);
+      }
+    }
+    await q("update campaign_deliveries set breakdowns_synced_at = now() where id = $1", [d.id]);
+    return;
+  }
   const refused: Record<string, string> = {};
   const parts: BreakdownInsight[] = metaC ? await metaBreakdowns(metaC, d.external_campaign_id, (k, m) => { refused[k] = m.slice(0, 200); }) : await googleBreakdowns(googleC!, d.external_campaign_id);
   // Replace the whole set, so a slice that stops appearing doesn't linger.
@@ -671,46 +703,99 @@ async function maybeOptimizeBudget(pool: Pool, campaignId: string, s: AdsSetting
   if (c.advanced?.budgetType === "lifetime") return;      // Meta paces a lifetime budget itself; daily shifts don't apply
   if (c.optimized_at && Date.now() - new Date(c.optimized_at).getTime() < 20 * 3600_000) return;
 
-  const deliveries = await q<CampaignRow>("select * from campaign_deliveries where campaign_id = $1 and status = 'live'", [campaignId]);
-  const meta = deliveries.find((d) => d.platform === "meta");
-  const google = deliveries.find((d) => d.platform === "google");
-  if (!meta || !google || !meta.daily_budget_paise || !google.daily_budget_paise) return;   // only meaningful running on both
+  const deliveries = (await q<CampaignRow>("select * from campaign_deliveries where campaign_id = $1 and status = 'live'", [campaignId]))
+    .filter((d) => Number(d.daily_budget_paise) > 0);
+  if (deliveries.length < 2) return;   // only meaningful running on two or more platforms
 
-  const leadRows = await q<{ source: string; qualified: number }>(
-    "select source, count(*) filter (where qualified)::int as qualified from leads where campaign_id = $1 and source in ('meta','google') group by source", [campaignId]);
-  const qualifiedOf = (src: Platform) => leadRows.find((r) => r.source === src)?.qualified ?? 0;
-  const metaQualified = qualifiedOf("meta"), googleQualified = qualifiedOf("google");
-  if (metaQualified + googleQualified < 4) return;   // too little signal to act on yet
-
-  const cplOf = (d: CampaignRow, qualified: number) => (qualified ? Number(d.spend_paise) / qualified : Infinity);
-  const metaCpl = cplOf(meta, metaQualified), googleCpl = cplOf(google, googleQualified);
-  if (!Number.isFinite(metaCpl) && !Number.isFinite(googleCpl)) return;
-  if (Math.abs(metaCpl - googleCpl) < Math.min(metaCpl, googleCpl) * 0.15) return;   // too close to be worth shifting over
-
-  const better: Platform = metaCpl < googleCpl ? "meta" : "google";
-  const betterD = better === "meta" ? meta : google;
-  const worseD = better === "meta" ? google : meta;
-  const worse: Platform = better === "meta" ? "google" : "meta";
-
-  const FLOOR = 30000;   // ₹300/day, the same per-day minimum enforced when a campaign is first submitted
-  const worseDaily = Number(worseD.daily_budget_paise);
-  const shift = Math.min(Math.round(worseDaily * 0.2), worseDaily - FLOOR);
-  if (shift <= 0) return;
-  const newWorseDaily = worseDaily - shift;
-  const newBetterDaily = Number(betterD.daily_budget_paise) + shift;
-
+  // Qualified leads per platform: the platform the ad link said, else the lead's own source (lead forms).
+  const leadRows = await q<{ p: string; qualified: number }>(
+    "select coalesce(ad_platform, source::text) as p, count(*) filter (where qualified)::int as qualified from leads where campaign_id = $1 group by 1", [campaignId]);
+  const pick = budgetShift(deliveries.map((d) => ({
+    platform: d.platform, dailyPaise: Number(d.daily_budget_paise), spendPaise: Number(d.spend_paise ?? 0),
+    qualified: leadRows.find((r) => r.p === d.platform)?.qualified ?? 0, floorPaise: PLATFORM_FLOOR[d.platform as Platform] ?? 30000,
+  })));
+  if (!pick) return;
+  const fromD = deliveries.find((d) => d.platform === pick.from)!;
+  const toD = deliveries.find((d) => d.platform === pick.to)!;
   try {
-    if (worse === "meta") { const ctx = await metaCtx(s); if (!ctx) return; await metaSetBudget(ctx, worseD.external?.adsetId, newWorseDaily); }
-    else { const ctx = await googleCtx(s); if (!ctx) return; await googleSetBudget(ctx, worseD.external?.budgetId, newWorseDaily); }
-    if (better === "meta") { const ctx = await metaCtx(s); if (!ctx) return; await metaSetBudget(ctx, betterD.external?.adsetId, newBetterDaily); }
-    else { const ctx = await googleCtx(s); if (!ctx) return; await googleSetBudget(ctx, betterD.external?.budgetId, newBetterDaily); }
-  } catch { return; }   // leave both budgets as they were; try again at the next sync
+    await setDailyBudget(s, fromD, pick.fromDaily);
+    await setDailyBudget(s, toD, pick.toDaily);
+  } catch { return; }   // leave the budgets as they were; try again at the next sync
 
-  await q("update campaign_deliveries set daily_budget_paise = $2 where id = $1", [worseD.id, newWorseDaily]);
-  await q("update campaign_deliveries set daily_budget_paise = $2 where id = $1", [betterD.id, newBetterDaily]);
-  const note = `Shifted ${rupees(shift)}/day from ${PLATFORM_NAME[worse]} to ${PLATFORM_NAME[better]}: ${PLATFORM_NAME[better]}'s cost per qualified lead (${rupees(Math.round(better === "meta" ? metaCpl : googleCpl))}) is lower than ${PLATFORM_NAME[worse]}'s (${rupees(Math.round(worse === "meta" ? metaCpl : googleCpl))}).`;
+  await q("update campaign_deliveries set daily_budget_paise = $2 where id = $1", [fromD.id, pick.fromDaily]);
+  await q("update campaign_deliveries set daily_budget_paise = $2 where id = $1", [toD.id, pick.toDaily]);
+  const from = PLATFORM_NAME[pick.from as Platform], to = PLATFORM_NAME[pick.to as Platform];
+  const fromCpl = Number.isFinite(pick.fromCpl) ? rupees(Math.round(pick.fromCpl)) : "none yet";
+  const note = `Shifted ${rupees(pick.shiftPaise)}/day from ${from} to ${to}: ${to}'s cost per qualified lead (${rupees(Math.round(pick.toCpl))}) is lower than ${from}'s (${fromCpl}).`;
   await q("update campaigns set optimized_at = now(), optimize_note = $2, updated_at = now() where id = $1", [campaignId, note]);
+  await logChange(q, campaignId, "budget_shift", note, { from: pick.from, to: pick.to, shiftPaise: pick.shiftPaise }).catch(() => null);
   if (notify) await notify({ userId: c.owner_id, title: "AI shifted your ad budget", body: note, targetType: "campaign", targetId: campaignId }).catch(() => null);
+}
+
+/** Each platform's lowest daily budget (Meta and Google ₹300; YouTube ₹500; LinkedIn ₹1,000). */
+const PLATFORM_FLOOR: Record<Platform, number> = { meta: 30000, google: 30000, youtube: YT_MIN_DAILY_PAISE, linkedin: LI_MIN_DAILY_PAISE };
+
+async function setDailyBudget(s: AdsSettings, d: CampaignRow, dailyPaise: number) {
+  if (d.platform === "meta") { const ctx = await metaCtx(s); if (!ctx) throw new Error("Meta isn't set up."); await metaSetBudget(ctx, d.external?.adsetId, dailyPaise); }
+  else if (d.platform === "linkedin") { const ctx = await linkedinCtx(s); if (!ctx) throw new Error("LinkedIn isn't set up."); await linkedinSetBudget(ctx, d.external_campaign_id, dailyPaise); }
+  else { const ctx = await googleCtx(s); if (!ctx) throw new Error("Google Ads isn't set up."); await googleSetBudget(ctx, d.external?.budgetId, dailyPaise); }
+}
+
+const idOfUrn = (u: string | null | undefined) => String(u ?? "").split(":").pop() ?? "";
+
+type LinkedInCreative = { id: string; n: number | null; intended: string; review: string; reasons: string[] };
+
+/**
+ * AI optimisation on LinkedIn, on each sync when the member allows it:
+ * - pauses a text version that does clearly worse than another (once all have had 1,000+ views);
+ * - raises the most paid per click ~20% when LinkedIn spends under half the daily budget two days
+ *   running, never above Admin's ceiling, with two days between changes.
+ * Rejected ads are rewritten by the growth autopilot (it has the AI writer). Every change is logged.
+ */
+async function linkedinAutopilot(q: Q, s: AdsSettings, c: CampaignRow, d: CampaignRow) {
+  const ctx = await linkedinCtx(s);
+  if (!ctx) return;
+  const ext = (d.external ?? {}) as Record<string, any>;
+  const states = (d.stats?.linkedin ?? null) as LinkedInCreative[] | null;
+  if (!states) return;   // couldn't read the ads this time
+
+  // 1. Text versions.
+  const known = (ext.creatives ?? []) as { n: number; id: string }[];
+  const paused = new Set<number>((ext.pausedVersions ?? []) as number[]);
+  if (known.length > 1) {
+    const vs = await q<{ value: string; impressions: number; clicks: number; leads: number; spend_paise: number }>(
+      "select value, impressions, clicks, leads, spend_paise from campaign_insight_breakdowns where delivery_id = $1 and dimension = 'ad'", [d.id]);
+    const live = new Set(states.filter((x) => x.intended === "ACTIVE" && x.n).map((x) => x.n as number));
+    const stats = vs.map((v) => ({ n: Number(/^Version (\d)$/.exec(v.value)?.[1] ?? 0), impressions: Number(v.impressions), clicks: Number(v.clicks), leads: Number(v.leads), spendPaise: Number(v.spend_paise) }))
+      .filter((v) => v.n > 0).map((v) => ({ ...v, paused: paused.has(v.n) || !live.has(v.n) }));
+    const pick = versionToPause(stats);
+    const cr = pick && known.find((k) => k.n === pick.n);
+    if (pick && cr) {
+      await linkedinSetCreative(ctx, cr.id, "PAUSED");
+      paused.add(pick.n);
+      await q("update campaign_deliveries set external = coalesce(external, '{}'::jsonb) || $2::jsonb where id = $1", [d.id, JSON.stringify({ pausedVersions: [...paused].sort() })]);
+      await logChange(q, c.id, "pause_version", `LinkedIn: ${pick.note}`, { platform: "linkedin", n: pick.n });
+    }
+  }
+
+  // 2. Bid: help an under-spending campaign win more auctions.
+  const days = await q<{ spend_paise: number }>("select spend_paise from campaign_insights_daily where delivery_id = $1 and day < $2 order by day desc limit 2", [d.id, istDay()]);
+  const cpcPaise = Number(ext.cpcPaise ?? ctx.maxCpcInr * 100);
+  const step = linkedinBidStep({
+    now: Date.now(), lastChangeAt: new Date(ext.bidChangedAt ?? d.created_at ?? c.launched_at ?? Date.now()).getTime(),
+    adsActive: states.some((x) => x.review === "APPROVED" && x.intended === "ACTIVE"),
+    dailyTargetPaise: Number(d.daily_budget_paise ?? 0), lastDaysSpendPaise: days.map((x) => Number(x.spend_paise)),
+    cpcPaise, ceilingPaise: s.linkedin.maxCpcCeilingInr * 100,
+  });
+  if (!step) return;
+  if (step.kind === "bid_ceiling") {
+    const [told] = await q("select 1 from campaign_optimizations where campaign_id = $1 and kind = 'bid_ceiling' limit 1", [c.id]);
+    if (told) return;   // said once; the member or an admin decides
+  }
+  if (step.kind === "raise_cpc") await linkedinSetBid(ctx, d.external_campaign_id, step.cpcPaise);
+  await q("update campaign_deliveries set external = coalesce(external, '{}'::jsonb) || $2::jsonb where id = $1",
+    [d.id, JSON.stringify({ bidChangedAt: new Date().toISOString(), ...(step.kind === "raise_cpc" ? { cpcPaise: step.cpcPaise } : {}) })]);
+  await logChange(q, c.id, step.kind, step.note, step.kind === "raise_cpc" ? { platform: "linkedin", fromPaise: cpcPaise, toPaise: step.cpcPaise } : { platform: "linkedin" });
 }
 
 /** Stops the campaign everywhere, marks it finished, and returns unspent money to the wallet. */

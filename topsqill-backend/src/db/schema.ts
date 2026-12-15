@@ -455,6 +455,8 @@ export const leads = pgTable("leads", {
   externalId: varchar("external_id", { length: 120 }),
   /** The ad campaign that brought this lead, when it came from one. */
   campaignId: varchar("campaign_id", { length: 36 }),
+  /** The ad platform that brought it (from the ad link), for comparing platforms. */
+  adPlatform: varchar("ad_platform", { length: 12 }),
   lastActivityAt: timestamp("last_activity_at", { withTimezone: true }),
   // Set by the worker when a lead has gone quiet: an AI-drafted nudge, ready
   // to review and send. Still fresh (not yet acted on) exactly while this is

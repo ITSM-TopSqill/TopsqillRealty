@@ -5,7 +5,7 @@ import Link from "next/link";
 import { clientApi } from "@/lib/api";
 
 /** Ask a business about itself or one of its listings - it lands as a lead on that business's own board. */
-export function SendEnquiry({ businessId, businessName, signedIn, listings = [], listingId: fixedListing, returnTo, campaignId }: {
+export function SendEnquiry({ businessId, businessName, signedIn, listings = [], listingId: fixedListing, returnTo, campaignId, adSource }: {
   businessId: string; businessName: string; signedIn: boolean; listings?: { id: string; name: string }[];
   /** Asking about this one listing (its own page): no "About" picker. */
   listingId?: string;
@@ -13,6 +13,8 @@ export function SendEnquiry({ businessId, businessName, signedIn, listings = [],
   returnTo?: string;
   /** The ad the buyer arrived from (?ad= on the link), so the lead counts toward that campaign. */
   campaignId?: string;
+  /** Which platform's ad brought them (utm_source). */
+  adSource?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [message, setMessage] = useState("");
@@ -35,7 +37,7 @@ export function SendEnquiry({ businessId, businessName, signedIn, listings = [],
     setBusy(true); setError("");
     try {
       await clientApi(`/v1/business/${businessId}/enquiry`, {
-        method: "POST", body: { message: message.trim(), phone: phone.trim() || undefined, businessListingId: listingId || undefined, campaignId: campaignId || undefined },
+        method: "POST", body: { message: message.trim(), phone: phone.trim() || undefined, businessListingId: listingId || undefined, campaignId: campaignId || undefined, adSource: adSource || undefined },
       });
       setSent(true);
     } catch (e) { setError((e as Error).message); }

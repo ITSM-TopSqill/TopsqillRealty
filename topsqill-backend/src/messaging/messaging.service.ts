@@ -1,4 +1,5 @@
 import { Injectable, Inject, ForbiddenException, NotFoundException, BadRequestException } from "@nestjs/common";
+import { adPlatformOf } from "../ads/attribution";
 import { and, desc, eq, inArray, isNull, lt, or, sql, ne } from "drizzle-orm";
 import Redis from "ioredis";
 import { DB, DB_READ, type Database } from "../db/db.module";
@@ -103,7 +104,7 @@ export class MessagingService {
    * Sends a message, updates the conversation preview in the same transaction,
    * then publishes it to Redis so every open socket for both people receives it.
    */
-  async send(userId: string, conversationId: string, input: { body?: string; mediaIds?: string[]; refType?: string; refId?: string; adCampaignId?: string }) {
+  async send(userId: string, conversationId: string, input: { body?: string; mediaIds?: string[]; refType?: string; refId?: string; adCampaignId?: string; adSource?: string }) {
     const convo = await this.assertMember(conversationId, userId);
     if (!input.body?.trim() && !input.mediaIds?.length && !input.refId) throw new BadRequestException("Write a message or attach something first.");
     const other = convo.aId === userId ? convo.bId : convo.aId;
@@ -127,7 +128,7 @@ export class MessagingService {
     const peerId = convo.aId === userId ? convo.bId : convo.aId;
     await this.redis.publish(`convo:${conversationId}`, JSON.stringify({ type: "message", data: row })).catch(() => {});
     // An enquiry about someone's listing also lands on their lead board.
-    if (input.refType === "listing" && input.refId) await this.captureEnquiry(userId, peerId, input.refId, input.body, input.adCampaignId).catch(() => null);
+    if (input.refType === "listing" && input.refId) await this.captureEnquiry(userId, peerId, input.refId, input.body, input.adCampaignId, input.adSource).catch(() => null);
 
     // One alert per unread chat: later messages update it instead of piling up.
     const name = await this.notifs.nameOf(userId);
@@ -145,7 +146,7 @@ export class MessagingService {
     return row;
   }
 
-  private async captureEnquiry(buyerId: string, ownerId: string, listingId: string, body?: string, adCampaignId?: string) {
+  private async captureEnquiry(buyerId: string, ownerId: string, listingId: string, body?: string, adCampaignId?: string, adSource?: string) {
     const [l] = await this.read.select({ ownerId: listings.ownerId, city: listings.city, locality: listings.locality }).from(listings).where(eq(listings.id, listingId)).limit(1);
     if (!l || l.ownerId !== ownerId) return;
     const [b] = await this.read.select({ name: users.name, phone: users.phone, email: users.email }).from(users).where(eq(users.id, buyerId)).limit(1);
@@ -161,7 +162,7 @@ export class MessagingService {
       listingId, city: l.city, locality: l.locality, note: body?.slice(0, 500),
     });
     if (ad) {
-      await this.db.update(leads).set({ campaignId: ad.id }).where(and(eq(leads.id, lead.id), isNull(leads.campaignId)));
+      await this.db.update(leads).set({ campaignId: ad.id, adPlatform: adPlatformOf(adSource, ad.platforms) }).where(and(eq(leads.id, lead.id), isNull(leads.campaignId)));
       await this.db.update(campaigns).set({ leadsCount: sql`(select count(*) from leads where campaign_id = ${ad.id})` }).where(eq(campaigns.id, ad.id));
     }
   }
