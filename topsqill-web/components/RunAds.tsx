@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { clientApi } from "@/lib/api";
 import { compact, timeAgo } from "@/lib/format";
 import { MediaUploader, type UploadedItem } from "./MediaUploader";
+import { LinkedInAudience } from "./LinkedInAudience";
 
 type Info = {
   status: string; enabled: boolean; platforms: { meta: boolean; google: boolean; youtube?: boolean; linkedin?: boolean }; chosen: string[]; mediaIds: string[];
@@ -26,7 +27,7 @@ type Info = {
 const PLATFORM = { meta: { name: "Facebook and Instagram", icon: "📘", note: "Lead form ads: people send their name and number without leaving the app." },
   google: { name: "Google Search", icon: "🔎", note: "Shows when people search for homes in this locality." },
   youtube: { name: "YouTube", icon: "▶️", note: "Your video on YouTube, Shorts and the YouTube feed, to people in the city." },
-  linkedin: { name: "LinkedIn", icon: "💼", note: "Professionals in the city. Clicks cost more (often ₹100–300): best for offices, commercial and premium projects." } } as const;
+  linkedin: { name: "LinkedIn", icon: "💼", note: "Professionals in the city, by job, seniority and company size. Clicks cost more (often ₹100–300): best for offices, B2B, commercial and premium projects." } } as const;
 type PlatformKey = keyof typeof PLATFORM;
 /** How the budget is split (the same weights the server uses): Meta most, Search and YouTube equal smaller slices. */
 const WEIGHT: Record<PlatformKey, number> = { meta: 7, google: 3, youtube: 3, linkedin: 3 };
@@ -34,7 +35,7 @@ const WEIGHT: Record<PlatformKey, number> = { meta: 7, google: 3, youtube: 3, li
 function optimiseText(chosen: string[], liveCount: number) {
   const parts: string[] = [];
   if (chosen.includes("meta")) parts.push("on Facebook/Instagram, when Meta spends less than half the budget for 2 days it reaches more people one safe step at a time (never while Meta is still learning)");
-  if (chosen.includes("linkedin")) parts.push("on LinkedIn, when it spends less than half the budget for 2 days it raises the most paid per click about 20% (never above Admin's ceiling, 2 days between changes)");
+  if (chosen.includes("linkedin")) parts.push("on LinkedIn, when it spends less than half the budget for 2 days it first widens the audience, then raises the most paid per click about 20% (never above Admin's ceiling, 2 days between changes)");
   parts.push("it pauses a text version that does clearly worse than another");
   if (liveCount > 1) parts.push("it moves budget between the platforms toward cheaper qualified leads");
   return `${parts.join("; ")}. Never past the budget you approved, and every change is shown here with its reason.`;
@@ -378,6 +379,7 @@ export function RunAds({ campaignId, budgetInr, days, listingId, listingMediaIds
             {ytUrl && !youtubeId(ytUrl) ? <span className="small error">That doesn&apos;t look like a YouTube video link.</span> : null}
           </div>
         ) : null}
+        {platforms.includes("linkedin") ? <LinkedInAudience campaignId={campaignId} /> : null}
         {platforms.length > 1 ? (
           <p className="small muted" style={{ margin: "6px 0 0" }}>
             The budget is split {platforms.map((p) => `${Math.round(shareOf(platforms, p as PlatformKey) * 100)}% ${PLATFORM[p as PlatformKey]?.name ?? p}`).join(", ")}: Meta brings most property leads.

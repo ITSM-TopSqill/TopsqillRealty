@@ -8,6 +8,8 @@
  * w_organization_social). Until then the platform stays "Not available yet".
  */
 
+import { targetingCriteria, countQuery, type LinkedInAudience } from "./linkedin-audience";
+
 export class LinkedInAdsError extends Error {}
 
 export type LinkedInCtx = {
@@ -61,6 +63,7 @@ function stepOf(method: string, path: string) {
   if (path.includes("adCampaigns")) return method === "POST" && !/adCampaigns\/\d/.test(path) ? "campaign" : "campaign update";
   if (path.includes("adTargetingEntities")) return "location lookup";
   if (path.includes("adAnalytics")) return "results";
+  if (path.includes("audienceCounts")) return "audience size";
   return "request";
 }
 
@@ -85,6 +88,8 @@ export type LinkedInAd = {
   locations: string[];
   /** Text versions to run side by side (up to 3); the first is headline/commentary when empty. */
   versions?: LinkedInVersion[];
+  /** Professional targeting on top of the locations (job functions, seniority, company size). */
+  audience?: LinkedInAudience | null;
 };
 export type LinkedInVersion = { headline: string; commentary: string };
 
@@ -133,7 +138,7 @@ export function linkedinBodies(ctx: Pick<LinkedInCtx, "adAccountId" | "organizat
       locale: { country: "US", language: "en" }, offsiteDeliveryEnabled: false, audienceExpansionEnabled: false,
       politicalIntent: "NOT_POLITICAL", creativeSelection: "OPTIMIZED",
       runSchedule: { start },
-      targetingCriteria: { include: { and: [{ or: { "urn:li:adTargetingFacet:locations": [...new Set(ad.locations)].slice(0, 20) } }] } },
+      targetingCriteria: targetingCriteria(ad.locations, ad.audience),
       status: "PAUSED",     // switched on once the ad exists
     },
     creative: linkedinCreativeBody(ctx, campaignUrn, imageUrn, ad.finalUrl, { headline: ad.headline, commentary: ad.commentary }),
@@ -236,6 +241,17 @@ const patch = (ctx: LinkedInCtx, campaignId: string, set: Record<string, unknown
   call(ctx, "POST", `adAccounts/${ctx.adAccountId}/adCampaigns/${idOf(campaignId)}`, { patch: { $set: set } }, { "x-restli-method": "PARTIAL_UPDATE" });
 
 export const linkedinSetStatus = (ctx: LinkedInCtx, campaignId: string, on: boolean) => patch(ctx, campaignId, { status: on ? "ACTIVE" : "PAUSED" });
+/** How many LinkedIn members match (LinkedIn's rounded "total"; 0 means under 300); null when LinkedIn won't say. */
+export async function linkedinAudienceCount(ctx: LinkedInCtx, locations: string[], a?: LinkedInAudience | null): Promise<number | null> {
+  const r = await call<{ elements?: { total?: number }[] }>(ctx, "GET", `audienceCounts?${countQuery(locations, a)}`).catch(() => null);
+  const n = r?.data.elements?.[0]?.total;
+  return typeof n === "number" ? n : null;
+}
+
+/** Changes who sees a running campaign. */
+export const linkedinSetTargeting = (ctx: LinkedInCtx, campaignId: string, locations: string[], a?: LinkedInAudience | null) =>
+  patch(ctx, campaignId, { targetingCriteria: targetingCriteria(locations, a) });
+
 /** The most paid per click (manual CPC bid). */
 export const linkedinSetBid = (ctx: LinkedInCtx, campaignId: string, cpcPaise: number) => patch(ctx, campaignId, { unitCost: money(cpcPaise, ctx.currency) });
 export const linkedinSetBudget = (ctx: LinkedInCtx, campaignId: string, dailyPaise: number) => patch(ctx, campaignId, { dailyBudget: money(Math.max(dailyPaise, LI_MIN_DAILY_PAISE), ctx.currency) });

@@ -14,7 +14,8 @@ import { adviceFor } from "./advice";
 import { ctaType } from "./buttons";
 import { metaFields, creativeFeatures } from "../campaigns/advanced";
 import { squareLogo, youtubeThumb } from "./youtube";
-import { linkedinLaunch, linkedinSetStatus, linkedinSetBudget, linkedinSetBid, linkedinSetCreative, linkedinCreatives, linkedinCreativeStats, linkedinStats, linkedinDaily, linkedinGeo, LI_MIN_DAILY_PAISE, type LinkedInCtx } from "./linkedin";
+import { linkedinAudienceCount, linkedinSetTargeting, linkedinLaunch, linkedinSetStatus, linkedinSetBudget, linkedinSetBid, linkedinSetCreative, linkedinCreatives, linkedinCreativeStats, linkedinStats, linkedinDaily, linkedinGeo, LI_MIN_DAILY_PAISE, type LinkedInCtx } from "./linkedin";
+import { cleanAudience, isNarrowed, widerAudience, describeAudience, AUDIENCE_TARGET, type LinkedInAudience } from "./linkedin-audience";
 import { YT_MIN_DAILY_PAISE, youtubeLaunch, googleLaunch, googleSetStatus, googleSetBudget, googleStats, googleDaily, googleBreakdowns, type GoogleCtx } from "./google";
 
 /**
@@ -159,14 +160,31 @@ export async function launchCampaign(pool: Pool, campaignId: string) {
         const locations = (await Promise.all([...new Set(placeNames)].slice(0, 5).map((n) => linkedinGeo(ctx, n).catch(() => null)))).filter((x): x is string => !!x);
         if (!locations.length) { const india = await linkedinGeo(ctx, "India").catch(() => null); if (india) locations.push(india); }
         if (!locations.length) throw new Error("LinkedIn didn't recognise the city to show the ads in.");
+        // Professional targeting, checked with LinkedIn first: too few people in the city → widen it.
+        let audience: LinkedInAudience | null = cr.linkedinAudience ? cleanAudience(cr.linkedinAudience) : null;
+        const dropped: string[] = [];
+        for (let i = 0; i < 3 && isNarrowed(audience); i++) {
+          const n = await linkedinAudienceCount(ctx, locations, audience);
+          if (n === null || n >= AUDIENCE_TARGET) break;
+          const w = widerAudience(audience!);
+          if (!w) break;
+          audience = w.audience; dropped.push(w.dropped);
+        }
+        if (!isNarrowed(audience)) audience = null;
+        const reach = await linkedinAudienceCount(ctx, locations, audience);
+        if (dropped.length) {
+          await logChange(q, campaignId, "audience_widened", `LinkedIn: too few people matched in ${place.city || "the area"}, so ${dropped.join(" and ")} targeting was dropped before launch. Now: ${describeAudience(audience)}${reach ? ` (about ${reach.toLocaleString("en-IN")} people)` : ""}.`, { platform: "linkedin", dropped }).catch(() => null);
+        }
         const ids = await linkedinLaunch(ctx, {
+          audience,
           name: c.name, finalUrl: link, dailyBudgetPaise: daily, startsAt: c.advanced?.startDate ? new Date(c.advanced.startDate) : undefined,
           headline: g.headline || (cr.headlines ?? [])[0] || (l ? `${bhk} in ${l.locality}` : adName(c.name)),
           commentary: g.commentary || (cr.primaryTexts ?? [])[0] || (l ? `See photos, price and location of this ${bhk} ${l.kind} in ${l.locality}.` : c.name),
           imageUrl: pictures[0], locations,
           versions: textVersions(cr).map((v) => ({ headline: v.headline, commentary: v.primaryText })),
         });
-        await q("update campaign_deliveries set status = 'live', external = $2, external_campaign_id = $3, daily_budget_paise = $4, synced_at = now(), error = null where id = $1", [deliveryId, JSON.stringify(ids), ids.campaignId, daily]);
+        await q("update campaign_deliveries set status = 'live', external = $2, external_campaign_id = $3, daily_budget_paise = $4, synced_at = now(), error = null where id = $1",
+          [deliveryId, JSON.stringify({ ...ids, audience, locations, reach }), ids.campaignId, daily]);
       } else if (platform === "youtube") {
         const ctx = await googleCtx(s);
         if (!ctx) throw new Error("Google Ads isn't set up (Admin → Ads): YouTube ads run through it.");
@@ -788,6 +806,18 @@ async function linkedinAutopilot(q: Q, s: AdsSettings, c: CampaignRow, d: Campai
     cpcPaise, ceilingPaise: s.linkedin.maxCpcCeilingInr * 100,
   });
   if (!step) return;
+  // Narrow audience and under-spending: reach more of the right people before paying more per click.
+  const audience = ext.audience ? cleanAudience(ext.audience) : null;
+  const wider = isNarrowed(audience) && Array.isArray(ext.locations) && ext.locations.length ? widerAudience(audience!) : null;
+  if (wider) {
+    const ok = await linkedinSetTargeting(ctx, d.external_campaign_id, ext.locations, isNarrowed(wider.audience) ? wider.audience : null).then(() => true, () => false);
+    if (ok) {
+      await q("update campaign_deliveries set external = coalesce(external, '{}'::jsonb) || $2::jsonb where id = $1",
+        [d.id, JSON.stringify({ audience: wider.audience, bidChangedAt: new Date().toISOString() })]);
+      await logChange(q, c.id, "audience_widened", `LinkedIn spent under half the daily budget two days running, so before paying more per click the audience was widened (${wider.dropped} dropped). Now: ${describeAudience(wider.audience)}.`, { platform: "linkedin", dropped: wider.dropped });
+      return;
+    }
+  }
   if (step.kind === "bid_ceiling") {
     const [told] = await q("select 1 from campaign_optimizations where campaign_id = $1 and kind = 'bid_ceiling' limit 1", [c.id]);
     if (told) return;   // said once; the member or an admin decides

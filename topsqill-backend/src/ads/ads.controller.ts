@@ -24,6 +24,7 @@ class ConfirmDto {
   @IsString() @MaxLength(200) signature: string;
 }
 class AdvancedDto { @IsObject() advanced: Record<string, unknown>; }
+class LinkedInAudienceDto { @IsObject() audience: Record<string, unknown>; }
 class SubmitDto {
   @IsArray() @ArrayMaxSize(4) @IsIn(["meta", "google", "youtube", "linkedin"], { each: true }) platforms: string[];
   /** The video's YouTube link, for YouTube ads (a listing's own YouTube video is used when this is left out). */
@@ -82,6 +83,12 @@ export class CampaignAdsController {
 
   @Get("targeting/interests") @ApiOperation({ summary: "Facebook/Instagram targeting interests matching a word" })
   interests(@Query("q") q: string) { return this.ads.interests(q); }
+
+  @Get(":id/linkedin-audience") @ApiOperation({ summary: "Who sees the campaign on LinkedIn (job functions, seniority, company size): saved or AI-picked, with its size" })
+  linkedinAudience(@CurrentUser() u: AuthUser, @Param("id") id: string) { return this.ads.linkedinAudience(u.id, id); }
+
+  @Post(":id/linkedin-audience") @ApiOperation({ summary: "Save who sees the campaign on LinkedIn (before review only)" })
+  setLinkedInAudience(@CurrentUser() u: AuthUser, @Param("id") id: string, @Body() dto: LinkedInAudienceDto) { return this.ads.setLinkedInAudience(u.id, id, dto.audience); }
 
   @Patch(":id/advanced") @ApiOperation({ summary: "Ads Manager style settings: objective, audience, placements, bidding (before review only)" })
   advanced(@CurrentUser() u: AuthUser, @Param("id") id: string, @Body() dto: AdvancedDto) { return this.ads.setAdvanced(u.id, id, dto.advanced); }
