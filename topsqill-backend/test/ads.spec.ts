@@ -193,7 +193,7 @@ describe("google launch", () => {
     const criteria = ops.filter((o: any) => o.campaignCriterionOperation).map((o: any) => o.campaignCriterionOperation.create);
     const extra = criteria.find((c: any) => c.proximity?.geoPoint?.latitudeInMicroDegrees === 28500000 && !c.negative);
     expect(extra?.proximity.radius).toBe(5);
-    const excluded = criteria.find((c: any) => c.negative === true);
-    expect(excluded?.proximity.geoPoint.latitudeInMicroDegrees).toBe(28600000);
+    // Google refuses a radius on a negative criterion, so excluded circles aren't sent to Google.
+    expect(criteria.some((c: any) => c.negative === true)).toBe(false);
   });
 });

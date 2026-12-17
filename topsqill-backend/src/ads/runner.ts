@@ -219,6 +219,9 @@ export async function launchCampaign(pool: Pool, campaignId: string) {
           keywords: l ? keywordsFor(l) : keywordsForCreative(c, property),
         });
         await q("update campaign_deliveries set status = 'live', external = $2, external_campaign_id = $3, daily_budget_paise = $4, synced_at = now(), error = null where id = $1", [deliveryId, JSON.stringify(ids), ids.campaignId, daily]);
+        if (excludePlaces.length) {
+          await logChange(q, campaignId, "note", `Google Search: the ${excludePlaces.length === 1 ? "excluded area wasn't" : `${excludePlaces.length} excluded areas weren't`} applied, because Google can only exclude named places, not a circle. Facebook and Instagram still leave ${excludePlaces.length === 1 ? "it" : "them"} out.`, { platform: "google" }).catch(() => null);
+        }
       }
       results.push({ platform, status: "live" });
     } catch (e) {
