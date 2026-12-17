@@ -18,6 +18,7 @@ import { metaLead, metaInterestSearch, metaLocaleSearch, metaSubscribePageLeads,
 import { sanitizeAdvanced, describeAdvanced, effectiveAdvanced } from "../campaigns/advanced";
 import { queueConversion, conversionStats } from "./conversions";
 import { readinessReport, recordWebhookDelivery } from "./readiness";
+import { ensureCampaignVideo, pickedVideo } from "./youtube-video";
 import { ClaudeService } from "../ai/claude.service";
 import { linkedinGeo, linkedinAudienceCount } from "./linkedin";
 import { cleanAudience, isNarrowed, describeAudience, rulesAudience, audiencePromptMenu, JOB_FUNCTIONS, SENIORITIES, STAFF_SIZES, AUDIENCE_TARGET, type LinkedInAudience } from "./linkedin-audience";
@@ -222,6 +223,9 @@ export class AdsService {
       status: c.status, enabled: ready.settings.enabled,
       // YouTube ads run through Topsqill's Google Ads account, so they're ready whenever Google is.
       platforms: { meta: ready.meta, google: ready.google, youtube: ready.google, linkedin: ready.linkedin },
+      /** Topsqill can put a member's own video on its YouTube channel, so no YouTube link is needed. */
+      youtubeAuto: ready.google && !!(await adsSecret("youtube-oauth")),
+      youtubeUpload: (c.creatives?.youtubeUpload ?? null) as { status: string; videoId?: string; error?: string } | null,
       /** The YouTube video the YouTube ads would play: the one chosen, else the listing's own YouTube video. */
       youtubeUrl: c.youtube_video_id ? `https://www.youtube.com/watch?v=${c.youtube_video_id}` : (youtubeIdFrom(l?.video_url) ? `https://www.youtube.com/watch?v=${youtubeIdFrom(l?.video_url)}` : null),
       chosen: c.platforms ?? [], mediaIds: c.media_ids ?? [],
@@ -423,9 +427,12 @@ export class AdsService {
     const platforms = [...new Set(input.platforms)].filter((p) => (p === "meta" && info.platforms.meta) || (p === "google" && info.platforms.google) || (p === "youtube" && info.platforms.youtube) || (p === "linkedin" && info.platforms.linkedin));
     if (!platforms.length) throw new BadRequestException("Choose where to run the ads.");
     // YouTube ads play a video that's on YouTube: the link given now, else the one already known.
+    // No link: Topsqill puts one of the member's picked videos on its own YouTube channel instead.
     const youtubeVideoId = platforms.includes("youtube") ? youtubeIdFrom(input.youtubeUrl) ?? youtubeIdFrom(info.youtubeUrl) : null;
     if (platforms.includes("youtube") && !youtubeVideoId) {
-      throw new BadRequestException(input.youtubeUrl?.trim() ? "That isn't a YouTube video link. Paste the link from YouTube's Share button." : "Add the YouTube link of your video to run YouTube ads.");
+      if (input.youtubeUrl?.trim()) throw new BadRequestException("That isn't a YouTube video link. Paste the link from YouTube's Share button.");
+      if (!info.youtubeAuto) throw new BadRequestException("Add the YouTube link of your video to run YouTube ads.");
+      if (!(await pickedVideo(this.q, input.mediaIds))) throw new BadRequestException("Pick one of your videos for the YouTube ads (Topsqill puts it on YouTube for you), or paste a YouTube link.");
     }
     const s = await loadAds(this.q);
     const budget = Math.round(input.budgetInr);
@@ -462,6 +469,10 @@ export class AdsService {
     } catch (e) {
       if (e instanceof InsufficientFunds) throw new BadRequestException(`You need ${rupees(hold)} in your wallet (you have ${rupees(e.havePaise)}). Add ${rupees(hold - e.havePaise)} to continue.`);
       throw e;
+    }
+    // Start the YouTube upload now, so the video is usually ready by the time the campaign is approved.
+    if (platforms.includes("youtube") && !youtubeVideoId) {
+      void ensureCampaignVideo(this.q, id).catch((e) => this.log.warn(`youtube upload ${id}: ${(e as Error).message}`));
     }
     for (const a of await this.admins()) {
       await this.notifs.create({ userId: a.id, kind: "system", title: "Ad campaign waiting for review", body: `${String(c.name).slice(0, 80)} · ${rupees(budget * 100)} · ${platforms.join(" + ")}`, targetType: "campaign-review", targetId: id }).catch(() => null);

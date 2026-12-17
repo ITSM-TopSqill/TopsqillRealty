@@ -14,6 +14,7 @@ import { adviceFor } from "./advice";
 import { ctaType } from "./buttons";
 import { metaFields, creativeFeatures } from "../campaigns/advanced";
 import { squareLogo, youtubeThumb } from "./youtube";
+import { ensureCampaignVideo, checkUploadedVideo } from "./youtube-video";
 import { linkedinAudienceCount, linkedinSetTargeting, linkedinLaunch, linkedinSetStatus, linkedinSetBudget, linkedinSetBid, linkedinSetCreative, linkedinCreatives, linkedinCreativeStats, linkedinStats, linkedinDaily, linkedinGeo, LI_MIN_DAILY_PAISE, type LinkedInCtx } from "./linkedin";
 import { cleanAudience, isNarrowed, widerAudience, describeAudience, AUDIENCE_TARGET, type LinkedInAudience } from "./linkedin-audience";
 import { YT_MIN_DAILY_PAISE, youtubeLaunch, googleLaunch, googleSetStatus, googleSetBudget, googleStats, googleDaily, googleBreakdowns, type GoogleCtx } from "./google";
@@ -188,7 +189,9 @@ export async function launchCampaign(pool: Pool, campaignId: string) {
       } else if (platform === "youtube") {
         const ctx = await googleCtx(s);
         if (!ctx) throw new Error("Google Ads isn't set up (Admin → Ads): YouTube ads run through it.");
-        if (!c.youtube_video_id) throw new Error("Add the YouTube link of the video to run YouTube ads.");
+        // A member's own video goes onto Topsqill's channel first (once), then must be processed and not private.
+        if (!c.youtube_video_id) c.youtube_video_id = await ensureCampaignVideo(q, campaignId);
+        await checkUploadedVideo(c);
         const g = cr.youtubeAd ?? {};
         const first = (xs?: string[]) => (xs ?? []).find((x) => x?.trim()) ?? "";
         const where = l ? `${l.locality}, ${l.city}` : c.city || "";

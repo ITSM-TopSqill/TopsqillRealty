@@ -13,13 +13,14 @@ import { env } from "../common/env";
  *   linkedin-ads-oauth          JSON: {"client_id","client_secret","refresh_token"} for LinkedIn's Advertising API
  *   razorpay-key-secret         Razorpay API key secret
  *   razorpay-webhook-secret     Razorpay webhook secret
+ *   youtube-oauth               YouTube channel sign-in (client_id, client_secret, refresh_token with youtube.upload)
  *   meta-capi-token             Optional: the CRM dataset's Conversions API token (else meta-ads-token is used)
  *
  * Without Google Cloud (local development), the same values come from
  * environment variables: ADS_META_ADS_TOKEN, ADS_RAZORPAY_KEY_SECRET, ...
  */
-export type AdsSecretName = "meta-ads-token" | "google-ads-developer-token" | "google-ads-oauth" | "linkedin-ads-oauth" | "razorpay-key-secret" | "razorpay-webhook-secret" | "meta-capi-token";
-export const ADS_SECRET_NAMES: AdsSecretName[] = ["meta-ads-token", "google-ads-developer-token", "google-ads-oauth", "linkedin-ads-oauth", "razorpay-key-secret", "razorpay-webhook-secret", "meta-capi-token"];
+export type AdsSecretName = "meta-ads-token" | "google-ads-developer-token" | "google-ads-oauth" | "linkedin-ads-oauth" | "razorpay-key-secret" | "razorpay-webhook-secret" | "meta-capi-token" | "youtube-oauth";
+export const ADS_SECRET_NAMES: AdsSecretName[] = ["meta-ads-token", "google-ads-developer-token", "google-ads-oauth", "linkedin-ads-oauth", "razorpay-key-secret", "razorpay-webhook-secret", "meta-capi-token", "youtube-oauth"];
 
 let client: SecretManagerServiceClient | null = null;
 const cache = new Map<string, { v: string | null; at: number }>();

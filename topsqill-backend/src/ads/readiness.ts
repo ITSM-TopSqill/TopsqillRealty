@@ -4,6 +4,7 @@ import type { AdsSettings } from "./settings";
 import { adsSecret, secretLabel } from "./secrets";
 import { metaRead, metaPageLeadsSubscribed, pageToken, type MetaCtx } from "./meta";
 import { googleCheck, type GoogleCtx } from "./google";
+import { youtubeOAuth, youtubeChannel } from "./youtube-upload";
 import { checkKeys } from "./razorpay";
 import { env } from "../common/env";
 
@@ -151,9 +152,23 @@ export async function googleReadiness(ctx: GoogleCtx | null): Promise<CheckItem[
     const g = await googleCheck(ctx);
     const items: CheckItem[] = [{ key: "google.account", group: "google", label: "Google Ads account", state: "ok", detail: `${g.account}${g.currency ? ` · ${g.currency}` : ""}` }];
     if (g.currency && g.currency !== "INR") items.push({ key: "google.currency", group: "google", label: "Google Ads currency", state: "fail", detail: `${g.currency}: budgets are in rupees`, fix: "Use a Google Ads account set to INR." });
+    items.push(await youtubeUploadReadiness());
     return items;
   } catch (e) {
     return [{ key: "google.account", group: "google", label: "Google Ads account", state: "fail", detail: msg(e), fix: "Check the developer token's access level, the OAuth refresh token and the customer/manager ids." }];
+  }
+}
+
+/** Whether Topsqill can put members' videos on its own YouTube channel for YouTube ads. */
+async function youtubeUploadReadiness(): Promise<CheckItem> {
+  const o = await youtubeOAuth();
+  if (!o) return { key: "youtube.upload", group: "google", label: "YouTube uploads", state: "off", detail: "Off: members paste a YouTube link for YouTube ads",
+    fix: "Optional: store the youtube-oauth secret (sign-in of the channel's owner with the youtube.upload scope) so Topsqill uploads members' videos itself." };
+  try {
+    const ch = await youtubeChannel(o);
+    return { key: "youtube.upload", group: "google", label: "YouTube uploads", state: "ok", detail: `Members' videos go to "${ch.title}" (unlisted). If Google hasn't audited the app yet, its uploads stay private and can't run as ads.` };
+  } catch (e) {
+    return { key: "youtube.upload", group: "google", label: "YouTube uploads", state: "fail", detail: msg(e), fix: "Check the youtube-oauth secret: the sign-in needs the youtube.upload and youtube.readonly scopes." };
   }
 }
 

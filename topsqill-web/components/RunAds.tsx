@@ -12,6 +12,9 @@ type Info = {
   status: string; enabled: boolean; platforms: { meta: boolean; google: boolean; youtube?: boolean; linkedin?: boolean }; chosen: string[]; mediaIds: string[];
   /** The YouTube video the YouTube ads would play (chosen before, or the listing's own). */
   youtubeUrl?: string | null;
+  /** Topsqill can put the member's own video on its YouTube channel, so a link is optional. */
+  youtubeAuto?: boolean;
+  youtubeUpload?: { status: "uploading" | "uploaded" | "failed"; videoId?: string; error?: string } | null;
   feePct: number; minBudgetInr: number; wallet: { balancePaise: number; heldPaise: number }; holdPaise: number; chargedPaise: number;
   advanced?: { startDate?: string } | null;
   reviewNote?: string | null; submittedAt?: string | null; launchedAt?: string | null; endsAt?: string | null; endReason?: string | null;
@@ -151,7 +154,8 @@ export function RunAds({ campaignId, budgetInr, days, listingId, listingMediaIds
   const blockers = [
     ...info.problems,
     ...(!platforms.length ? ["Choose where to run the ads."] : []),
-    ...(platforms.includes("youtube") && !youtubeId(ytUrl) ? ["Paste the YouTube link of your video (or untick YouTube)."] : []),
+    ...(platforms.includes("youtube") && !youtubeId(ytUrl) && !(info.youtubeAuto && info.photos.some((p) => p.kind === "video" && picked.includes(p.id)))
+      ? [info.youtubeAuto ? "For YouTube, pick one of your videos below or paste a YouTube link (or untick YouTube)." : "Paste the YouTube link of your video (or untick YouTube)."] : []),
     ...(platforms.includes("youtube") && Math.floor((budget * shareOf(platforms, "youtube")) / Math.max(nDays, 1)) < YT_MIN_DAILY_INR
       ? [`YouTube needs at least ₹${YT_MIN_DAILY_INR} a day of its own: raise the budget, run fewer days, or untick YouTube.`] : []),
     ...(platforms.includes("linkedin") && Math.floor((budget * shareOf(platforms, "linkedin")) / Math.max(nDays, 1)) < LI_MIN_DAILY_INR
@@ -351,6 +355,15 @@ export function RunAds({ campaignId, budgetInr, days, listingId, listingMediaIds
       <h2 style={{ fontSize: 18 }}>🚀 Run these ads</h2>
       <p className="small muted" style={{ margin: "2px 0 10px" }}>We run them for you on Topsqill's ad accounts. You only pay from your wallet: no ad accounts or cards needed.</p>
 
+      {info.youtubeUpload && s !== "draft" ? (
+        <p className={`small ${info.youtubeUpload.status === "failed" ? "error" : "muted"}`} style={{ margin: "0 0 8px" }}>
+          ▶️ YouTube video:{" "}
+          {info.youtubeUpload.status === "uploading" ? "uploading to YouTube…"
+            : info.youtubeUpload.status === "uploaded" && info.youtubeUpload.videoId
+              ? <>on YouTube (<a href={`https://youtu.be/${info.youtubeUpload.videoId}`} target="_blank" rel="noreferrer">watch</a>)</>
+              : `couldn't upload: ${info.youtubeUpload.error ?? "unknown error"}`}
+        </p>
+      ) : null}
       {s === "rejected" && info.reviewNote ? (
         <div className="small" role="status" style={{ background: "color-mix(in srgb,#E5484D 8%,var(--card))", borderLeft: "4px solid #E5484D", padding: "8px 10px", borderRadius: 8, marginBottom: 10 }}>
           <b>Not approved:</b> {info.reviewNote} <span className="muted">Fix this and send it again.</span>
@@ -373,9 +386,13 @@ export function RunAds({ campaignId, budgetInr, days, listingId, listingMediaIds
         </div>
         {platforms.includes("youtube") ? (
           <div className="field" style={{ marginTop: 8 }}>
-            <label htmlFor="yt-url" className="small"><b>Your video&apos;s YouTube link</b></label>
+            <label htmlFor="yt-url" className="small"><b>Your video&apos;s YouTube link</b>{info.youtubeAuto ? <span className="muted"> (optional)</span> : null}</label>
             <input id="yt-url" type="url" inputMode="url" placeholder="https://youtu.be/…" value={ytUrl} onChange={(e) => setYtUrl(e.target.value)} />
-            <span className="small muted">YouTube ads play a video that&apos;s already on YouTube (public or unlisted). Upload it on YouTube, then paste the link from its Share button. Upright videos also show in Shorts.</span>
+            <span className="small muted">
+              {info.youtubeAuto
+                ? "No YouTube channel needed: leave this empty and pick one of your videos below, and Topsqill puts it on YouTube for you (unlisted, only shown in the ads). Or paste a link if it's already on YouTube. Upright videos also show in Shorts."
+                : "YouTube ads play a video that's already on YouTube (public or unlisted). Upload it on YouTube, then paste the link from its Share button. Upright videos also show in Shorts."}
+            </span>
             {ytUrl && !youtubeId(ytUrl) ? <span className="small error">That doesn&apos;t look like a YouTube video link.</span> : null}
           </div>
         ) : null}

@@ -102,6 +102,8 @@ export const media = pgTable("media", {
   error: text("error"),
   /** Where it came from: "upload" (device), "whatsapp" (sent to Topsqill's number) or "instagram" (the member's own account). */
   source: varchar("source", { length: 16 }),
+  /** The copy on Topsqill's YouTube channel, for YouTube ads (uploaded once, reused). */
+  youtubeVideoId: varchar("youtube_video_id", { length: 20 }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => ({
   ownerSourceIdx: index("media_owner_source_idx").on(t.ownerId, t.source, t.createdAt.desc()),
