@@ -207,3 +207,15 @@ describe("Google keyword cleaning", () => {
     expect(cleanKeyword("Café & bakery's – Bandra")).toBe("café & bakery's bandra");
   });
 });
+
+describe("Google ad text", () => {
+  it("strips emoji and cuts at a word", async () => {
+    const { fit } = await import("../src/ads/google");
+    const d = fit("Birthdays and anniversaries made sweeter 🎂 Black Forest, truffle and fresh fruit cakes, baked to order for you", 90);
+    expect(d.length).toBeLessThanOrEqual(90);
+    expect(d).not.toMatch(/🎂/);
+    expect(d.endsWith("fruit cakes")).toBe(true);
+    expect(fit("Celebration cakes, baked fresh (copy)", 30)).toBe("Celebration cakes, baked fresh");
+    expect(fit("Planning a party? 🎉", 30)).toBe("Planning a party?");
+  });
+});

@@ -128,7 +128,7 @@ export async function launchCampaign(pool: Pool, campaignId: string) {
       : c.business_listing_id
         // Built at launch, so it always follows the site's current address.
         ? `${webUrl()}/business-listings/${c.business_listing_id}?ad=${campaignId}&utm_source=${platform}&utm_medium=paid&utm_campaign=tsq_${campaignId}`
-        : `${c.link || webUrl()}${c.link?.includes("?") ? "&" : "?"}ad=${campaignId}&utm_source=${platform}&utm_medium=paid&utm_campaign=tsq_${campaignId}`;
+        : `${siteLink(c.link) || webUrl()}${c.link?.includes("?") ? "&" : "?"}ad=${campaignId}&utm_source=${platform}&utm_medium=paid&utm_campaign=tsq_${campaignId}`;
     try {
       if (platform === "meta") {
         const ctx = await metaCtx(s);
@@ -255,6 +255,16 @@ function keywordsFor(l: CampaignRow) {
 }
 
 /** Generic keywords for a listing-less (creative/video) campaign: just the city and goal, since there's no address or price to key off. */
+/** A campaign's saved page link, moved onto the site's current address when it pointed at an old Topsqill host. */
+export function siteLink(link?: string | null) {
+  if (!link) return "";
+  try {
+    const u = new URL(link);
+    if (/(^|\.)topsqill[\w-]*\.vercel\.app$|(^|\.)topsqill\.(ai|tech)$/i.test(u.hostname)) return `${webUrl()}${u.pathname}${u.search}`.replace(/\/$/, "");
+    return link;
+  } catch { return link; }
+}
+
 function keywordsForCreative(c: CampaignRow, property = true) {
   const city = String(c.city ?? "").toLowerCase();
   const goal = String(c.goal ?? "").toLowerCase();

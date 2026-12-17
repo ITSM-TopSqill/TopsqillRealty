@@ -34,8 +34,14 @@ async function call<T = any>(ctx: GoogleCtx, path: string, body: unknown): Promi
   });
   const j = await res.json().catch(() => ({})) as any;
   if (!res.ok) {
-    const detail = j?.error?.details?.[0]?.errors?.[0]?.message ?? j?.error?.message ?? res.status;
-    throw new GoogleAdsError(`Google Ads: ${detail}`.slice(0, 280));
+    const errs = (j?.error?.details?.[0]?.errors ?? []) as { message?: string; location?: { fieldPathElements?: { fieldName?: string; index?: number }[] }; trigger?: { stringValue?: string } }[];
+    const where = (e: (typeof errs)[number]) => {
+      const path = (e.location?.fieldPathElements ?? []).map((f) => f.fieldName).filter((f): f is string => !!f && !/operations$/i.test(f)).slice(-2).join(".");
+      const value = e.trigger?.stringValue ? ` "${e.trigger.stringValue.slice(0, 60)}"` : "";
+      return `${e.message ?? "refused"}${path ? ` (${path}${value})` : value}`;
+    };
+    const detail = errs.length ? errs.slice(0, 3).map(where).join("; ") : (j?.error?.message ?? res.status);
+    throw new GoogleAdsError(`Google Ads: ${detail}`.slice(0, 400));
   }
   return j as T;
 }
@@ -54,7 +60,14 @@ export type GoogleAd = {
   excludePlaces?: { lat: number; lng: number; radiusKm: number }[];     // areas carved out of the targeted radius
 };
 
-const fit = (s: string, n: number) => s.replace(/\s+/g, " ").trim().slice(0, n).trim();
+/** Ad text Google accepts: no emoji or pictographs, cut at a whole word within n characters. */
+export const fit = (s: string, n: number) => {
+  const t = s.replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}\u{20E3}]/gu, " ").replace(/[^\p{L}\p{N}\p{P}\s₹$%+]/gu, " ").replace(/\s+/g, " ").trim();
+  if (t.length <= n) return t;
+  const cut = t.slice(0, n + 1);
+  const at = cut.lastIndexOf(" ");
+  return (at > n * 0.6 ? cut.slice(0, at) : t.slice(0, n)).replace(/[\s,;:–-]+$/u, "").trim();
+};
 /** A keyword Google accepts: letters, numbers, spaces and & ' - . only, at most 10 words and 80 characters. */
 export const cleanKeyword = (k: string) =>
   k.toLowerCase().replace(/[^\p{L}\p{N}\s&'.-]+/gu, " ").replace(/\s+/g, " ").trim().split(" ").slice(0, 10).join(" ").slice(0, 80).trim();
