@@ -4,7 +4,7 @@ export const metadata = { title: "Terms, payments and refunds", description: "Th
 
 export default function Terms() {
   return (
-    <LegalPage title="Terms, payments and refunds" updated="15 December 2026">
+    <LegalPage title="Terms, payments and refunds" updated="17 December 2026">
       <h2>Using Topsqill.ai</h2>
       <ul>
         <li>Post only properties, products and services you own or are authorised to market, with true details, real photos you have the right to use, and a valid RERA number for property where the law requires one.</li>
@@ -16,6 +16,7 @@ export default function Terms() {
         <li>When you run ads through Topsqill, we place them on Topsqill&apos;s own Meta (Facebook, Instagram), Google (Search, YouTube) and LinkedIn accounts on your behalf, using your listing and the ad text you approve.</li>
         <li>Each campaign is reviewed before it goes live. Meta, Google and LinkedIn may also decline or limit ads under their own policies.</li>
         <li>Results such as reach, clicks and leads depend on the platforms and the market; forecasts are estimates, not guarantees.</li>
+        <li>For YouTube ads, Topsqill may upload a video you provide to Topsqill&apos;s YouTube channel as an unlisted video, using YouTube API Services. You confirm you have the rights to that video. By using this feature you agree to be bound by the <a href="https://www.youtube.com/t/terms" target="_blank" rel="noopener noreferrer">YouTube Terms of Service</a>; see our <a href="/privacy">privacy policy</a> and the <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">Google Privacy Policy</a>.</li>
       </ul>
       <h2>The ad wallet</h2>
       <ul>

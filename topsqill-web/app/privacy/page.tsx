@@ -4,7 +4,7 @@ export const metadata = { title: "Privacy policy", description: "What Topsqill.a
 
 export default function Privacy() {
   return (
-    <LegalPage title="Privacy policy" updated="13 November 2026">
+    <LegalPage title="Privacy policy" updated="17 December 2026">
       <p>Topsqill.ai is a real estate network for buyers, owners, dealers and builders. This page explains, in plain words, what we collect, why, who sees it, and the choices you have.</p>
       <h2>What we collect</h2>
       <ul>
@@ -31,6 +31,8 @@ export default function Privacy() {
         <li><b>Authorities</b>, when the law requires it.</li>
       </ul>
       <p>We do not sell your personal data.</p>
+      <h2>YouTube</h2>
+      <p>Topsqill uses YouTube API Services. When you run a YouTube ad with a video you uploaded to Topsqill, we upload that video to Topsqill&apos;s own YouTube channel as an unlisted video, and read that channel&apos;s basic details and the video&apos;s processing status. We do not access your own YouTube or Google account. YouTube&apos;s handling of the video is covered by the <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">Google Privacy Policy</a>. To have a video removed from our channel, end the campaign and ask us from your account; we remove it within 7 days. Google also lets you review access at its <a href="https://security.google.com/settings/security/permissions" target="_blank" rel="noopener noreferrer">security settings page</a>.</p>
       <h2>How long we keep it</h2>
       <p>For as long as your account is open, and afterwards only as long as the law requires (for example, invoices). Leads from ads stay with the member who received them until they delete them.</p>
       <h2>Your choices</h2>
