@@ -197,3 +197,13 @@ describe("google launch", () => {
     expect(criteria.some((c: any) => c.negative === true)).toBe(false);
   });
 });
+
+describe("Google keyword cleaning", () => {
+  it("drops symbols Google refuses and caps words", async () => {
+    const { cleanKeyword } = await import("../src/ads/google");
+    expect(cleanKeyword("Celebration cakes, baked fresh mumbai")).toBe("celebration cakes baked fresh mumbai");
+    expect(cleanKeyword("Best (1.5 kg) cake!! near me?")).toBe("best 1.5 kg cake near me");
+    expect(cleanKeyword("a b c d e f g h i j k l").split(" ")).toHaveLength(10);
+    expect(cleanKeyword("Café & bakery's – Bandra")).toBe("café & bakery's bandra");
+  });
+});

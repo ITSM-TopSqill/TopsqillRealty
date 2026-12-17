@@ -55,6 +55,9 @@ export type GoogleAd = {
 };
 
 const fit = (s: string, n: number) => s.replace(/\s+/g, " ").trim().slice(0, n).trim();
+/** A keyword Google accepts: letters, numbers, spaces and & ' - . only, at most 10 words and 80 characters. */
+export const cleanKeyword = (k: string) =>
+  k.toLowerCase().replace(/[^\p{L}\p{N}\s&'.-]+/gu, " ").replace(/\s+/g, " ").trim().split(" ").slice(0, 10).join(" ").slice(0, 80).trim();
 const uniq = (xs: string[]) => [...new Map(xs.filter(Boolean).map((x) => [x.toLowerCase(), x])).values()];
 
 export async function googleLaunch(ctx: GoogleCtx, ad: GoogleAd) {
@@ -96,7 +99,7 @@ export async function googleLaunch(ctx: GoogleCtx, ad: GoogleAd) {
     // locations), so on Search and YouTube they're ignored and the targeted circles alone decide reach.
     { campaignCriterionOperation: { create: { campaign: `${c}/campaigns/-2`, language: { languageConstant: "languageConstants/1000" } } } },
     { adGroupOperation: { create: { resourceName: `${c}/adGroups/-3`, name: "Property", campaign: `${c}/campaigns/-2`, status: "ENABLED", type: "SEARCH_STANDARD" } } },
-    ...uniq(ad.keywords.map((k) => fit(k, 80).toLowerCase())).slice(0, 20).map((text) => ({
+    ...uniq(ad.keywords.map(cleanKeyword).filter((k) => k.length >= 2)).slice(0, 20).map((text) => ({
       adGroupCriterionOperation: { create: { adGroup: `${c}/adGroups/-3`, status: "ENABLED", keyword: { text, matchType: "PHRASE" } } },
     })),
     { adGroupAdOperation: { create: { adGroup: `${c}/adGroups/-3`, status: "ENABLED", ad: {
