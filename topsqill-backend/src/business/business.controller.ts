@@ -1,4 +1,5 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Delete, Get, NotFoundException, Param, Patch, Post, Query, Res } from "@nestjs/common";
+import type { FastifyReply } from "fastify";
 import { ApiTags, ApiOperation } from "@nestjs/swagger";
 import { IsArray, IsIn, IsInt, IsObject, IsOptional, IsString, Min, Max, MaxLength, ArrayMaxSize } from "class-validator";
 import { Type } from "class-transformer";
@@ -6,6 +7,7 @@ import { BusinessService } from "./business.service";
 import { GenericCampaignsService } from "./generic-campaigns.service";
 import { BusinessListingsService } from "./business-listings.service";
 import { BusinessRequirementsService } from "./business-requirements.service";
+import { stockPhotoBytes } from "./stock-photos";
 import { INDUSTRIES, type Sector } from "./industries";
 import { CurrentUser, AuthUser, Public } from "../auth/public.decorator";
 import { assertSeller } from "../auth/roles";
@@ -36,6 +38,12 @@ class SectorFieldsQueryDto {
 }
 
 class DescribeDto { @IsString() @MaxLength(1500) description: string; }
+class PhotoIdeasDto {
+  @IsOptional() @IsString() @MaxLength(80) industryId?: string;
+  @IsOptional() @IsString() @MaxLength(160) name?: string;
+  @IsOptional() @IsString() @MaxLength(2000) products?: string;
+  @IsOptional() @IsString() @MaxLength(2000) description?: string;
+}
 
 class CreateBusinessDto {
   @IsString() @MaxLength(160) name: string;
@@ -197,6 +205,19 @@ export class BusinessController {
 
   @Post("describe") @ApiOperation({ summary: "Turn a free-text business description into a reviewable draft profile (saves nothing)" })
   describe(@CurrentUser() user: AuthUser, @Body() dto: DescribeDto) { return this.svc.draftFromDescription(user.id, dto.description); }
+
+  @Post("photo-ideas") @ApiOperation({ summary: "Stock photo suggestions for a business's page, matched to its type by AI (saves nothing)" })
+  photoIdeas(@CurrentUser() user: AuthUser, @Body() dto: PhotoIdeasDto) { return this.svc.photoIdeas(user.id, dto); }
+
+  @Get("stock-photo/:photoId") @ApiOperation({ summary: "One suggested stock photo's image, so the browser can add it like any upload" })
+  async stockPhoto(@Param("photoId") photoId: string, @Res() reply: FastifyReply) {
+    const id = Number(photoId);
+    if (!Number.isInteger(id) || id <= 0) throw new BadRequestException("Unknown photo.");
+    try {
+      const p = await stockPhotoBytes(id);
+      return reply.header("content-type", p.type).header("cache-control", "private, max-age=3600").header("content-disposition", `inline; filename="${p.name}"`).send(p.body);
+    } catch { throw new NotFoundException("That photo isn't available."); }
+  }
 
   @Post() @ApiOperation({ summary: "Save a business profile" })
   create(@CurrentUser() user: AuthUser, @Body() dto: CreateBusinessDto) { assertSeller(user, "create a business"); return this.svc.create(user.id, dto); }

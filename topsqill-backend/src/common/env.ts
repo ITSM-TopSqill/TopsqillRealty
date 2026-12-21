@@ -65,6 +65,9 @@ const schema = z.object({
   // How many proxies (load balancer, Cloud Run front end) sit in front of the API.
   TRUST_PROXY_HOPS: z.coerce.number().int().min(0).default(1),
 
+  // Pexels (free stock photos): suggests photos for a new business's page.
+  // Optional; without it the business form offers designed covers only.
+  PEXELS_API_KEY: z.string().optional(),
   ANTHROPIC_API_KEY: z.string().optional(),
   CLAUDE_MODEL: z.string().default("claude-sonnet-5-5"),
   // Bright Data Web Unlocker, for importing from sites that block servers

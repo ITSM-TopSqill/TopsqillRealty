@@ -20,7 +20,7 @@ export type UploadedItem = {
 
 const MAX = { image: 25e6, video: 500e6, document: 25e6, model: 80e6 } as const;
 
-export function MediaUploader({ items, onChange, max = 20, accept = "image/*,video/*,application/pdf", privateFiles = false, title, hint, coverFirst = false, category, icon, compact = false }: {
+export function MediaUploader({ items, onChange, max = 20, accept = "image/*,video/*,application/pdf", privateFiles = false, title, hint, coverFirst = false, category, icon, compact = false, incoming }: {
   items: UploadedItem[]; onChange: (items: UploadedItem[]) => void; max?: number; accept?: string;
   /** The first photo is the cover: it is marked, and any other can be made the cover. */
   coverFirst?: boolean;
@@ -30,6 +30,8 @@ export function MediaUploader({ items, onChange, max = 20, accept = "image/*,vid
   category?: string;
   icon?: string;
   compact?: boolean;
+  /** Files picked elsewhere on the page (suggested photos, designed covers), uploaded like dropped files. A new batch id uploads its files once. */
+  incoming?: { id: number; files: File[] };
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
@@ -49,6 +51,15 @@ export function MediaUploader({ items, onChange, max = 20, accept = "image/*,vid
     for (const it of items) if (it.status === "processing" && !watching.current.has(it.mediaId)) watch(it.mediaId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [items]);
+
+  const lastIncoming = useRef(0);
+  useEffect(() => {
+    if (incoming && incoming.id !== lastIncoming.current && incoming.files.length) {
+      lastIncoming.current = incoming.id;
+      void handleFiles(incoming.files);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [incoming]);
 
   function update(mediaId: string, patch: Partial<UploadedItem>) {
     commit(latest.current.map((i) => (i.mediaId === mediaId ? { ...i, ...patch } : i)));

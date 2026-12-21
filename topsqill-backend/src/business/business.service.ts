@@ -7,6 +7,7 @@ import { removePostsAbout } from "../feed/remove-posts";
 import { LeadsService } from "../leads/leads.service";
 import { ClaudeService } from "../ai/claude.service";
 import { MediaService } from "../media/media.service";
+import { searchStockPhotos, stockPhotosConfigured, type StockPhoto } from "./stock-photos";
 import { newId, encodeCursor, decodeCursor } from "../common/ids";
 import { industryById, industriesBySector, recommendationsFor, INDUSTRIES, isRealtyIndustry, type Sector } from "./industries";
 
@@ -86,6 +87,31 @@ export class BusinessService {
       geographicMarkets: data.geographicMarkets || undefined, acquisitionGoals: data.acquisitionGoals || undefined,
       industryGuess: { id: industry.id, label: industry.label, confidence },
     };
+  }
+
+  /**
+   * Photo ideas for a new business's page: AI turns the business into a few
+   * short photo searches (rules use the industry name), then Pexels finds
+   * matching stock photos. Saves nothing; the member picks what to add.
+   */
+  async photoIdeas(userId: string, input: { industryId?: string; name?: string; products?: string; description?: string }): Promise<{ configured: boolean; terms: string[]; photos: StockPhoto[] }> {
+    const industry = industryById(input.industryId ?? "");
+    const base = industry && industry.id !== "other" ? industry.label.replace(/\s*[/&(].*$/, "").trim() : "";
+    const fallback = () => ({ terms: [base || (input.products ?? input.name ?? "small business").slice(0, 40), "small business shop", "happy customers"].filter(Boolean) });
+    if (!stockPhotosConfigured()) return { configured: false, terms: fallback().terms, photos: [] };
+    const about = [input.name && `Name: ${input.name}`, industry && `Industry: ${industry.label}`, input.products && `Sells: ${input.products}`, input.description && `About: ${input.description}`]
+      .filter(Boolean).join("\n").slice(0, 1200);
+    const { data } = about
+      ? await this.claude.json<{ terms?: string[] }>(
+        `A business is setting up its public page. About it:\n"""${about}"""\n\n` +
+        `Suggest 3 short English stock-photo search terms (2-4 words each) for attractive, realistic photos that fit this business: its products, its premises, or its customers. ` +
+        `No brand names, no text or logos. Reply with JSON only: {"terms": ["...", "...", "..."]}.`,
+        fallback, { userId, feature: "business-discovery", effort: "low", maxTokens: 120 },
+      )
+      : { data: fallback() };
+    const terms = (data.terms ?? []).map((t) => String(t).replace(/[^\p{L}\p{N}\s&'-]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 50)).filter(Boolean).slice(0, 3);
+    const use = terms.length ? terms : fallback().terms;
+    return { configured: true, terms: use, photos: await searchStockPhotos(use, 9) };
   }
 
   async create(userId: string, input: ProfileInput) {

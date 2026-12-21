@@ -59,8 +59,9 @@ async function handle(req: NextRequest, ctx: { params: Promise<{ path: string[] 
     }
   }
 
-  const payload = await res.text();
-  return new NextResponse(payload || null, {
+  // Bytes, not text: the same for JSON, and images (suggested photos) arrive intact.
+  const payload = await res.arrayBuffer();
+  return new NextResponse(payload.byteLength ? payload : null, {
     status: res.status,
     headers: { "content-type": res.headers.get("content-type") ?? "application/json", "cache-control": "no-store" },
   });
