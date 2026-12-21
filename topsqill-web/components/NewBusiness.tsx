@@ -317,6 +317,30 @@ function PhotoSuggestions({ name, industryId, industryLabel, sector, products, a
   const [busy, setBusy] = useState<string | null>(null);
   const [added, setAdded] = useState<Set<string>>(new Set());
   const [err, setErr] = useState("");
+  const [ai, setAi] = useState<{ available: boolean; left: number; perDay: number } | null>(null);
+  const [aiImgs, setAiImgs] = useState<{ key: string; url: string; prompt: string }[]>([]);
+  const [making, setMaking] = useState(false);
+  useEffect(() => { clientApi<{ available: boolean; left: number; perDay: number }>("/v1/business/ai-images/status").then(setAi).catch(() => setAi(null)); }, []);
+
+  async function makeAi() {
+    setErr(""); setMaking(true);
+    try {
+      const r = await clientApi<{ images: { image: string; prompt: string }[]; left: number }>("/v1/business/ai-images", {
+        method: "POST", body: { industryId: industryId || undefined, name: name || undefined, products: products || undefined, description: about?.slice(0, 2000) || undefined, count: 3 },
+      });
+      const stamp = Date.now();
+      setAiImgs((xs) => [...r.images.map((im, i) => ({ key: `ai-${stamp}-${i}`, url: im.image, prompt: im.prompt })), ...xs]);
+      setAi((a) => (a ? { ...a, left: r.left } : a));
+    } catch (e) { setErr((e as Error).message || "Couldn't make images."); }
+    finally { setMaking(false); }
+  }
+  async function pickAi(im: { key: string; url: string }) {
+    if (room <= 0 || added.has(im.key)) return;
+    setBusy(im.key);
+    const blob = await (await fetch(im.url)).blob();
+    onPick([new File([blob], `ai-image-${im.key}.jpg`, { type: "image/jpeg" })]);
+    setAdded((s) => new Set(s).add(im.key)); setBusy(null);
+  }
 
   const line = (industryLabel && industryId !== "other" ? industryLabel : products?.split(/[,.\n]/)[0]?.trim()) || "Now on Topsqill";
   const emoji = SECTOR_EMOJI[sector ?? "other"] ?? "✨";
@@ -386,6 +410,30 @@ function PhotoSuggestions({ name, industryId, industryLabel, sector, products, a
           );
         })}
       </div>
+      {ai?.available ? (
+        <div style={{ marginTop: 14, paddingTop: 12, borderTop: "1px solid var(--line)" }}>
+          <div className="bf-sugg-h">
+            <span>✨ AI-made images <span style={{ fontWeight: 400, color: "var(--ink3)" }}>· made for this business · {ai.left} of {ai.perDay} left today</span></span>
+            <button type="button" className="btn btn-ai sm" disabled={making || ai.left <= 0 || (!name.trim() && !industryId && !products?.trim())} onClick={makeAi}>
+              {making ? "Creating… (about 10 s)" : aiImgs.length ? "Make 3 more" : "Create 3 images"}
+            </button>
+          </div>
+          {!name.trim() && !industryId && !products?.trim() ? <p className="small muted">Add the business name, industry or what you sell first, so the images fit.</p> : null}
+          {aiImgs.length ? (
+            <div className="bf-tiles">
+              {aiImgs.map((im) => (
+                <button key={im.key} type="button" className={`bf-tile${added.has(im.key) ? " on" : ""}`} onClick={() => pickAi(im)} title={im.prompt}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={im.url} alt={`AI-generated image: ${im.prompt}`} />
+                  {tick(im.key)}
+                  <span className="bf-cap">✨ AI-generated</span>
+                </button>
+              ))}
+            </div>
+          ) : null}
+          {aiImgs.length ? <p className="small" style={{ marginTop: 8, color: "var(--ink3)" }}>AI-generated, not photos of your business. Pick ones that honestly show what you offer.</p> : null}
+        </div>
+      ) : null}
       {err ? <p className="error small" style={{ marginTop: 8 }}>{err}</p> : null}
       {room <= 0 ? <p className="small muted" style={{ marginTop: 8 }}>You&apos;ve reached 11 photos. Remove one to add another.</p> : null}
       {stock && !stock.configured ? (

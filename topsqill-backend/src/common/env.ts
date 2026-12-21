@@ -68,6 +68,10 @@ const schema = z.object({
   // Pexels (free stock photos): suggests photos for a new business's page.
   // Optional; without it the business form offers designed covers only.
   PEXELS_API_KEY: z.string().optional(),
+  // Cloudflare Workers AI (FLUX.1 schnell): AI-made images for business pages.
+  // Optional; the free plan includes a daily allowance.
+  CLOUDFLARE_ACCOUNT_ID: z.string().optional(),
+  CLOUDFLARE_AI_TOKEN: z.string().optional(),
   ANTHROPIC_API_KEY: z.string().optional(),
   CLAUDE_MODEL: z.string().default("claude-sonnet-5-5"),
   // Bright Data Web Unlocker, for importing from sites that block servers

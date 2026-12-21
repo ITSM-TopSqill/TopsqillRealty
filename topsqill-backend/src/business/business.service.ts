@@ -8,6 +8,8 @@ import { LeadsService } from "../leads/leads.service";
 import { ClaudeService } from "../ai/claude.service";
 import { MediaService } from "../media/media.service";
 import { searchStockPhotos, stockPhotosConfigured, type StockPhoto } from "./stock-photos";
+import { AiImageError, aiImagesConfigured, countImages, generateImage, imagesLeft, rulePrompts, AI_IMAGES_PER_DAY } from "./ai-images";
+import { aiAllowed } from "../ai/ai-settings";
 import { newId, encodeCursor, decodeCursor } from "../common/ids";
 import { industryById, industriesBySector, recommendationsFor, INDUSTRIES, isRealtyIndustry, type Sector } from "./industries";
 
@@ -112,6 +114,51 @@ export class BusinessService {
     const terms = (data.terms ?? []).map((t) => String(t).replace(/[^\p{L}\p{N}\s&'-]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 50)).filter(Boolean).slice(0, 3);
     const use = terms.length ? terms : fallback().terms;
     return { configured: true, terms: use, photos: await searchStockPhotos(use, 9) };
+  }
+
+  /** Can this member make AI images now, and how many are left today? */
+  async aiImagesStatus(userId: string) {
+    const on = aiImagesConfigured() && aiAllowed(await this.claude.settings(), "business.images");
+    return { available: on, left: on ? Math.max(0, imagesLeft(userId)) : 0, perDay: AI_IMAGES_PER_DAY };
+  }
+
+  /**
+   * AI-made images for a business page: AI writes varied photo prompts from the
+   * business details, Cloudflare Workers AI draws them. Nothing is saved; the
+   * member adds the ones they like. Limited per member per day.
+   */
+  async aiImages(userId: string, input: { industryId?: string; name?: string; products?: string; description?: string; count?: number }) {
+    const status = await this.aiImagesStatus(userId);
+    if (!status.available) throw new BadRequestException("AI-made images aren't switched on.");
+    const n = Math.min(3, Math.max(1, input.count ?? 3), status.left);
+    if (n <= 0) throw new BadRequestException(`You've made ${AI_IMAGES_PER_DAY} AI images today. You can make more tomorrow.`);
+
+    const industry = industryById(input.industryId ?? "");
+    const subject = [input.name, industry && industry.id !== "other" ? `(${industry.label})` : "", input.products ? `selling ${input.products.slice(0, 120)}` : ""]
+      .filter(Boolean).join(" ") || (input.description ?? "").slice(0, 160);
+    const about = [input.name && `Name: ${input.name}`, industry && `Industry: ${industry.label}`, input.products && `Sells: ${input.products}`, input.description && `About: ${input.description}`]
+      .filter(Boolean).join("\n").slice(0, 1500);
+    const { data } = about
+      ? await this.claude.json<{ prompts?: string[] }>(
+        `A business is setting up its public page and wants ${n} attractive images. About it:\n"""${about}"""\n\n` +
+        `Write ${n} different prompts for a photorealistic image generator, one each for: its products or services up close, its premises or workplace, and its customers or the result it delivers. ` +
+        `Each prompt: one or two sentences, describe a realistic scene in India where it fits, good lighting and composition. ` +
+        `Never include text, signs, logos, brand names, watermarks, or identifiable real people. Reply with JSON only: {"prompts": ["...", "..."]}.`,
+        () => ({ prompts: rulePrompts(subject, n) }), { userId, feature: "business.images", effort: "low", maxTokens: 500 },
+      )
+      : { data: { prompts: rulePrompts(subject, n) } };
+    const prompts = (data.prompts ?? []).map((p) => String(p).trim()).filter(Boolean).slice(0, n);
+    while (prompts.length < n) prompts.push(rulePrompts(subject, 3)[prompts.length]);
+    const finalPrompts = prompts.map((p) => (/no text/i.test(p) ? p : `${p} No text, no logos, no watermarks.`));
+
+    const settled = await Promise.allSettled(finalPrompts.map((p) => generateImage(p)));
+    const images = settled.flatMap((r, i) => (r.status === "fulfilled" ? [{ image: `data:image/jpeg;base64,${r.value}`, prompt: finalPrompts[i] }] : []));
+    if (!images.length) {
+      const first = settled.find((r) => r.status === "rejected") as PromiseRejectedResult | undefined;
+      throw new BadRequestException(first?.reason instanceof AiImageError ? first.reason.message : "Couldn't make the images. Try again in a minute.");
+    }
+    countImages(userId, images.length);
+    return { images, left: Math.max(0, imagesLeft(userId)) };
   }
 
   async create(userId: string, input: ProfileInput) {

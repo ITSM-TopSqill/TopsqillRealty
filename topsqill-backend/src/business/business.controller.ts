@@ -38,6 +38,13 @@ class SectorFieldsQueryDto {
 }
 
 class DescribeDto { @IsString() @MaxLength(1500) description: string; }
+class AiImagesDto {
+  @IsOptional() @IsString() @MaxLength(80) industryId?: string;
+  @IsOptional() @IsString() @MaxLength(160) name?: string;
+  @IsOptional() @IsString() @MaxLength(2000) products?: string;
+  @IsOptional() @IsString() @MaxLength(2000) description?: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(3) count?: number;
+}
 class PhotoIdeasDto {
   @IsOptional() @IsString() @MaxLength(80) industryId?: string;
   @IsOptional() @IsString() @MaxLength(160) name?: string;
@@ -208,6 +215,12 @@ export class BusinessController {
 
   @Post("photo-ideas") @ApiOperation({ summary: "Stock photo suggestions for a business's page, matched to its type by AI (saves nothing)" })
   photoIdeas(@CurrentUser() user: AuthUser, @Body() dto: PhotoIdeasDto) { return this.svc.photoIdeas(user.id, dto); }
+
+  @Get("ai-images/status") @ApiOperation({ summary: "Whether AI-made images are available, and how many this member has left today" })
+  aiImagesStatus(@CurrentUser() user: AuthUser) { return this.svc.aiImagesStatus(user.id); }
+
+  @Post("ai-images") @ApiOperation({ summary: "Make up to 3 AI images for a business page with Cloudflare Workers AI (saves nothing)" })
+  aiImages(@CurrentUser() user: AuthUser, @Body() dto: AiImagesDto) { assertSeller(user, "make business images"); return this.svc.aiImages(user.id, dto); }
 
   @Get("stock-photo/:photoId") @ApiOperation({ summary: "One suggested stock photo's image, so the browser can add it like any upload" })
   async stockPhoto(@Param("photoId") photoId: string, @Res() reply: FastifyReply) {

@@ -30,6 +30,7 @@ export const AI_FEATURES: Record<string, string> = {
   "photo.tag": "Photo labels (Kitchen, Bedroom…)",
   "floorplan.extract": "3D layout from an uploaded floor plan",
   "admin.brief": "Admin daily brief",
+  "business.images": "AI-made images for business pages (Cloudflare)",
 };
 
 export function cleanAiSettings(v: unknown): AiSettings {
