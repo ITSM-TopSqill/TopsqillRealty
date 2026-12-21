@@ -10,7 +10,7 @@ import { Gallery } from "@/components/Gallery";
 import { PlansAndDocs } from "@/components/PlansAndDocs";
 import { SendEnquiry } from "@/components/SendEnquiry";
 import type { Media, PublicBusinessListing, Listing, Paged } from "@/lib/types";
-import type { BrochureData } from "@/components/BrochureView";
+import { BrochureView, type BrochureData } from "@/components/BrochureView";
 
 export const dynamic = "force-dynamic";
 
@@ -58,6 +58,8 @@ export default async function BusinessDetailPage({ params }: { params: Promise<{
   ]);
 
   const r = business.recommendations;
+  // A published brochure is the business's landing page: shown first, in place of the plain profile card.
+  const landing = business.brochure?.published ? business.brochure : null;
   const location = [business.address, business.city].filter(Boolean).join(", ");
   const trustBadges = [
     business.foundedYear ? `Est. ${business.foundedYear}` : null,
@@ -68,6 +70,23 @@ export default async function BusinessDetailPage({ params }: { params: Promise<{
     <Shell user={user} current="/listings">
       <Link href="/listings" className="small muted">← Business</Link>
 
+      {landing ? (
+        <>
+          <div className="spread no-print" style={{ margin: "10px 0 12px", gap: 8, flexWrap: "wrap" }}>
+            <span className="small muted">{r.industry.label}{location ? ` · ${location}` : ""}</span>
+            <div className="bro-tools">
+              {mine ? <Link href={`/my-business/${business.id}?tab=brochure`} className="btn btn-o sm">Edit brochure</Link> : null}
+              <a href="#enquire" className="btn btn-o sm">✉️ Enquire</a>
+              <a href={`/business/${business.id}/brochure?print=1`} target="_blank" rel="noreferrer" className="btn btn-o sm">⬇ Brochure PDF</a>
+            </div>
+          </div>
+          <div style={{ marginBottom: 20 }}>
+            <BrochureView b={landing} enquireHref="#enquire"
+              biz={{ id: business.id, name: business.name, industryLabel: r.industry.label, city: business.city, address: business.address, website: business.website, foundedYear: business.foundedYear, media: business.media }}
+              listings={listings.items.map((l) => ({ id: l.id, name: l.name, summary: l.summary, cover: l.cover }))} />
+          </div>
+        </>
+      ) : (
       <div className="card pad" style={{ marginTop: 10, marginBottom: 20, overflow: "hidden" }}>
         {business.media.length ? (
           <div style={{ margin: "-20px -20px 16px" }}>
@@ -97,8 +116,9 @@ export default async function BusinessDetailPage({ params }: { params: Promise<{
           ) : null}
         </div>
       </div>
+      )}
 
-      {business.brochure ? (
+      {business.brochure && !landing ? (
         <div className="card pad" style={{ marginBottom: 16, display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap", background: "linear-gradient(135deg,rgba(106,63,224,.08),rgba(217,102,140,.08))" }}>
           <div style={{ fontSize: 34 }}>📘</div>
           <div style={{ flex: "1 1 260px" }}>
