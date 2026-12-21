@@ -5,6 +5,7 @@ import { getUser, getToken } from "@/lib/session";
 import { Shell } from "@/components/Shell";
 import { Empty } from "@/components/ui";
 import { BusinessListingsPanel } from "@/components/BusinessListingsPanel";
+import { BrochureTab } from "@/components/BrochureTab";
 import { LeadsOverview } from "@/components/LeadsOverview";
 import { StatusToggle } from "@/components/StatusToggle";
 import { DeleteButton } from "@/components/DeleteButton";
@@ -28,7 +29,7 @@ type Summary = {
 type Plan = { id: string; name: string; objective: string; conversionEvent: string; budgetInr: number; days: number; status: string; campaignId?: string | null };
 
 const TABS = [
-  ["overview", "Overview"], ["listings", "Listings"], ["leads", "Leads"], ["campaigns", "Campaigns"], ["requirements", "Buyer requirements"], ["jobs", "Jobs"], ["analytics", "Analytics"],
+  ["overview", "Overview"], ["listings", "Listings"], ["leads", "Leads"], ["campaigns", "Campaigns"], ["requirements", "Buyer requirements"], ["jobs", "Jobs"], ["brochure", "Brochure"], ["analytics", "Analytics"],
 ] as const;
 type Tab = (typeof TABS)[number][0];
 
@@ -146,6 +147,8 @@ export default async function BusinessDashboard({ params, searchParams }: {
             action={<Link href="/requirements?sector=realty" className="btn btn-ai">See property requirements</Link>} />
         : <RequirementsTab sector={business.recommendations.industry.sector} label={business.recommendations.industry.label} />) : null}
       {tab === "jobs" ? <JobsTab id={id} token={token} /> : null}
+
+      {tab === "brochure" ? <BrochureTab businessId={id} /> : null}
 
       {tab === "analytics" ? (
         <div className="col" style={{ gap: 12 }}>

@@ -10,6 +10,7 @@ import { Gallery } from "@/components/Gallery";
 import { PlansAndDocs } from "@/components/PlansAndDocs";
 import { SendEnquiry } from "@/components/SendEnquiry";
 import type { Media, PublicBusinessListing, Listing, Paged } from "@/lib/types";
+import type { BrochureData } from "@/components/BrochureView";
 
 export const dynamic = "force-dynamic";
 
@@ -18,7 +19,7 @@ type Business = {
   targetSegments: string | null; geographicMarkets: string | null; acquisitionGoals: string | null;
   city: string | null; address: string | null;
   website: string | null; registrationNo: string | null; foundedYear: number | null; socialLinks: string[];
-  media: Media[]; cover: Media | null; isOwner: boolean; status: string;
+  media: Media[]; cover: Media | null; isOwner: boolean; status: string; brochure: BrochureData | null;
   recommendations: { industry: { label: string; sector: string }; objectives: string[]; conversionEvents: string[]; dashboardKpis: string[]; sensitive: boolean; complianceNote: string | null };
 };
 
@@ -97,6 +98,21 @@ export default async function BusinessDetailPage({ params }: { params: Promise<{
         </div>
       </div>
 
+      {business.brochure ? (
+        <div className="card pad" style={{ marginBottom: 16, display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap", background: "linear-gradient(135deg,rgba(106,63,224,.08),rgba(217,102,140,.08))" }}>
+          <div style={{ fontSize: 34 }}>📘</div>
+          <div style={{ flex: "1 1 260px" }}>
+            <div className="small muted" style={{ fontWeight: 700, textTransform: "uppercase", letterSpacing: ".08em" }}>Brochure{mine && !business.brochure.published ? " · draft, only you see this" : ""}</div>
+            <b style={{ fontSize: 18 }}>{business.brochure.headline}</b>
+            {business.brochure.tagline ? <p className="small muted" style={{ margin: "2px 0 0" }}>{business.brochure.tagline}</p> : null}
+          </div>
+          <div className="row" style={{ gap: 8 }}>
+            <Link href={`/business/${business.id}/brochure`} className="btn btn-ai sm">View brochure</Link>
+            <a href={`/business/${business.id}/brochure?print=1`} target="_blank" rel="noreferrer" className="btn btn-o sm">⬇ PDF</a>
+          </div>
+        </div>
+      ) : null}
+
       <PlansAndDocs media={business.media} title={business.name} />
 
       {mine ? (
@@ -105,7 +121,7 @@ export default async function BusinessDetailPage({ params }: { params: Promise<{
           <Link href={`/my-business/${business.id}`} className="btn btn-ai sm">Manage in My Business →</Link>
         </div>
       ) : (
-        <div style={{ marginBottom: 20 }}>
+        <div id="enquire" style={{ marginBottom: 20, scrollMarginTop: 80 }}>
           <SendEnquiry businessId={business.id} businessName={business.name} signedIn={!!user}
             listings={listings.items.map((l) => ({ id: l.id, name: l.name }))} />
         </div>

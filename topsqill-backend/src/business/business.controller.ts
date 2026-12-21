@@ -1,7 +1,7 @@
 import { BadRequestException, Body, Controller, Delete, Get, NotFoundException, Param, Patch, Post, Query, Res } from "@nestjs/common";
 import type { FastifyReply } from "fastify";
 import { ApiTags, ApiOperation } from "@nestjs/swagger";
-import { IsArray, IsIn, IsInt, IsObject, IsOptional, IsString, Min, Max, MaxLength, ArrayMaxSize } from "class-validator";
+import { IsArray, IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, Min, Max, MaxLength, ArrayMaxSize } from "class-validator";
 import { Type } from "class-transformer";
 import { BusinessService } from "./business.service";
 import { GenericCampaignsService } from "./generic-campaigns.service";
@@ -175,6 +175,18 @@ class UpdateBusinessRequirementDto {
  * flow (listings, BHK, locality) is untouched by any of this.
  */
 @ApiTags("business")
+class BrochureDto {
+  @IsOptional() @IsString() @MaxLength(200) headline?: string;
+  @IsOptional() @IsString() @MaxLength(300) tagline?: string;
+  @IsOptional() @IsString() @MaxLength(2000) about?: string;
+  @IsOptional() @IsArray() @ArrayMaxSize(10) @IsString({ each: true }) highlights?: string[];
+  @IsOptional() @IsArray() @ArrayMaxSize(10) offerings?: { title: string; text: string; listingId?: string }[];
+  @IsOptional() @IsArray() @ArrayMaxSize(10) whyUs?: { title: string; text: string }[];
+  @IsOptional() @IsObject() cta?: { title: string; text: string };
+  @IsOptional() @IsIn(["brand", "midnight", "light"]) theme?: string;
+  @IsOptional() @IsBoolean() published?: boolean;
+}
+
 @Controller("v1/business")
 export class BusinessController {
   constructor(
@@ -247,6 +259,19 @@ export class BusinessController {
 
   @Get()
   list(@CurrentUser() user: AuthUser) { return this.svc.list(user.id); }
+
+  @Get(":id/brochure") @ApiOperation({ summary: "My business's brochure and landing page (null until created)" })
+  brochure(@CurrentUser() user: AuthUser, @Param("id") id: string) { return this.svc.getBrochure(user.id, id); }
+
+  @Post(":id/brochure/generate") @ApiOperation({ summary: "Write or rewrite my business's brochure with AI, from its profile and live listings" })
+  generateBrochure(@CurrentUser() user: AuthUser, @Param("id") id: string) {
+    assertSeller(user, "create a brochure"); return this.svc.generateBrochure(user.id, id);
+  }
+
+  @Patch(":id/brochure") @ApiOperation({ summary: "Edit, restyle or publish my business's brochure" })
+  updateBrochure(@CurrentUser() user: AuthUser, @Param("id") id: string, @Body() dto: BrochureDto) {
+    assertSeller(user, "edit a brochure"); return this.svc.updateBrochure(user.id, id, dto);
+  }
 
   @Public() @Get(":id") @ApiOperation({ summary: "A business's own public page - name, cover photo, description, products, markets. isOwner tells the frontend whether to show management tools." })
   get(@CurrentUser() user: AuthUser | undefined, @Param("id") id: string) { return this.svc.get(id, user?.id); }

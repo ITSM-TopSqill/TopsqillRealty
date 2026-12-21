@@ -982,6 +982,8 @@ export const businesses = pgTable("businesses", {
   // having approved the opportunity/strategy it's built on first, which breaks the approve-before-act
   // discipline this whole feature (and Phase 4) is built on, so they aren't offered.
   autonomousGrowthMode: varchar("autonomous_growth_mode", { length: 20 }).notNull().default("recommendations"),
+  // Brochure and landing page (see business/brochure.ts): AI-written, editable, public once published.
+  brochure: jsonb("brochure").$type<import("../business/brochure").Brochure | null>(),
   // 'active' | 'paused' - a paused business is hidden from public browsing, its owner still sees it.
   status: varchar("status", { length: 12 }).notNull().default("active"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

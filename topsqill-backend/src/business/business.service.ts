@@ -10,6 +10,8 @@ import { MediaService } from "../media/media.service";
 import { searchStockPhotos, stockPhotosConfigured, type StockPhoto } from "./stock-photos";
 import { AiImageError, aiImagesConfigured, countImages, editImage, editSize, generateImage, imagesLeft, rulePrompts, AI_IMAGES_PER_DAY, ENHANCE_PROMPT } from "./ai-images";
 import { aiAllowed } from "../ai/ai-settings";
+import { brochurePrompt, cleanBrochure, ruleBrochure, type Brochure, type BrochureBusiness, type BrochureListing } from "./brochure";
+import { businessListingSummaryLine } from "./listing-fields";
 import { newId, encodeCursor, decodeCursor } from "../common/ids";
 import { industryById, industriesBySector, recommendationsFor, INDUSTRIES, isRealtyIndustry, type Sector } from "./industries";
 
@@ -389,7 +391,68 @@ export class BusinessService {
     const isOwner = !!row && !!userId && row.ownerId === userId;
     if (!row || (row.status !== "active" && !isOwner)) throw new NotFoundException("That business profile could not be found.");
     const fullMedia = await this.mediaFor(row.mediaIds);
-    return { ...row, media: fullMedia, cover: fullMedia[0] ?? null, isOwner, recommendations: recommendationsFor(row.industryId) };
+    // A brochure is public only once its owner publishes it.
+    const brochure = row.brochure && (isOwner || row.brochure.published) ? row.brochure : null;
+    return { ...row, brochure, media: fullMedia, cover: fullMedia[0] ?? null, isOwner, recommendations: recommendationsFor(row.industryId) };
+  }
+
+  /* ------------------------------ brochure & landing page ------------------------------ */
+
+  private async brochureInputs(row: typeof businesses.$inferSelect): Promise<{ biz: BrochureBusiness; items: BrochureListing[] }> {
+    const rows = await this.read.select().from(businessListings)
+      .where(and(eq(businessListings.businessId, row.id), eq(businessListings.status, "active")))
+      .orderBy(desc(businessListings.createdAt)).limit(12);
+    return {
+      biz: {
+        name: row.name, industryLabel: industryById(row.industryId)?.label ?? "Business", description: row.description, products: row.products,
+        targetSegments: row.targetSegments, geographicMarkets: row.geographicMarkets, city: row.city, foundedYear: row.foundedYear, pricingNotes: row.pricingNotes,
+      },
+      items: rows.map((l) => ({ id: l.id, name: l.name, description: l.description, summary: businessListingSummaryLine(l) })),
+    };
+  }
+
+  /** The owner's brochure (or null if none yet), with how many live listings and photos it can draw on. */
+  async getBrochure(userId: string, id: string) {
+    const row = await this.owned(userId, id);
+    const { items } = await this.brochureInputs(row);
+    return { brochure: row.brochure ?? null, listings: items.length, photos: row.mediaIds.length };
+  }
+
+  /**
+   * Writes (or rewrites) the brochure from the business's profile and live listings.
+   * Keeps the theme and whether it's published; the owner's later edits are replaced.
+   */
+  async generateBrochure(userId: string, id: string): Promise<Brochure> {
+    const row = await this.owned(userId, id);
+    const { biz, items } = await this.brochureInputs(row);
+    const { data, source } = await this.claude.json<Record<string, unknown>>(
+      brochurePrompt(biz, items), () => ruleBrochure(biz, items) as unknown as Record<string, unknown>,
+      { userId, feature: "business-discovery", effort: "low", maxTokens: 1500 },
+    );
+    const now = new Date().toISOString();
+    const clean = cleanBrochure({ ...data, theme: row.brochure?.theme }, items.map((l) => l.id));
+    // Thin AI answers fall back to the plain version, piece by piece.
+    const rules = cleanBrochure(ruleBrochure(biz, items), items.map((l) => l.id));
+    const brochure: Brochure = {
+      ...rules, ...Object.fromEntries(Object.entries(clean).filter(([, v]) => (Array.isArray(v) ? v.length : !!v))),
+      theme: clean.theme, published: row.brochure?.published ?? false, source, generatedAt: now, updatedAt: now,
+    } as Brochure;
+    await this.db.update(businesses).set({ brochure, updatedAt: new Date() }).where(eq(businesses.id, id));
+    return brochure;
+  }
+
+  /** The owner's edits: text, theme, or publishing. Only the parts sent change. */
+  async updateBrochure(userId: string, id: string, patch: Partial<Record<keyof Brochure, unknown>>): Promise<Brochure> {
+    const row = await this.owned(userId, id);
+    if (!row.brochure) throw new BadRequestException("Create the brochure first.");
+    const { items } = await this.brochureInputs(row);
+    const brochure: Brochure = {
+      ...row.brochure, ...cleanBrochure(patch, items.map((l) => l.id), row.brochure),
+      published: typeof patch.published === "boolean" ? patch.published : row.brochure.published,
+      updatedAt: new Date().toISOString(),
+    };
+    await this.db.update(businesses).set({ brochure, updatedAt: new Date() }).where(eq(businesses.id, id));
+    return brochure;
   }
 }
 
