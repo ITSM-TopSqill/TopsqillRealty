@@ -180,6 +180,9 @@ class BrochureDto {
   @IsOptional() @IsString() @MaxLength(300) tagline?: string;
   @IsOptional() @IsString() @MaxLength(2000) about?: string;
   @IsOptional() @IsArray() @ArrayMaxSize(10) @IsString({ each: true }) highlights?: string[];
+  @IsOptional() @IsString() @MaxLength(800) vision?: string;
+  @IsOptional() @IsArray() @ArrayMaxSize(10) approach?: { title: string; text: string }[];
+  @IsOptional() @IsArray() @ArrayMaxSize(12) @IsString({ each: true }) capabilities?: string[];
   @IsOptional() @IsArray() @ArrayMaxSize(10) offerings?: { title: string; text: string; listingId?: string }[];
   @IsOptional() @IsArray() @ArrayMaxSize(10) whyUs?: { title: string; text: string }[];
   @IsOptional() @IsObject() cta?: { title: string; text: string };

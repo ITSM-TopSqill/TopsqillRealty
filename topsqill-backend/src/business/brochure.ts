@@ -12,6 +12,12 @@ export type Brochure = {
   headline: string;
   tagline: string;
   about: string;
+  /** Where the business is heading: one or two sentences. */
+  vision: string;
+  /** How it works with customers, as 3-5 steps. */
+  approach: { title: string; text: string }[];
+  /** What it can do, as short labels. */
+  capabilities: string[];
   highlights: string[];
   offerings: { title: string; text: string; listingId?: string }[];
   whyUs: { title: string; text: string }[];
@@ -30,7 +36,7 @@ export type BrochureBusiness = {
 };
 export type BrochureListing = { id: string; name: string; description: string | null; summary?: string };
 
-const LIMITS = { headline: 90, tagline: 160, about: 900, item: 80, text: 260, list: 6 } as const;
+const LIMITS = { headline: 90, tagline: 160, about: 900, vision: 400, item: 80, text: 260, list: 6, caps: 10, cap: 60 } as const;
 
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
 
@@ -53,6 +59,9 @@ export function cleanBrochure(input: Partial<Record<keyof Brochure, unknown>>, l
     headline: str(pick("headline"), LIMITS.headline),
     tagline: str(pick("tagline"), LIMITS.tagline),
     about: typeof pick("about") === "string" ? (pick("about") as string).trim().slice(0, LIMITS.about) : "",
+    vision: str(pick("vision"), LIMITS.vision),
+    approach: pairs(pick("approach"), false).slice(0, 5),
+    capabilities: (Array.isArray(pick("capabilities")) ? (pick("capabilities") as unknown[]) : []).map((c) => str(c, LIMITS.cap)).filter(Boolean).slice(0, LIMITS.caps),
     highlights: (Array.isArray(pick("highlights")) ? (pick("highlights") as unknown[]) : []).map((h) => str(h, LIMITS.item)).filter(Boolean).slice(0, LIMITS.list),
     offerings: pairs(pick("offerings"), true),
     whyUs: pairs(pick("whyUs"), false),
@@ -69,6 +78,9 @@ export function ruleBrochure(b: BrochureBusiness, listings: BrochureListing[]) {
     headline: b.name,
     tagline: `${b.industryLabel}${where}`,
     about: b.description?.trim() || `${b.name} is a ${b.industryLabel.toLowerCase()} business${where}.`,
+    vision: "",
+    approach: [],
+    capabilities: products.slice(0, 10),
     highlights: [
       b.foundedYear ? `Serving since ${b.foundedYear}` : "",
       b.geographicMarkets ? `Serving ${b.geographicMarkets}` : "",
@@ -96,9 +108,14 @@ export function brochurePrompt(b: BrochureBusiness, listings: BrochureListing[])
     (list ? `Its live listings:\n${list}\n\n` : "") +
     `Reply with JSON only: {"headline": "max 8 words, specific and confident", "tagline": "one sentence, max 20 words", ` +
     `"about": "2 short paragraphs, plain and warm, max 120 words", "highlights": ["3-5 short facts, max 6 words each"], ` +
+    `"vision": "1-2 sentences on what the business aims to achieve for its customers, max 40 words", ` +
+    `"capabilities": ["4-8 short labels of what it can do, max 5 words each"], ` +
+    `"approach": [{"title": "max 3 words", "text": "one sentence"}], ` +
     `"offerings": [{"title": "", "text": "one sentence", "listingId": "id from the listings, or omit"}], ` +
     `"whyUs": [{"title": "max 4 words", "text": "one sentence"}], "cta": {"title": "max 6 words", "text": "one sentence"}}.\n` +
     `Rules: use only facts given above; never invent awards, numbers, years, prices, clients or certifications. ` +
     `Offerings: one per listing (with its listingId) when there are listings, otherwise from what it offers; at most 6. ` +
+    `approach: 3-4 steps of how a customer works with them (e.g. understand, plan, deliver, support), general and honest. ` +
+    `capabilities: only what the facts support; prefer the business's own words. vision: aspirational but plain, no promises of results. ` +
     `whyUs: exactly 3, based on the facts. Indian English, no emoji, no hashtags.`;
 }

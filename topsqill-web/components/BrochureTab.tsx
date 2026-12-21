@@ -128,6 +128,10 @@ export function BrochureTab({ businessId }: { businessId: string }) {
             <div className="field"><label>Tagline</label><input value={d.tagline} maxLength={160} onChange={(e) => set({ tagline: e.target.value })} /></div>
           </div>
           <div className="field"><label>About</label><textarea rows={5} value={d.about} maxLength={900} onChange={(e) => set({ about: e.target.value })} /></div>
+          <div className="field"><label>Vision</label><textarea rows={2} value={d.vision ?? ""} maxLength={400} onChange={(e) => set({ vision: e.target.value })} placeholder="Where the business is heading, in a sentence or two" /></div>
+          <div className="field"><label>Capabilities (one per line, up to 10)</label>
+            <textarea rows={4} value={(d.capabilities ?? []).join("\n")} onChange={(e) => set({ capabilities: e.target.value.split("\n").slice(0, 10) })} /></div>
+          <Pairs label="Our approach (steps)" items={d.approach ?? []} max={5} onChange={(approach) => set({ approach })} />
           <div className="field"><label>Highlights (one per line, up to 6)</label>
             <textarea rows={3} value={d.highlights.join("\n")} onChange={(e) => set({ highlights: e.target.value.split("\n").slice(0, 6) })} /></div>
           <Pairs label="What we offer" items={d.offerings} max={6} withListing listings={listings}

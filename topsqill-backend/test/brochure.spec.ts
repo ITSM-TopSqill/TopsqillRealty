@@ -41,4 +41,16 @@ describe("business brochure", () => {
     expect(p).toContain("id L1: Cupcakes - ₹600 · box of 6");
     expect(p).toMatch(/never invent/);
   });
+
+  it("cleans vision, approach steps and capabilities", () => {
+    const b = cleanBrochure({
+      vision: "  Make IT simple  ", capabilities: ["Cloud", "", ...Array(12).fill("Security")],
+      approach: [1, 2, 3, 4, 5, 6].map((n) => ({ title: `Step ${n}`, text: "x" })),
+    }, []);
+    expect(b.vision).toBe("Make IT simple");
+    expect(b.capabilities).toHaveLength(10);
+    expect(b.approach).toHaveLength(5);
+    expect(brochurePrompt(biz, [])).toMatch(/"vision".*"capabilities".*"approach"/s);
+    expect(ruleBrochure(biz, []).capabilities).toEqual(["Birthday cakes", "cupcakes"]);
+  });
 });

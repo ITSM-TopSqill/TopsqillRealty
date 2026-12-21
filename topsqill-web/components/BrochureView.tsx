@@ -3,6 +3,7 @@ import type { Media } from "@/lib/types";
 
 export type BrochureData = {
   headline: string; tagline: string; about: string; highlights: string[];
+  vision?: string; approach?: { title: string; text: string }[]; capabilities?: string[];
   offerings: { title: string; text: string; listingId?: string }[];
   whyUs: { title: string; text: string }[];
   cta: { title: string; text: string };
@@ -67,6 +68,20 @@ export function BrochureView({ b, biz, listings, enquireHref }: { b: BrochureDat
         </section>
       ) : null}
 
+      {b.vision ? (
+        <section className="bro-vision">
+          <span className="bro-kick2">Our vision</span>
+          <p>{b.vision}</p>
+        </section>
+      ) : null}
+
+      {b.capabilities?.length ? (
+        <section className="bro-sec">
+          <h2>Capabilities</h2>
+          <ul className="bro-caps">{b.capabilities.map((c) => <li key={c}><span>✓</span>{c}</li>)}</ul>
+        </section>
+      ) : null}
+
       {b.offerings.length ? (
         <section className="bro-sec">
           <h2>What we offer</h2>
@@ -84,6 +99,15 @@ export function BrochureView({ b, biz, listings, enquireHref }: { b: BrochureDat
                 : <div key={i} className="bro-offer">{inner}</div>;
             })}
           </div>
+        </section>
+      ) : null}
+
+      {b.approach?.length ? (
+        <section className="bro-sec">
+          <h2>Our approach</h2>
+          <ol className="bro-steps">
+            {b.approach.map((a, i) => <li key={i}><span className="bro-step-n">{i + 1}</span><b>{a.title}</b><p>{a.text}</p></li>)}
+          </ol>
         </section>
       ) : null}
 
