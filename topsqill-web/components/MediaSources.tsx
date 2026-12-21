@@ -20,19 +20,21 @@ type FbItem = { id: string; type: "image" | "video"; url: string; thumb: string;
  *  - Facebook: they connect their own Page and pick its photos and videos.
  * Nothing is ever taken from another listing site.
  */
-export function MediaSources({ onAdd, room, have, uploads }: {
+export function MediaSources({ onAdd, room, have, uploads, social = true }: {
   onAdd: (items: UploadedItem[]) => void; room: number; have: string[];
   /** Also offer the member's earlier uploads (e.g. their business's photos and videos), limited to these kinds. */
   uploads?: ("image" | "video")[];
+  /** Show the WhatsApp, Instagram and Facebook import buttons (default on). */
+  social?: boolean;
 }) {
   const [tab, setTab] = useState<"uploads" | "whatsapp" | "instagram" | "facebook" | null>(null);
   return (
     <div style={{ marginBottom: 10 }}>
       <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
         {uploads ? <button type="button" className={`chip${tab === "uploads" ? " on" : ""}`} onClick={() => setTab(tab === "uploads" ? null : "uploads")}>🗂 Your uploads</button> : null}
-        <button type="button" className={`chip${tab === "whatsapp" ? " on" : ""}`} onClick={() => setTab(tab === "whatsapp" ? null : "whatsapp")}>🟢 From WhatsApp</button>
-        <button type="button" className={`chip${tab === "instagram" ? " on" : ""}`} onClick={() => setTab(tab === "instagram" ? null : "instagram")}>📸 From Instagram</button>
-        <button type="button" className={`chip${tab === "facebook" ? " on" : ""}`} onClick={() => setTab(tab === "facebook" ? null : "facebook")}>📘 From Facebook</button>
+        {social ? <button type="button" className={`chip${tab === "whatsapp" ? " on" : ""}`} onClick={() => setTab(tab === "whatsapp" ? null : "whatsapp")}>🟢 From WhatsApp</button> : null}
+        {social ? <button type="button" className={`chip${tab === "instagram" ? " on" : ""}`} onClick={() => setTab(tab === "instagram" ? null : "instagram")}>📸 From Instagram</button> : null}
+        {social ? <button type="button" className={`chip${tab === "facebook" ? " on" : ""}`} onClick={() => setTab(tab === "facebook" ? null : "facebook")}>📘 From Facebook</button> : null}
       </div>
       {tab === "uploads" && uploads ? <UploadsPanel onAdd={onAdd} room={room} have={have} kinds={uploads} /> : null}
       {tab === "whatsapp" ? <WhatsAppPanel onAdd={onAdd} room={room} have={have} /> : null}

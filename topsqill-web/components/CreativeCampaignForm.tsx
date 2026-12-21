@@ -76,7 +76,7 @@ export function CreativeCampaignForm({ kind, businessId, defaultCity }: { kind: 
       <form className="card pad" onSubmit={build}>
       <div className="field">
         <label>{kind === "video" ? "Video for the ad" : "Photos or a video for the ad"}</label>
-        <MediaSources room={max - uploads.length} have={uploads.map((u) => u.mediaId)} uploads={kind === "video" ? ["video"] : ["image", "video"]}
+        <MediaSources social={kind === "video"} room={max - uploads.length} have={uploads.map((u) => u.mediaId)} uploads={kind === "video" ? ["video"] : ["image", "video"]}
           onAdd={(added) => setUploads((prev) => [...prev, ...added.filter((a) => !prev.some((x) => x.mediaId === a.mediaId))].slice(0, max))} />
         {kind === "creative" ? (
           studio ? (
