@@ -28,8 +28,9 @@ export function BrochureView({ b, biz, listings, enquireHref }: { b: BrochureDat
   const photos = biz.media.filter((m) => m.kind === "image");
   const cover = imageUrl(photos[0], "large");
   const byId = new Map(listings.map((l) => [l.id, l]));
-  // Offerings without their own listing borrow gallery photos, in order, skipping the cover.
-  let spare = 1;
+  // Offerings without their own listing borrow gallery photos, in order, skipping the cover
+  // and the photo beside About, so no photo shows twice.
+  let spare = b.about && photos[1] ? 2 : 1;
   const offerImg = (o: BrochureData["offerings"][number]) => {
     const own = o.listingId ? imageUrl(byId.get(o.listingId)?.cover, "card") : null;
     if (own) return own;
