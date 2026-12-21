@@ -136,8 +136,8 @@ export default async function BusinessDetailPage({ params }: { params: Promise<{
       <PlansAndDocs media={business.media} title={business.name} />
 
       {mine ? (
-        <div className="card pad spread" style={{ marginBottom: 16, gap: 10, flexWrap: "wrap", borderLeft: "4px solid var(--vio)" }}>
-          <span className="small">This is how buyers see your business{business.status === "paused" ? " - it's paused, so they can't right now" : ""}.</span>
+        <div id="enquire" className="card pad spread" style={{ marginBottom: 16, gap: 10, flexWrap: "wrap", borderLeft: "4px solid var(--vio)", scrollMarginTop: 80 }}>
+          <span className="small">This is how buyers see your business{business.status === "paused" ? " - it's paused, so they can't right now" : ""}. Visitors get the enquiry form here; the brochure&apos;s buttons bring them to it.</span>
           <Link href={`/my-business/${business.id}`} className="btn btn-ai sm">Manage in My Business →</Link>
         </div>
       ) : (
