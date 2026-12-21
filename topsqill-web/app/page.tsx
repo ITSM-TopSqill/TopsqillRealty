@@ -1,13 +1,13 @@
+import { redirect } from "next/navigation";
 import Link from "next/link";
 import { isSeller } from "@/lib/roles";
-import { DemoButton } from "@/components/DemoButton";
 import { api } from "@/lib/api";
 import { getUser, getToken } from "@/lib/session";
 import { Shell } from "@/components/Shell";
-import { Avatar, Empty, ListingCard, TypePill } from "@/components/ui";
+import { Avatar, Empty, TypePill } from "@/components/ui";
 import { Composer, PostCard, MoreFeed } from "@/components/Feed";
 import { inr, timeAgo, compact } from "@/lib/format";
-import type { Listing, Paged, Post, Requirement } from "@/lib/types";
+import type { Paged, Post, Requirement } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
@@ -19,34 +19,16 @@ type Sidebar = {
   launches: { id: string; name: string; builder?: string | null; city: string; locality: string; status: string; fromPrice: number | null; bhks: number[] }[];
 };
 
-/** Home: the feed for members, and a landing page for everyone else. */
+/** Home: the feed for members; everyone else is sent to sign-in. */
 const FILTERS = [["", "All"], ["following", "Following"], ["listings", "Listings"], ["requirements", "Requirements"], ["projects", "Projects"], ["jobs", "Jobs"], ["insights", "Insights"]] as const;
 
 export default async function HomePage({ searchParams }: { searchParams: Promise<{ f?: string }> }) {
   const [user, token, q] = await Promise.all([getUser(), getToken(), searchParams]);
   const filter = FILTERS.some(([k]) => k && k === q.f) ? q.f! : "";
 
-  if (!user) {
-    const latest = await api<Paged<Listing>>("/v1/listings?limit=6", { revalidate: 60 }).catch(() => ({ items: [], nextCursor: null }));
-    return (
-      <Shell user={null} current="/">
-        <section className="card pad" style={{ background: "var(--brand)", color: "#fff", border: 0, marginBottom: 20 }}>
-          <h1 style={{ fontSize: 34, fontWeight: 800 }}>Real estate, done together</h1>
-          <p style={{ maxWidth: "58ch", margin: "10px 0 18px", opacity: .95 }}>
-            Topsqill.ai is where dealers, builders, buyers and owners meet. Verified listings, buyer requirements,
-            leads in one inbox, and AI that writes the boring parts for you.
-          </p>
-          <div className="row">
-            <Link href="/signup" className="btn" style={{ background: "#fff", color: "#1F1D33" }}>Join Topsqill.ai</Link>
-            <Link href="/listings" className="btn" style={{ border: "2px solid rgba(255,255,255,.7)", color: "#fff" }}>Browse listings</Link>
-            <DemoButton className="btn" style={{ border: "2px solid rgba(255,255,255,.7)", color: "#fff", background: "transparent" }} />
-          </div>
-        </section>
-        <h2 style={{ fontSize: 22, margin: "0 0 12px" }}>Latest listings</h2>
-        <div className="lgrid">{latest.items.map((l) => <ListingCard key={l.id} listing={l} />)}</div>
-      </Shell>
-    );
-  }
+  // Signed-out visitors go straight to sign-in. Ad landing pages, listings,
+  // business pages and the legal pages stay public.
+  if (!user) redirect("/signin");
 
   const [feed, unreadNotifs, inbox, requirements, stats, side] = await Promise.all([
     api<Paged<Post>>(`/v1/feed?limit=12${filter ? `&filter=${filter}` : ""}`, { token }).catch(() => ({ items: [], nextCursor: null })),
