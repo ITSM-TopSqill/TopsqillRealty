@@ -17,7 +17,13 @@ const RENEW_WITHIN_SECONDS = 60;
  */
 export async function proxy(request: NextRequest) {
   const refresh = request.cookies.get(REFRESH)?.value;
-  if (!refresh || secondsLeft(request.cookies.get(ACCESS)?.value) > RENEW_WITHIN_SECONDS) return NextResponse.next();
+  // Signed-out visitors to the home page go straight to sign-in, before the
+  // page starts rendering. (The page itself also redirects when a session
+  // turns out to be expired.)
+  if (request.nextUrl.pathname === "/" && !refresh && !request.cookies.get(ACCESS)?.value) {
+    return NextResponse.redirect(new URL("/signin", request.url), 307);
+  }
+  if (!refresh ||secondsLeft(request.cookies.get(ACCESS)?.value) > RENEW_WITHIN_SECONDS) return NextResponse.next();
 
   let res: Response;
   try {
