@@ -49,6 +49,8 @@ class AiImagesDto {
 class EnhanceImageDto {
   @IsString() @MaxLength(2_100_000) image: string;
   @IsOptional() @IsString() @MaxLength(600) prompt?: string;
+  /** "enhance" (default) only retouches; "edit" follows the instruction, e.g. change the background. */
+  @IsOptional() @IsIn(["enhance", "edit"]) mode?: "enhance" | "edit";
   @Type(() => Number) @IsInt() @Min(64) @Max(8000) width: number;
   @Type(() => Number) @IsInt() @Min(64) @Max(8000) height: number;
 }

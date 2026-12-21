@@ -177,7 +177,7 @@ export class BusinessService {
    * composition) with Cloudflare's FLUX.2 [klein], optionally following their
    * instruction. The photo comes resized by the browser; nothing is saved.
    */
-  async enhanceImage(userId: string, input: { image: string; prompt?: string; width: number; height: number }) {
+  async enhanceImage(userId: string, input: { image: string; prompt?: string; width: number; height: number; mode?: "enhance" | "edit" }) {
     const status = await this.aiImagesStatus(userId);
     if (!status.available) throw new BadRequestException("AI-made images aren't switched on.");
     if (status.left <= 0) throw new BadRequestException(`You've made ${AI_IMAGES_PER_DAY} AI images today. You can make more tomorrow.`);
@@ -186,7 +186,10 @@ export class BusinessService {
     const photo = Buffer.from(m[2], "base64");
     if (photo.length > 1.5e6) throw new BadRequestException("That photo is too large. Try a smaller one.");
     const own = input.prompt?.trim();
-    const prompt = own ? `${ENHANCE_PROMPT} Also: ${own.slice(0, 600)}` : ENHANCE_PROMPT;
+    if (input.mode === "edit" && !own) throw new BadRequestException("Say what to change in the photo.");
+    const prompt = input.mode === "edit" && own
+      ? `Edit this photo: ${own.slice(0, 600)}. Change only what is asked; keep everything else, the framing and the style the same. Photorealistic, high quality. Do not add text, logos or watermarks.`
+      : own ? `${ENHANCE_PROMPT} Also: ${own.slice(0, 600)}` : ENHANCE_PROMPT;
     const { width, height } = editSize(input.width, input.height);
     try {
       const image = await editImage(prompt, photo, m[1] === "image/webp" ? "image/jpeg" : m[1], width, height);

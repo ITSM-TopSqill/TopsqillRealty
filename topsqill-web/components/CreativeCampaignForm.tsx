@@ -6,6 +6,7 @@ import { clientApi } from "@/lib/api";
 import { inr } from "@/lib/format";
 import { MediaUploader, type UploadedItem } from "./MediaUploader";
 import { MediaSources } from "./MediaSources";
+import { CreativeStudio } from "./CreativeStudio";
 import { PlacesPicker, type PickedPlace } from "./PlacesPicker";
 import { AudienceSuggest } from "./AudienceSuggest";
 
@@ -33,6 +34,9 @@ export function CreativeCampaignForm({ kind, businessId, defaultCity }: { kind: 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [minBudget, setMinBudget] = useState(5000);
+  const [studio, setStudio] = useState(false);
+  const [incoming, setIncoming] = useState<{ id: number; files: File[] } | undefined>();
+  const [added, setAdded] = useState("");
   useEffect(() => { clientApi<{ minCampaignInr: number }>("/v1/wallet/minimums").then((m) => setMinBudget(m.minCampaignInr)).catch(() => {}); }, []);
 
   const ready = uploads.filter((u) => u.status === "ready");
@@ -74,7 +78,26 @@ export function CreativeCampaignForm({ kind, businessId, defaultCity }: { kind: 
         <label>{kind === "video" ? "Video for the ad" : "Photos or a video for the ad"}</label>
         <MediaSources room={max - uploads.length} have={uploads.map((u) => u.mediaId)} uploads={kind === "video" ? ["video"] : ["image", "video"]}
           onAdd={(added) => setUploads((prev) => [...prev, ...added.filter((a) => !prev.some((x) => x.mediaId === a.mediaId))].slice(0, max))} />
-        <MediaUploader items={uploads} onChange={setUploads} max={max}
+        {kind === "creative" ? (
+          studio ? (
+            <div style={{ margin: "8px 0 10px" }}>
+              <CreativeStudio businessId={businessId} headline={headline} text={text} onClose={() => { setStudio(false); setAdded(""); }}
+                onAdd={(file) => {
+                  if (uploads.length >= max) { setAdded(`The ad already has ${max} photos. Remove one first.`); return; }
+                  setIncoming((x) => ({ id: (x?.id ?? 0) + 1, files: [file] }));
+                  setAdded("Added to the ad below. Change the design and add another version, or close the studio.");
+                }} />
+              {added ? <p className="small" style={{ color: "var(--grn)", marginTop: 6 }}>{added}</p> : null}
+            </div>
+          ) : (
+            <button type="button" className="cs-open" onClick={() => setStudio(true)}>
+              <span>🎨</span>
+              <span><b>Create a creative</b><small>Make the picture with AI or use your photo, then add your headline, colours and button. Edit it with AI anytime.</small></span>
+              <span className="cs-go">Start →</span>
+            </button>
+          )
+        ) : null}
+        <MediaUploader items={uploads} onChange={setUploads} max={max} incoming={incoming}
           accept={kind === "video" ? "video/*" : "image/*,video/*"}
           category={kind === "video" ? "video" : undefined}
           title={kind === "video" ? "Add a video" : "Add photos or a video"}

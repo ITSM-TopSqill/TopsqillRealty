@@ -413,3 +413,31 @@ a.bro-offer:hover{transform:translateY(-2px);box-shadow:0 10px 26px rgba(31,29,5
   .bro,.bro *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
   .bro-sec,.bro-cta{break-inside:avoid}
 }
+
+/* ---------- campaign: create a creative ---------- */
+.cs-open{display:flex;align-items:center;gap:14px;width:100%;text-align:left;margin:8px 0 10px;padding:14px 16px;border-radius:16px;border:1px dashed rgba(106,63,224,.45);background:linear-gradient(135deg,rgba(106,63,224,.07),rgba(217,102,140,.07));cursor:pointer;color:var(--ink);font:inherit}
+.cs-open:hover{border-style:solid}
+.cs-open>span:first-child{font-size:28px}
+.cs-open b{display:block}
+.cs-open small{display:block;color:var(--ink2);margin-top:2px;line-height:1.4}
+.cs-go{margin-left:auto;font-weight:800;color:var(--vio);white-space:nowrap}
+.cs{border:1px solid var(--line);border-radius:18px;overflow:hidden}
+.cs-head{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 16px;background:linear-gradient(135deg,rgba(106,63,224,.08),rgba(217,102,140,.08));border-bottom:1px solid var(--line)}
+.cs-pick{padding:16px}
+.cs-pick textarea{width:100%}
+.cs-opts{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:12px}
+.cs-opts button{position:relative;padding:0;border:2px solid transparent;border-radius:12px;overflow:hidden;cursor:pointer;background:none}
+.cs-opts button:hover{border-color:var(--vio)}
+.cs-opts img{width:100%;aspect-ratio:1;object-fit:cover;display:block}
+.cs-opts span{position:absolute;left:8px;bottom:8px;background:rgba(0,0,0,.6);color:#fff;font-size:12px;font-weight:700;padding:3px 8px;border-radius:999px}
+.cs-body{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:18px;padding:16px}
+.cs-preview canvas{width:100%;height:auto;max-height:560px;object-fit:contain;border-radius:12px;background:var(--soft);display:block;box-shadow:0 8px 24px rgba(31,29,51,.12)}
+.cs-controls{display:flex;flex-direction:column;gap:10px}
+.cs-controls .field{margin:0}
+.cs-group>span{display:block;font-size:12px;font-weight:700;color:var(--ink2);margin-bottom:5px}
+.cs-chips{display:flex;flex-wrap:wrap;gap:6px}
+.cs-chips button{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:6px 12px;font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+.cs-chips button.on{background:var(--vio);border-color:var(--vio);color:#fff}
+.cs-ai{padding:12px;border-radius:12px;background:var(--soft);border:1px solid var(--line)}
+.cs-ai input{flex:1;min-width:0}
+@media (max-width:760px){.cs-body{grid-template-columns:1fr}.cs-opts{grid-template-columns:repeat(2,1fr)}}
