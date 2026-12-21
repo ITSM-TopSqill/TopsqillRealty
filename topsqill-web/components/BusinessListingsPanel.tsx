@@ -124,8 +124,18 @@ export function BusinessListingsPanel({ businessId }: { businessId: string }) {
             </div>
           </div>
           <div className="bf-body">
+
             <section className="bf-sec">
-              <div className="bf-sec-h"><span className="bf-num">1</span><div><h3>Details</h3><p>What it is and how it&apos;s priced.</p></div></div>
+              <div className="bf-sec-h"><span className="bf-num">1</span><div><h3>Photos &amp; video *</h3><p>At least one photo. The first is the cover, shown in search and on the wall.</p></div></div>
+              <MediaUploader items={media} onChange={setMedia} max={10} coverFirst accept="image/*,video/*" incoming={incoming}
+                title="Add photos and a video" hint="Drag files here or click to choose. Several angles work best. Up to 10." />
+              <PhotoSuggestions name={name.trim() || biz?.name || ""} line={biz?.name} industryId={biz?.industryId ?? ""} industryLabel={biz?.label} sector={biz?.sector}
+                products={name.trim() || undefined} about={description || undefined} room={10 - media.length} max={10}
+                onPick={(files) => setIncoming((x) => ({ id: (x?.id ?? 0) + 1, files }))}
+                present={media.map((m) => m.name)} onRemove={(file) => setMedia((g) => g.filter((m) => m.name !== file))} />
+            </section>
+            <section className="bf-sec">
+              <div className="bf-sec-h"><span className="bf-num">2</span><div><h3>Details</h3><p>What it is and how it&apos;s priced.</p></div></div>
               <div className="bf-grid">
                 <div className="field" style={{ gridColumn: "1 / -1" }}>
                   <label htmlFor="bl-name">Name *</label>
@@ -154,21 +164,11 @@ export function BusinessListingsPanel({ businessId }: { businessId: string }) {
             </section>
 
             <section className="bf-sec">
-              <div className="bf-sec-h"><span className="bf-num">2</span><div><h3>Description</h3><p>Shown on the listing&apos;s own page.</p></div></div>
+              <div className="bf-sec-h"><span className="bf-num">3</span><div><h3>Description</h3><p>Shown on the listing&apos;s own page.</p></div></div>
               <div className="field">
                 <textarea id="bl-desc" aria-label="Description" value={description} onChange={(e) => setDescription(e.target.value)} rows={4} maxLength={2000}
                   placeholder="What it is, what makes it good, sizes or options, how ordering and delivery work." />
               </div>
-            </section>
-
-            <section className="bf-sec">
-              <div className="bf-sec-h"><span className="bf-num">3</span><div><h3>Photos &amp; video *</h3><p>At least one photo. The first is the cover, shown in search and on the wall.</p></div></div>
-              <MediaUploader items={media} onChange={setMedia} max={10} coverFirst accept="image/*,video/*" incoming={incoming}
-                title="Add photos and a video" hint="Drag files here or click to choose. Several angles work best. Up to 10." />
-              <PhotoSuggestions name={name.trim() || biz?.name || ""} line={biz?.name} industryId={biz?.industryId ?? ""} industryLabel={biz?.label} sector={biz?.sector}
-                products={name.trim() || undefined} about={description || undefined} room={10 - media.length} max={10}
-                onPick={(files) => setIncoming((x) => ({ id: (x?.id ?? 0) + 1, files }))}
-                present={media.map((m) => m.name)} onRemove={(file) => setMedia((g) => g.filter((m) => m.name !== file))} />
             </section>
           </div>
           <div className="bf-bar">

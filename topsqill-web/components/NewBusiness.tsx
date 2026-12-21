@@ -140,7 +140,17 @@ export function NewBusiness({ business }: { business?: ExistingBusiness } = {}) 
         ) : null}
 
         <section className="bf-sec">
-          <div className="bf-sec-h"><span className="bf-num">1</span><div><h3>Basics</h3><p>What the business is called and what it does.</p></div></div>
+          <div className="bf-sec-h"><span className="bf-num">1</span><div><h3>Photos &amp; videos</h3><p>The first photo is the cover at the top of your public page.</p></div></div>
+          <MediaUploader items={gallery} onChange={setGallery} max={11} coverFirst accept="image/*,video/*" incoming={incoming}
+            title="Add photos and videos" hint="Drag files here or click to choose. Up to 11." />
+          <PhotoSuggestions name={form.name} industryId={form.industryId} industryLabel={industry?.label} sector={industry?.sector}
+            products={form.products} about={form.description} ask={photoAsk} room={11 - gallery.length}
+            onPick={(files) => setIncoming((x) => ({ id: (x?.id ?? 0) + 1, files }))}
+            present={gallery.map((m) => m.name)} onRemove={(file) => setGallery((g) => g.filter((m) => m.name !== file))} />
+        </section>
+
+        <section className="bf-sec">
+          <div className="bf-sec-h"><span className="bf-num">2</span><div><h3>Basics</h3><p>What the business is called and what it does.</p></div></div>
           <div className="col" style={{ gap: 14 }}>
             <div className="bf-grid">
               <div className="field">
@@ -175,16 +185,6 @@ export function NewBusiness({ business }: { business?: ExistingBusiness } = {}) 
               </div>
             </div>
           </div>
-        </section>
-
-        <section className="bf-sec">
-          <div className="bf-sec-h"><span className="bf-num">2</span><div><h3>Photos &amp; videos</h3><p>The first photo is the cover at the top of your public page.</p></div></div>
-          <MediaUploader items={gallery} onChange={setGallery} max={11} coverFirst accept="image/*,video/*" incoming={incoming}
-            title="Add photos and videos" hint="Drag files here or click to choose. Up to 11." />
-          <PhotoSuggestions name={form.name} industryId={form.industryId} industryLabel={industry?.label} sector={industry?.sector}
-            products={form.products} about={form.description} ask={photoAsk} room={11 - gallery.length}
-            onPick={(files) => setIncoming((x) => ({ id: (x?.id ?? 0) + 1, files }))}
-            present={gallery.map((m) => m.name)} onRemove={(file) => setGallery((g) => g.filter((m) => m.name !== file))} />
         </section>
 
         <section className="bf-sec">
