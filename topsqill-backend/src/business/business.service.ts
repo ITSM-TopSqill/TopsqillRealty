@@ -8,7 +8,7 @@ import { LeadsService } from "../leads/leads.service";
 import { ClaudeService } from "../ai/claude.service";
 import { MediaService } from "../media/media.service";
 import { searchStockPhotos, stockPhotosConfigured, type StockPhoto } from "./stock-photos";
-import { AiImageError, aiImagesConfigured, countImages, generateImage, imagesLeft, rulePrompts, AI_IMAGES_PER_DAY } from "./ai-images";
+import { AiImageError, aiImagesConfigured, countImages, editImage, editSize, generateImage, imagesLeft, rulePrompts, AI_IMAGES_PER_DAY, ENHANCE_PROMPT } from "./ai-images";
 import { aiAllowed } from "../ai/ai-settings";
 import { newId, encodeCursor, decodeCursor } from "../common/ids";
 import { industryById, industriesBySector, recommendationsFor, INDUSTRIES, isRealtyIndustry, type Sector } from "./industries";
@@ -127,7 +127,7 @@ export class BusinessService {
    * business details, Cloudflare Workers AI draws them. Nothing is saved; the
    * member adds the ones they like. Limited per member per day.
    */
-  async aiImages(userId: string, input: { industryId?: string; name?: string; products?: string; description?: string; count?: number }) {
+  async aiImages(userId: string, input: { industryId?: string; name?: string; products?: string; description?: string; prompt?: string; count?: number }) {
     const status = await this.aiImagesStatus(userId);
     if (!status.available) throw new BadRequestException("AI-made images aren't switched on.");
     const n = Math.min(3, Math.max(1, input.count ?? 3), status.left);
@@ -138,7 +138,16 @@ export class BusinessService {
       .filter(Boolean).join(" ") || (input.description ?? "").slice(0, 160);
     const about = [input.name && `Name: ${input.name}`, industry && `Industry: ${industry.label}`, input.products && `Sells: ${input.products}`, input.description && `About: ${input.description}`]
       .filter(Boolean).join("\n").slice(0, 1500);
-    const { data } = about
+    const own = input.prompt?.trim();
+    const { data } = own
+      ? await this.claude.json<{ prompts?: string[] }>(
+        `A business owner wants ${n} images for their business page and described them like this:\n"""${own.slice(0, 1000)}"""\n` +
+        (about ? `About the business:\n"""${about}"""\n` : "") +
+        `\nWrite ${n} prompts for a photorealistic image generator that each follow the owner's description faithfully, varying only the angle, framing or setting a little. ` +
+        `Keep anything they asked for; don't add text, logos, brand names or identifiable real people unless they asked. Reply with JSON only: {"prompts": ["...", "..."]}.`,
+        () => ({ prompts: Array.from({ length: n }, () => own) }), { userId, feature: "business.images", effort: "low", maxTokens: 500 },
+      )
+      : about
       ? await this.claude.json<{ prompts?: string[] }>(
         `A business is setting up its public page and wants ${n} attractive images. About it:\n"""${about}"""\n\n` +
         `Write ${n} different prompts for a photorealistic image generator, one each for: its products or services up close, its premises or workplace, and its customers or the result it delivers. ` +
@@ -148,8 +157,8 @@ export class BusinessService {
       )
       : { data: { prompts: rulePrompts(subject, n) } };
     const prompts = (data.prompts ?? []).map((p) => String(p).trim()).filter(Boolean).slice(0, n);
-    while (prompts.length < n) prompts.push(rulePrompts(subject, 3)[prompts.length]);
-    const finalPrompts = prompts.map((p) => (/no text/i.test(p) ? p : `${p} No text, no logos, no watermarks.`));
+    while (prompts.length < n) prompts.push(own || rulePrompts(subject, 3)[prompts.length]);
+    const finalPrompts = own ? prompts : prompts.map((p) => (/no text/i.test(p) ? p : `${p} No text, no logos, no watermarks.`));
 
     const settled = await Promise.allSettled(finalPrompts.map((p) => generateImage(p)));
     const images = settled.flatMap((r, i) => (r.status === "fulfilled" ? [{ image: `data:image/jpeg;base64,${r.value}`, prompt: finalPrompts[i] }] : []));
@@ -159,6 +168,31 @@ export class BusinessService {
     }
     countImages(userId, images.length);
     return { images, left: Math.max(0, imagesLeft(userId)) };
+  }
+
+  /**
+   * Image-to-image: improves a member's own photo (lighting, sharpness,
+   * composition) with Cloudflare's FLUX.2 [klein], optionally following their
+   * instruction. The photo comes resized by the browser; nothing is saved.
+   */
+  async enhanceImage(userId: string, input: { image: string; prompt?: string; width: number; height: number }) {
+    const status = await this.aiImagesStatus(userId);
+    if (!status.available) throw new BadRequestException("AI-made images aren't switched on.");
+    if (status.left <= 0) throw new BadRequestException(`You've made ${AI_IMAGES_PER_DAY} AI images today. You can make more tomorrow.`);
+    const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(input.image);
+    if (!m) throw new BadRequestException("Send a JPEG, PNG or WebP photo.");
+    const photo = Buffer.from(m[2], "base64");
+    if (photo.length > 1.5e6) throw new BadRequestException("That photo is too large. Try a smaller one.");
+    const own = input.prompt?.trim();
+    const prompt = own ? `${ENHANCE_PROMPT} Also: ${own.slice(0, 600)}` : ENHANCE_PROMPT;
+    const { width, height } = editSize(input.width, input.height);
+    try {
+      const image = await editImage(prompt, photo, m[1] === "image/webp" ? "image/jpeg" : m[1], width, height);
+      countImages(userId, 1);
+      return { image: `data:image/jpeg;base64,${image}`, prompt, left: Math.max(0, imagesLeft(userId)) };
+    } catch (e) {
+      throw new BadRequestException(e instanceof AiImageError ? e.message : "Couldn't enhance the photo. Try again in a minute.");
+    }
   }
 
   async create(userId: string, input: ProfileInput) {

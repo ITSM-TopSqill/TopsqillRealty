@@ -43,7 +43,14 @@ class AiImagesDto {
   @IsOptional() @IsString() @MaxLength(160) name?: string;
   @IsOptional() @IsString() @MaxLength(2000) products?: string;
   @IsOptional() @IsString() @MaxLength(2000) description?: string;
+  @IsOptional() @IsString() @MaxLength(1000) prompt?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(3) count?: number;
+}
+class EnhanceImageDto {
+  @IsString() @MaxLength(2_100_000) image: string;
+  @IsOptional() @IsString() @MaxLength(600) prompt?: string;
+  @Type(() => Number) @IsInt() @Min(64) @Max(8000) width: number;
+  @Type(() => Number) @IsInt() @Min(64) @Max(8000) height: number;
 }
 class PhotoIdeasDto {
   @IsOptional() @IsString() @MaxLength(80) industryId?: string;
@@ -221,6 +228,9 @@ export class BusinessController {
 
   @Post("ai-images") @ApiOperation({ summary: "Make up to 3 AI images for a business page with Cloudflare Workers AI (saves nothing)" })
   aiImages(@CurrentUser() user: AuthUser, @Body() dto: AiImagesDto) { assertSeller(user, "make business images"); return this.svc.aiImages(user.id, dto); }
+
+  @Post("ai-images/enhance") @ApiOperation({ summary: "Improve a member's own photo with AI (image-to-image, Cloudflare FLUX.2 klein); saves nothing" })
+  enhanceImage(@CurrentUser() user: AuthUser, @Body() dto: EnhanceImageDto) { assertSeller(user, "make business images"); return this.svc.enhanceImage(user.id, dto); }
 
   @Get("stock-photo/:photoId") @ApiOperation({ summary: "One suggested stock photo's image, so the browser can add it like any upload" })
   async stockPhoto(@Param("photoId") photoId: string, @Res() reply: FastifyReply) {

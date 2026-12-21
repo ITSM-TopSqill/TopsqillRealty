@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../src/common/env", () => ({ env: { CLOUDFLARE_ACCOUNT_ID: "acc123", CLOUDFLARE_AI_TOKEN: "tok" } }));
-import { AI_IMAGES_PER_DAY, countImages, generateImage, imagesLeft, rulePrompts } from "../src/business/ai-images";
+import { AI_IMAGES_PER_DAY, countImages, editImage, editSize, generateImage, imagesLeft, rulePrompts } from "../src/business/ai-images";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -32,5 +32,23 @@ describe("AI images", () => {
 
   it("rule prompts never ask for text or logos", () => {
     for (const p of rulePrompts("Sharma Bakery", 3)) expect(p).toMatch(/No text, no logos/);
+  });
+
+  it("sends a photo to FLUX.2 klein as multipart for image-to-image", async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ success: true, result: { image: "RU5I" } }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await editImage("enhance it", Buffer.from("jpegbytes"), "image/jpeg", 1024, 768)).toBe("RU5I");
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toContain("/ai/run/@cf/black-forest-labs/flux-2-klein-4b");
+    const form = init.body as FormData;
+    expect(form.get("prompt")).toBe("enhance it");
+    expect(form.get("width")).toBe("1024");
+    expect(form.get("height")).toBe("768");
+    expect(form.get("input_image_0")).toBeInstanceOf(Blob);
+  });
+
+  it("keeps the photo's shape, at most 1024 px, on a 16 px grid", () => {
+    expect(editSize(4000, 3000)).toEqual({ width: 1024, height: 768 });
+    expect(editSize(600, 900)).toEqual({ width: 608, height: 896 });
   });
 });

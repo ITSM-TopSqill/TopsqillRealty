@@ -6,6 +6,9 @@ import { env } from "../common/env";
  * here: the member's browser adds the ones they pick like any upload.
  */
 export const AI_IMAGE_MODEL = "@cf/black-forest-labs/flux-1-schnell";
+/** Image-to-image: FLUX.2 [klein] edits a member's photo from an instruction. */
+export const AI_EDIT_MODEL = "@cf/black-forest-labs/flux-2-klein-4b";
+export const ENHANCE_PROMPT = "Enhance this photo into a professional, high-quality photo for a business page: better lighting and colour, sharper detail, clean and attractive composition. Keep the same subject, products and setting. Don't add text, logos or watermarks.";
 /** Images one member may make a day, so the free allowance can't be used up by one account. */
 export const AI_IMAGES_PER_DAY = 12;
 
@@ -22,6 +25,10 @@ export async function generateImage(prompt: string): Promise<string> {
     body: JSON.stringify({ prompt: prompt.slice(0, 2000), steps: 4 }),
     signal: AbortSignal.timeout(60_000),
   });
+  return readImage(res);
+}
+
+async function readImage(res: Response): Promise<string> {
   const body = (await res.json().catch(() => null)) as { success?: boolean; result?: { image?: string }; errors?: { code?: number; message?: string }[] } | null;
   if (!res.ok || !body?.result?.image) {
     const msg = body?.errors?.[0]?.message ?? `HTTP ${res.status}`;
@@ -30,6 +37,29 @@ export async function generateImage(prompt: string): Promise<string> {
     throw new AiImageError(`Cloudflare couldn't make the image (${msg}).`);
   }
   return body.result.image;
+}
+
+/**
+ * Edits one photo (image-to-image). The photo arrives already resized by the
+ * browser (at most 1024 px); width and height keep its shape.
+ */
+export async function editImage(prompt: string, photo: Buffer, mimeType: string, width: number, height: number): Promise<string> {
+  const form = new FormData();
+  form.append("prompt", prompt.slice(0, 2000));
+  form.append("input_image_0", new Blob([new Uint8Array(photo)], { type: mimeType }), mimeType === "image/png" ? "photo.png" : "photo.jpg");
+  form.append("steps", "4");
+  form.append("width", String(width));
+  form.append("height", String(height));
+  const url = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(env.CLOUDFLARE_ACCOUNT_ID!)}/ai/run/${AI_EDIT_MODEL}`;
+  const res = await fetch(url, { method: "POST", headers: { Authorization: `Bearer ${env.CLOUDFLARE_AI_TOKEN}` }, body: form, signal: AbortSignal.timeout(90_000) });
+  return readImage(res);
+}
+
+/** Size to ask for: the photo's shape, at most 1024 px, in steps of 16 (the model's grid). */
+export function editSize(w: number, h: number) {
+  const scale = Math.min(1, 1024 / Math.max(w, h, 1));
+  const snap = (v: number) => Math.max(256, Math.round((v * scale) / 16) * 16);
+  return { width: snap(w), height: snap(h) };
 }
 
 /** Per-member daily count, in memory (it resets if the server restarts). */
