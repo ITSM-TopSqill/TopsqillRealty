@@ -229,7 +229,7 @@ export class BusinessController {
   @Post("ai-images") @ApiOperation({ summary: "Make up to 3 AI images for a business page with Cloudflare Workers AI (saves nothing)" })
   aiImages(@CurrentUser() user: AuthUser, @Body() dto: AiImagesDto) { assertSeller(user, "make business images"); return this.svc.aiImages(user.id, dto); }
 
-  @Post("ai-images/enhance") @ApiOperation({ summary: "Improve a member's own photo with AI (image-to-image, Cloudflare FLUX.2 klein); saves nothing" })
+  @Post("ai-images/enhance") @ApiOperation({ summary: "Improve a member's own photo with AI (image-to-image, Cloudflare FLUX.2 klein 9B); saves nothing" })
   enhanceImage(@CurrentUser() user: AuthUser, @Body() dto: EnhanceImageDto) { assertSeller(user, "make business images"); return this.svc.enhanceImage(user.id, dto); }
 
   @Get("stock-photo/:photoId") @ApiOperation({ summary: "One suggested stock photo's image, so the browser can add it like any upload" })

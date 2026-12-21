@@ -39,7 +39,7 @@ describe("AI images", () => {
     vi.stubGlobal("fetch", fetchMock);
     expect(await editImage("enhance it", Buffer.from("jpegbytes"), "image/jpeg", 1024, 768)).toBe("RU5I");
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toContain("/ai/run/@cf/black-forest-labs/flux-2-klein-4b");
+    expect(url).toContain("/ai/run/@cf/black-forest-labs/flux-2-klein-9b");
     const form = init.body as FormData;
     expect(form.get("prompt")).toBe("enhance it");
     expect(form.get("width")).toBe("1024");

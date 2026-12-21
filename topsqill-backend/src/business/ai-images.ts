@@ -6,9 +6,9 @@ import { env } from "../common/env";
  * here: the member's browser adds the ones they pick like any upload.
  */
 export const AI_IMAGE_MODEL = "@cf/black-forest-labs/flux-1-schnell";
-/** Image-to-image: FLUX.2 [klein] edits a member's photo from an instruction. */
-export const AI_EDIT_MODEL = "@cf/black-forest-labs/flux-2-klein-4b";
-export const ENHANCE_PROMPT = "Enhance this photo into a professional, high-quality photo for a business page: better lighting and colour, sharper detail, clean and attractive composition. Keep the same subject, products and setting. Don't add text, logos or watermarks.";
+/** Image-to-image: FLUX.2 [klein] 9B (tested best for retouching: bright, neutral, sharp, faithful) edits a member's photo from an instruction. */
+export const AI_EDIT_MODEL = "@cf/black-forest-labs/flux-2-klein-9b";
+export const ENHANCE_PROMPT = "Professional photo retouch of this exact photo: correct the exposure so it is bright and well lit, fix the white balance to clean neutral daylight colours, increase clarity and sharpness, reduce noise and grain, richer but natural colours, crisp detail, tidy the composition. Keep the same subject, layout and products exactly; do not add or remove objects, text or logos. High-end commercial photography quality.";
 /** Images one member may make a day, so the free allowance can't be used up by one account. */
 export const AI_IMAGES_PER_DAY = 12;
 

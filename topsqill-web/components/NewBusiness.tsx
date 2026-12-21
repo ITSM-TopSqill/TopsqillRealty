@@ -182,7 +182,8 @@ export function NewBusiness({ business }: { business?: ExistingBusiness } = {}) 
             title="Add photos and videos" hint="Drag files here or click to choose. Up to 11." />
           <PhotoSuggestions name={form.name} industryId={form.industryId} industryLabel={industry?.label} sector={industry?.sector}
             products={form.products} about={form.description} ask={photoAsk} room={11 - gallery.length}
-            onPick={(files) => setIncoming((x) => ({ id: (x?.id ?? 0) + 1, files }))} />
+            onPick={(files) => setIncoming((x) => ({ id: (x?.id ?? 0) + 1, files }))}
+            present={gallery.map((m) => m.name)} onRemove={(file) => setGallery((g) => g.filter((m) => m.name !== file))} />
         </section>
 
         <section className="bf-sec">
@@ -308,15 +309,29 @@ function drawCover(style: (typeof COVER_STYLES)[number], name: string, line: str
 
 type Stock = { id: number; thumb: string; alt: string; photographer: string; photographerUrl: string; pageUrl: string };
 
-function PhotoSuggestions({ name, industryId, industryLabel, sector, products, about, ask, room, onPick }: {
+function PhotoSuggestions({ name, industryId, industryLabel, sector, products, about, ask, room, onPick, present, onRemove }: {
   name: string; industryId: string; industryLabel?: string; sector?: string; products?: string; about?: string;
   /** Bumped when AI fills the form, to fetch fresh suggestions. */
   ask: number; room: number; onPick: (files: File[]) => void;
+  /** File names now in the gallery: a suggestion shows as added only while its file is still there. */
+  present: string[];
+  /** Clicking an added suggestion takes it out of the gallery again. */
+  onRemove: (fileName: string) => void;
 }) {
   const [stock, setStock] = useState<{ configured: boolean; photos: Stock[] } | null>(null);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
-  const [added, setAdded] = useState<Set<string>>(new Set());
+  // Which file each suggestion was added as. A suggestion counts as added only
+  // while that file is still in the gallery, so removing a photo there frees
+  // its tile to be picked again.
+  const [picked, setPicked] = useState<Record<string, string>>({});
+  const presentSet = useMemo(() => new Set(present), [present]);
+  const added = { has: (k: string) => !!picked[k] && presentSet.has(picked[k]) };
+  /** Adds a suggestion, or takes it out again if it's already added. Returns true when the caller should add it. */
+  function toggle(key: string) {
+    if (added.has(key)) { onRemove(picked[key]); return false; }
+    return room > 0;
+  }
   const [err, setErr] = useState("");
   const [ai, setAi] = useState<{ available: boolean; left: number; perDay: number } | null>(null);
   const [aiImgs, setAiImgs] = useState<{ key: string; url: string; prompt: string; enhanced?: boolean }[]>([]);
@@ -366,11 +381,12 @@ function PhotoSuggestions({ name, industryId, industryLabel, sector, products, a
   }
 
   async function pickAi(im: { key: string; url: string }) {
-    if (room <= 0 || added.has(im.key)) return;
+    if (!toggle(im.key)) return;
     setBusy(im.key);
     const blob = await (await fetch(im.url)).blob();
-    onPick([new File([blob], `ai-image-${im.key}.jpg`, { type: "image/jpeg" })]);
-    setAdded((s) => new Set(s).add(im.key)); setBusy(null);
+    const file = `ai-image-${im.key}-${Date.now()}.jpg`;
+    onPick([new File([blob], file, { type: "image/jpeg" })]);
+    setPicked((m) => ({ ...m, [im.key]: file })); setBusy(null);
   }
 
   const line = (industryLabel && industryId !== "other" ? industryLabel : products?.split(/[,.\n]/)[0]?.trim()) || "Now on Topsqill";
@@ -392,22 +408,24 @@ function PhotoSuggestions({ name, industryId, industryLabel, sector, products, a
   useEffect(() => { if (ask > 0) void find(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [ask]);
 
   async function pickCover(c: { key: string; name: string; url: string }) {
-    if (room <= 0 || added.has(c.key)) return;
+    if (!toggle(c.key)) return;
     setBusy(c.key);
     const blob = await (await fetch(c.url)).blob();
-    onPick([new File([blob], `${(name || "business").replace(/[^\w-]+/g, "-").toLowerCase()}-cover-${c.name.toLowerCase()}.jpg`, { type: "image/jpeg" })]);
-    setAdded((s) => new Set(s).add(c.key)); setBusy(null);
+    const file = `${(name || "business").replace(/[^\w-]+/g, "-").toLowerCase()}-cover-${c.name.toLowerCase()}-${Date.now()}.jpg`;
+    onPick([new File([blob], file, { type: "image/jpeg" })]);
+    setPicked((m) => ({ ...m, [c.key]: file })); setBusy(null);
   }
   async function pickStock(p: Stock) {
     const key = `stock-${p.id}`;
-    if (room <= 0 || added.has(key)) return;
+    if (!toggle(key)) return;
     setErr(""); setBusy(key);
     try {
       const res = await fetch(`/api/proxy/v1/business/stock-photo/${p.id}`);
       if (!res.ok) throw new Error("That photo isn't available any more.");
       const blob = await res.blob();
-      onPick([new File([blob], `photo-${p.id}.jpg`, { type: blob.type || "image/jpeg" })]);
-      setAdded((s) => new Set(s).add(key));
+      const file = `photo-${p.id}-${Date.now()}.jpg`;
+      onPick([new File([blob], file, { type: blob.type || "image/jpeg" })]);
+      setPicked((m) => ({ ...m, [key]: file }));
     } catch (e) { setErr((e as Error).message); }
     finally { setBusy(null); }
   }
@@ -417,7 +435,7 @@ function PhotoSuggestions({ name, industryId, industryLabel, sector, products, a
   return (
     <div className="bf-sugg">
       <div className="bf-sugg-h">
-        <span>✨ Suggested for your business <span style={{ fontWeight: 400, color: "var(--ink3)" }}>· click to add</span></span>
+        <span>✨ Suggested for your business <span style={{ fontWeight: 400, color: "var(--ink3)" }}>· click to add, click again to remove</span></span>
         <button type="button" className="btn btn-g sm" disabled={loading} onClick={find}>{loading ? "Finding…" : stock ? "More photos" : "Find photos"}</button>
       </div>
       <div className="bf-tiles">
