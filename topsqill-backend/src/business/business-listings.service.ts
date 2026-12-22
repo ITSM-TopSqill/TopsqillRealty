@@ -145,7 +145,12 @@ export class BusinessListingsService {
     }
     if (input.description !== undefined) patch.description = input.description?.trim().slice(0, 2000) || null;
     if (input.status === "active" && row.status !== "active") {
-      validateListingFields(row.fieldGroup as FieldGroup, { ...(row.fields ?? {}), ...(input.fields ?? {}) });
+      const merged = { ...(row.fields ?? {}), ...(input.fields ?? {}) } as Record<string, unknown>;
+      validateListingFields(row.fieldGroup as FieldGroup, merged);
+      const priced = merged.priceType === "fixed" || merged.priceType === "starting_from";
+      if (priced && (merged.priceInr === undefined || merged.priceInr === null || merged.priceInr === "")) {
+        throw new BadRequestException("Add a price: fixed and starting-from listings need an amount, or choose quote on request.");
+      }
       await this.assertHasPhoto(input.mediaIds ?? row.mediaIds ?? []);
     }
     if (input.status !== undefined) patch.status = input.status;

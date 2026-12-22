@@ -152,7 +152,7 @@ export function BusinessListingImport({ businessId, onSaved }: { businessId: str
             <button type="button" className="btn btn-g" onClick={reset}>Cancel</button>
             {preview ? (
               <button type="button" className="btn btn-ai" disabled={busy || !keep.length} onClick={save}>
-                {busy ? "Saving…" : `Save ${keep.length} as drafts`}
+                {busy ? "Saving…" : keep.length ? `Save ${keep.length} as drafts` : "Nothing new to save"}
               </button>
             ) : null}
           </div>
