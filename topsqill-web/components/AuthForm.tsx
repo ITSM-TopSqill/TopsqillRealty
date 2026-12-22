@@ -7,12 +7,14 @@ import type { AuthMethods } from "@/lib/auth-methods";
 type Mode = "signin" | "signup";
 type Channel = "email" | "phone";
 
-/** Buyer or seller is picked once, here, and can't be changed later. Sellers then say which kind. */
+/**
+ * Buyer or seller is picked once, here, and can't be changed later. Every seller
+ * is a business seller: real estate is one business sector, chosen when they
+ * set up their business, not a separate kind of account.
+ */
 const TYPES = [
   { value: "buyer", label: "Buyer", blurb: "I’m looking for products, services, businesses or property" },
-  { value: "seller", label: "Business seller", blurb: "I run a business and sell products or services" },
-  { value: "dealer", label: "Real estate dealer", blurb: "I help people buy, sell and rent property" },
-  { value: "builder", label: "Builder", blurb: "I develop real estate projects" },
+  { value: "seller", label: "Seller", blurb: "I run a business and sell products or services" },
 ] as const;
 
 /** Carries what was typed across Sign in ⇄ Sign up without putting it in the URL. */
@@ -153,17 +155,10 @@ export function AuthForm({ mode, methods, next }: { mode: Mode; methods: AuthMet
               <button type="button" role="radio" aria-checked={type === "buyer"} className={`chip ${type === "buyer" ? "on" : ""}`} onClick={() => setType("buyer")}>Buyer</button>
               <button type="button" role="radio" aria-checked={type !== "buyer"} className={`chip ${type !== "buyer" ? "on" : ""}`} onClick={() => type === "buyer" && setType("seller")}>Seller</button>
             </div>
-            <div role="radiogroup" aria-labelledby="type-label" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-              {TYPES.filter((t) => (type === "buyer" ? t.value === "buyer" : t.value !== "buyer")).map((t) => (
-                <button key={t.value} type="button" role="radio" aria-checked={type === t.value} onClick={() => setType(t.value)}
-                  className="card" style={{ padding: "10px 12px", textAlign: "left", borderWidth: 2, borderColor: type === t.value ? "var(--vio)" : "var(--line)" }}>
-                  <b style={{ fontSize: 14 }}>{t.label}</b>
-                  <div className="small muted" style={{ lineHeight: 1.3 }}>{t.blurb}</div>
-                </button>
-              ))}
-            </div>
             <p className="small muted" style={{ marginTop: 6 }}>
-              {type === "buyer" ? "Buyers post requirements and discover businesses." : "Sellers create businesses, listings and jobs, and receive enquiries."} You can’t switch later.
+              {type === "buyer"
+                ? "Buyers post requirements and discover businesses."
+                : "Sellers create businesses (any sector, real estate included), listings and jobs, and receive enquiries."} You can’t switch later.
             </p>
           </div>
         </>

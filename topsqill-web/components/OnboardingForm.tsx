@@ -6,7 +6,7 @@ import { clientApi } from "@/lib/api";
 
 const TYPES = [
   { value: "buyer", label: "Buyer", blurb: "I’m looking for products, services, businesses or property." },
-  { value: "seller", label: "Business seller", blurb: "I run a business and sell products or services." },
+  { value: "seller", label: "Seller", blurb: "I run a business and sell products or services, real estate included." },
   { value: "dealer", label: "Real estate dealer", blurb: "I help people buy, sell and rent property." },
   { value: "builder", label: "Builder", blurb: "I develop projects and work with channel partners." },
 ];
@@ -23,7 +23,11 @@ export function OnboardingForm({ name: initialName, type: initialType }: { name:
   const [step, setStep] = useState(known ? 1 : 0);
   const [type, setType] = useState(known ? initialType! : "buyer");
   // Buyer vs seller is locked at sign-up; a signed-up seller can still say which kind of seller.
-  const choices = known ? TYPES.filter((t) => (t.value === "buyer") === (initialType === "buyer")) : TYPES;
+  // New sellers are all business sellers (real estate is a business sector). Older dealer and
+  // builder accounts still see their own kind so their onboarding keeps working.
+  const legacy = initialType === "dealer" || initialType === "builder";
+  const offered = TYPES.filter((t) => (t.value !== "dealer" && t.value !== "builder") || (legacy && t.value === initialType));
+  const choices = known ? offered.filter((t) => (t.value === "buyer") === (initialType === "buyer")) : offered;
   const [name, setName] = useState(initialName === "New member" ? "" : initialName);
   const [city, setCity] = useState("Gurgaon");
   const [localities, setLocalities] = useState("");
