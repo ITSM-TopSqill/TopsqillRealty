@@ -4,8 +4,16 @@ import { useState } from "react";
 import { clientApi } from "@/lib/api";
 
 type Kind = "csv" | "excel" | "pdf";
-type Row = { row: number; name: string; description: string; fields: Record<string, unknown>; issues: string[] };
-type Preview = { group: string; total: number; ready: number; rows: Row[] };
+type Row = { row: number; name: string; description: string; fields: Record<string, unknown>; issues: string[]; duplicate?: boolean };
+type Preview = { group: string; total: number; ready: number; duplicates?: number; rows: Row[] };
+
+/** How a row's price will be saved, in words the member recognises. */
+function priceText(f: Record<string, unknown>) {
+  const amount = f.priceInr === undefined || f.priceInr === null || f.priceInr === "" ? null : Number(f.priceInr);
+  if (f.priceType === "quote_on_request" || amount === null) return "On request";
+  const formatted = `₹${amount.toLocaleString("en-IN")}`;
+  return f.priceType === "starting_from" ? `From ${formatted}` : formatted;
+}
 
 const OPTIONS: { kind: Kind | "video"; label: string; hint: string; accept?: string }[] = [
   { kind: "csv", label: "CSV", hint: "One row per listing. Headers like name, price, description.", accept: ".csv,text/csv" },
@@ -58,23 +66,24 @@ export function BusinessListingImport({ businessId, onSaved }: { businessId: str
   }
 
   async function save() {
-    const keep = rows.filter((r) => r.name.trim());
-    if (!keep.length) { setError("Keep at least one listing with a name."); return; }
+    if (!keep.length) { setError("Nothing new to save. Every row is already listed, or has no name."); return; }
     setBusy(true); setError("");
     try {
-      const out = await clientApi<{ created: number }>(`/v1/business/${businessId}/listings/import/commit`, {
+      const out = await clientApi<{ created: number; skipped: number }>(`/v1/business/${businessId}/listings/import/commit`, {
         method: "POST",
         body: { items: keep.map((r) => ({ name: r.name.trim(), description: r.description, fields: r.fields })) },
       });
-      setNote(`Saved ${out.created} ${out.created === 1 ? "listing" : "listings"} as drafts. Add photos and publish them from the list below.`);
+      setNote(`Saved ${out.created} ${out.created === 1 ? "listing" : "listings"} as drafts${out.skipped ? `, skipped ${out.skipped} already listed or unnamed` : ""}. Add photos and publish them from the list below.`);
       reset();
       onSaved();
     } catch (e) { setError((e as Error).message || "Could not save the listings."); }
     finally { setBusy(false); }
   }
 
-  const ready = rows.filter((r) => !r.issues.length).length;
-  const needsFix = rows.length - ready;
+  const keep = rows.filter((r) => r.name.trim() && !r.duplicate);
+  const duplicates = rows.filter((r) => r.duplicate).length;
+  const ready = rows.filter((r) => !r.issues.length && !r.duplicate).length;
+  const needsFix = rows.filter((r) => r.issues.length && !r.duplicate).length;
 
   return (
     <div className="card bf" style={{ marginTop: 14, boxShadow: "none" }}>
@@ -107,19 +116,23 @@ export function BusinessListingImport({ businessId, onSaved }: { businessId: str
           <div className="col" style={{ gap: 10 }}>
             <p className="small">
               <b>{rows.length}</b> {rows.length === 1 ? "listing" : "listings"} found. <b>{ready}</b> ready
-              {needsFix ? <>, <b>{needsFix}</b> need a fix (saved as drafts, fix them with Edit)</> : null}.
+              {needsFix ? <>, <b>{needsFix}</b> need a fix (saved as drafts, fix them with Edit)</> : null}
+              {duplicates ? <>, <b>{duplicates}</b> already listed (skipped)</> : null}.
               Edit a name or description below, or remove a row you don&apos;t want.
             </p>
             <div style={{ overflowX: "auto" }}>
               <table className="tbl" style={{ width: "100%", fontSize: 13 }}>
-                <thead><tr><th style={{ textAlign: "left" }}>#</th><th style={{ textAlign: "left" }}>Name</th><th style={{ textAlign: "left" }}>Description</th><th style={{ textAlign: "left" }}>Check</th><th /></tr></thead>
+                <thead><tr><th style={{ textAlign: "left" }}>#</th><th style={{ textAlign: "left" }}>Name</th><th style={{ textAlign: "left" }}>Description</th><th style={{ textAlign: "left" }}>Price</th><th style={{ textAlign: "left" }}>Check</th><th /></tr></thead>
                 <tbody>
                   {rows.map((r, i) => (
                     <tr key={`${r.row}-${i}`} style={{ borderTop: "1px solid var(--line)", verticalAlign: "top" }}>
                       <td>{r.row}</td>
                       <td style={{ minWidth: 160 }}><input aria-label={`Name for row ${r.row}`} value={r.name} onChange={(e) => patchRow(i, { name: e.target.value })} style={{ width: "100%" }} /></td>
                       <td style={{ minWidth: 220 }}><input aria-label={`Description for row ${r.row}`} value={r.description} onChange={(e) => patchRow(i, { description: e.target.value })} style={{ width: "100%" }} /></td>
-                      <td style={{ color: r.issues.length ? "var(--red)" : "var(--ink3)", minWidth: 180 }}>{r.issues.length ? r.issues.join("; ") : "Ready"}</td>
+                      <td style={{ whiteSpace: "nowrap" }}>{priceText(r.fields)}</td>
+                      <td style={{ color: r.duplicate ? "var(--ink3)" : r.issues.length ? "var(--red)" : "var(--ink3)", minWidth: 180 }}>
+                        {r.duplicate ? "Already listed, will be skipped" : r.issues.length ? r.issues.join("; ") : "Ready"}
+                      </td>
                       <td><button type="button" className="btn btn-g sm" onClick={() => setRows((rs) => rs.filter((_, j) => j !== i))}>Remove</button></td>
                     </tr>
                   ))}
@@ -138,8 +151,8 @@ export function BusinessListingImport({ businessId, onSaved }: { businessId: str
           <div className="row" style={{ gap: 8 }}>
             <button type="button" className="btn btn-g" onClick={reset}>Cancel</button>
             {preview ? (
-              <button type="button" className="btn btn-ai" disabled={busy || !rows.some((r) => r.name.trim())} onClick={save}>
-                {busy ? "Saving…" : `Save ${rows.filter((r) => r.name.trim()).length} as drafts`}
+              <button type="button" className="btn btn-ai" disabled={busy || !keep.length} onClick={save}>
+                {busy ? "Saving…" : `Save ${keep.length} as drafts`}
               </button>
             ) : null}
           </div>

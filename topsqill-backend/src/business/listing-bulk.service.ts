@@ -8,7 +8,7 @@ import { FIELD_GROUP_SCHEMAS, fieldGroupForIndustry, type FieldDef, type FieldGr
 
 export type ImportKind = "csv" | "excel" | "pdf";
 export type ImportItem = { name: string; description: string; fields: Record<string, unknown> };
-export type PreviewRow = ImportItem & { row: number; issues: string[] };
+export type PreviewRow = ImportItem & { row: number; issues: string[]; duplicate?: boolean };
 
 /** The file is sent as base64 inside a JSON body, so keep it under the body limit. */
 const MAX_BYTES = 1_200_000;
@@ -93,6 +93,12 @@ export class BusinessListingBulkService {
     return biz;
   }
 
+  /** Names of listings this business already has, lower-cased, so a re-import doesn't copy them again. */
+  private async existingNames(businessId: string) {
+    const rows = await this.read.select({ name: businessListings.name }).from(businessListings).where(eq(businessListings.businessId, businessId));
+    return new Set(rows.map((r) => r.name.trim().toLowerCase()));
+  }
+
   /** Reads the file and shows what would be created. Saves nothing. */
   async preview(userId: string, businessId: string, kind: ImportKind, data: string) {
     const biz = await this.myBusiness(userId, businessId);
@@ -141,7 +147,13 @@ export class BusinessListingBulkService {
       if (!rows.length) throw new BadRequestException("No listings could be found in this PDF. Try a CSV or Excel file instead.");
     }
     if (!rows.length) throw new BadRequestException("No listing rows were found in this file.");
-    return { group, total: rows.length, ready: rows.filter((r) => !r.issues.length).length, rows, limitedTo: MAX_ROWS };
+    const existing = await this.existingNames(biz.id);
+    rows = rows.map((r) => ({ ...r, duplicate: !!r.name && existing.has(r.name.trim().toLowerCase()) }));
+    const fresh = rows.filter((r) => !r.duplicate);
+    return {
+      group, total: rows.length, duplicates: rows.length - fresh.length,
+      ready: fresh.filter((r) => !r.issues.length).length, rows, limitedTo: MAX_ROWS,
+    };
   }
 
   /** Saves the rows the member kept, as drafts. Drafts are never public until a photo is added and they are published. */
@@ -150,7 +162,16 @@ export class BusinessListingBulkService {
     const group = fieldGroupForIndustry(biz.industryId);
     if (!Array.isArray(items) || !items.length) throw new BadRequestException("Nothing to save.");
     if (items.length > MAX_ROWS) throw new BadRequestException(`Save at most ${MAX_ROWS} listings at a time.`);
-    const values = items.map((raw, i) => {
+    const taken = await this.existingNames(biz.id);
+    let skipped = 0;
+    const kept = items.filter((raw) => {
+      const n = String((raw as Partial<ImportItem>)?.name ?? "").trim().toLowerCase();
+      if (!n || taken.has(n)) { skipped++; return false; }
+      taken.add(n);
+      return true;
+    });
+    if (!kept.length) return { created: 0, skipped, status: "draft" as const };
+    const values = kept.map((raw, i) => {
       const it = (raw ?? {}) as Partial<ImportItem>;
       const name = String(it.name ?? "").trim().slice(0, 160);
       if (!name) throw new BadRequestException(`Row ${i + 1} has no name. Give it a name, or remove the row.`);
@@ -165,6 +186,6 @@ export class BusinessListingBulkService {
       };
     });
     await this.db.insert(businessListings).values(values);
-    return { created: values.length, status: "draft" as const };
+    return { created: values.length, skipped, status: "draft" as const };
   }
 }
