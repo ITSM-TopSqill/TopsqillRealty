@@ -22,6 +22,14 @@ describe("listing import: mapping a row", () => {
     expect(bad.issues.some((i) => /not a number/.test(i))).toBe(true);
     expect(bad.issues.some((i) => /not one of/.test(i))).toBe(true);
   });
+  it("chooses a pricing type from the price when the sheet has none", () => {
+    const priced = mapRow("project_service", { name: "Site visit", "Price (INR)": "5000" });
+    expect(priced.issues).toEqual([]);
+    expect(priced.item.fields).toMatchObject({ priceInr: 5000, priceType: "fixed" });
+    const quote = mapRow("project_service", { name: "Custom build" });
+    expect(quote.issues).toEqual([]);
+    expect(quote.item.fields).toMatchObject({ priceType: "quote_on_request" });
+  });
   it("flags a row with no name", () => {
     expect(mapRow("product", { priceInr: "100", stockStatus: "in_stock" }).issues).toContain("Name is missing");
   });

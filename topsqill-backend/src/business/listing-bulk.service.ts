@@ -68,6 +68,11 @@ export function mapRow(group: FieldGroup, cells: Record<string, string>): { item
       if (!hit) issues.push(`${f.label} "${raw}" is not one of: ${f.options.join(", ")}`); else fields[f.key] = hit;
     } else fields[f.key] = raw.slice(0, 2000);
   }
+  // A "Pricing" choice (fixed, starting from, quote on request) is required but spreadsheets rarely have it.
+  // A row with a price is a fixed price; a row without one is a quote, and the preview shows the choice made.
+  if (schema.some((f) => f.key === "priceType") && !fields.priceType && !issues.some((i) => /Pricing/.test(i))) {
+    fields.priceType = fields.priceInr !== undefined ? "fixed" : "quote_on_request";
+  }
   const name = pick("name", "title", "product name", "product", "service name", "listing name", "item").slice(0, 160);
   if (!name) issues.push("Name is missing");
   const description = pick("description", "details", "about", "summary").slice(0, 2000);
