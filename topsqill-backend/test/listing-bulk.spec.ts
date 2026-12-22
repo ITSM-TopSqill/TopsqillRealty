@@ -30,6 +30,13 @@ describe("listing import: mapping a row", () => {
     expect(quote.issues).toEqual([]);
     expect(quote.item.fields).toMatchObject({ priceType: "quote_on_request" });
   });
+  it("flags a fixed or starting-from price with no amount", () => {
+    const r = mapRow("project_service", { name: "Logo design", "Pricing": "fixed", "Price (INR)": "twelve thousand" });
+    expect(r.issues.some((i) => /not a number/.test(i))).toBe(true);
+    const noAmount = mapRow("project_service", { name: "Logo design", "Pricing": "starting from" });
+    expect(noAmount.issues).toContain("A price is needed for fixed or starting-from pricing");
+    expect(mapRow("project_service", { name: "Retainer", "Pricing": "quote on request" }).issues).toEqual([]);
+  });
   it("flags a row with no name", () => {
     expect(mapRow("product", { priceInr: "100", stockStatus: "in_stock" }).issues).toContain("Name is missing");
   });

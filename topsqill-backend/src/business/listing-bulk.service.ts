@@ -73,6 +73,10 @@ export function mapRow(group: FieldGroup, cells: Record<string, string>): { item
   if (schema.some((f) => f.key === "priceType") && !fields.priceType) {
     fields.priceType = fields.priceInr !== undefined ? "fixed" : "quote_on_request";
   }
+  // A fixed or starting-from price needs an amount.
+  if ((fields.priceType === "fixed" || fields.priceType === "starting_from") && fields.priceInr === undefined && !issues.some((i) => /Price .*not a number/.test(i))) {
+    issues.push("A price is needed for fixed or starting-from pricing");
+  }
   const name = pick("name", "title", "product name", "product", "service name", "listing name", "item").slice(0, 160);
   if (!name) issues.push("Name is missing");
   const description = pick("description", "details", "about", "summary").slice(0, 2000);
@@ -103,7 +107,11 @@ export class BusinessListingBulkService {
       if (kind === "csv") table = parseCsv(bytes.toString("utf8"));
       else {
         const { default: readXlsxFile } = await import("read-excel-file/node");
-        table = (await readXlsxFile(bytes)) as unknown as string[][];
+        try {
+          table = (await readXlsxFile(bytes)) as unknown as string[][];
+        } catch {
+          throw new BadRequestException("We couldn't read this Excel file. Open it in Excel or Google Sheets, save it again as .xlsx, or export it as CSV and upload that.");
+        }
         table = table.map((r) => r.map((c) => (c == null ? "" : String(c))));
       }
       if (table.length < 2) throw new BadRequestException("The file needs a header row and at least one listing row.");
