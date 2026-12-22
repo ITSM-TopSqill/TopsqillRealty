@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { clientApi } from "@/lib/api";
 
-type Kind = "csv" | "excel" | "pdf" | "video";
+type Kind = "csv" | "excel" | "pdf" | "video" | "combined";
 type Row = { row: number; name: string; description: string; fields: Record<string, unknown>; issues: string[]; duplicate?: boolean };
 type Preview = { group: string; total: number; ready: number; duplicates?: number; rows: Row[]; note?: string };
 
@@ -15,15 +15,31 @@ function priceText(f: Record<string, unknown>) {
   return f.priceType === "starting_from" ? `From ${formatted}` : formatted;
 }
 
-const OPTIONS: { kind: Kind | "video"; label: string; hint: string; accept?: string }[] = [
+const OPTIONS: { kind: Kind; label: string; hint: string; accept?: string }[] = [
   { kind: "csv", label: "CSV", hint: "One row per listing. Headers like name, price, description.", accept: ".csv,text/csv" },
   { kind: "excel", label: "Excel", hint: "A .xlsx sheet, first sheet, one row per listing.", accept: ".xlsx" },
   { kind: "pdf", label: "PDF catalogue", hint: "AI reads the text and drafts one listing per product. Check every row.", accept: ".pdf,application/pdf" },
   { kind: "video", label: "Video", hint: "Your own short video (up to 5 minutes). Topsqill reads the speech and the pictures and drafts listings.", accept: "video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm" },
+  { kind: "combined", label: "Video + photos", hint: "A short video and up to 4 photos together. Topsqill reads both and drafts listings from them." },
 ];
 
 const MAX_FILE = 1_200_000;
 const MAX_VIDEO = 15 * 1024 * 1024;
+const MAX_COMBINED_VIDEO = 10 * 1024 * 1024;
+
+/** Shrinks a photo to 1280 px JPEG in the browser, so large phone photos fit the upload limit. */
+async function shrinkPhoto(file: File): Promise<string> {
+  let bmp: ImageBitmap;
+  try { bmp = await createImageBitmap(file); } catch { throw new Error(`"${file.name}" could not be read. Use JPG, PNG or WebP.`); }
+  const scale = Math.min(1, 1280 / Math.max(bmp.width, bmp.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(bmp.width * scale);
+  canvas.height = Math.round(bmp.height * scale);
+  canvas.getContext("2d")!.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+  const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, "image/jpeg", 0.85));
+  if (!blob) throw new Error(`"${file.name}" could not be read.`);
+  return readBase64(new File([blob], "photo.jpg", { type: "image/jpeg" }));
+}
 
 /** Reads a file as base64 (no data: prefix), for sending in a JSON body. */
 function readBase64(file: File): Promise<string> {
@@ -46,8 +62,24 @@ export function BusinessListingImport({ businessId, onSaved }: { businessId: str
   const [note, setNote] = useState("");
   const [preview, setPreview] = useState<Preview | null>(null);
   const [rows, setRows] = useState<Row[]>([]);
+  const [clip, setClip] = useState<File | null>(null);
+  const [pics, setPics] = useState<File[]>([]);
 
-  function reset() { setKind(null); setPreview(null); setRows([]); setError(""); setBusy(false); }
+  /** Reads the chosen video and/or photos together. */
+  async function readCombined() {
+    setError(""); setNote("");
+    if (clip && clip.size > MAX_COMBINED_VIDEO) { setError("That video is larger than 10 MB. Trim it, or export it at a lower quality."); return; }
+    setBusy(true);
+    try {
+      const photos = await Promise.all(pics.map(shrinkPhoto));
+      const video = clip ? await readBase64(clip) : undefined;
+      const p = await clientApi<Preview>(`/v1/business/${businessId}/listings/import/combined`, { method: "POST", body: { video, photos } });
+      setPreview(p); setRows(p.rows);
+    } catch (e) { setError((e as Error).message || "Could not read those files."); }
+    finally { setBusy(false); }
+  }
+
+  function reset() { setKind(null); setPreview(null); setRows([]); setError(""); setBusy(false); setClip(null); setPics([]); }
 
   async function onFile(k: Kind | "video", file: File | undefined) {
     if (!file) return;
@@ -110,6 +142,21 @@ export function BusinessListingImport({ businessId, onSaved }: { businessId: str
                 <div className="small muted" style={{ lineHeight: 1.3, marginTop: 4 }}>{o.hint}</div>
               </button>
             ))}
+          </div>
+        ) : !preview && kind === "combined" ? (
+          <div className="col" style={{ gap: 12 }}>
+            <p className="small">Add a short video, photos, or both. Topsqill reads what the video says and shows, and what the photos show, and drafts listings from all of it.</p>
+            <label className="small"><b>Video</b> (optional, up to 10 MB and 5 minutes)<br />
+              <input type="file" accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm" disabled={busy} onChange={(e) => setClip(e.target.files?.[0] ?? null)} />
+            </label>
+            <label className="small"><b>Photos</b> (up to 4; they are resized before they are read)<br />
+              <input type="file" accept="image/*" multiple disabled={busy} onChange={(e) => setPics(Array.from(e.target.files ?? []).slice(0, 4))} />
+            </label>
+            {busy ? <p className="small muted">Reading your video and photos. This can take a minute.</p> : null}
+            <div className="row" style={{ gap: 8 }}>
+              <button type="button" className="btn btn-g sm" onClick={reset}>Back</button>
+              <button type="button" className="btn btn-ai sm" disabled={busy || (!clip && pics.length === 0)} onClick={readCombined}>Read video and photos</button>
+            </div>
           </div>
         ) : !preview ? (
           <div className="col" style={{ gap: 8 }}>

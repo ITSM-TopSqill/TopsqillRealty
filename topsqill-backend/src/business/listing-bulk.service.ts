@@ -17,6 +17,9 @@ const MAX_ROWS = 300;
 const MAX_PDF_CHARS = 30_000;
 const MAX_VIDEO_BYTES = 15 * 1024 * 1024;
 const MAX_VIDEO_SECONDS = 300;
+const MAX_COMBINED_VIDEO_BYTES = 10 * 1024 * 1024;
+const MAX_COMBINED_PHOTOS = 4;
+const MAX_PHOTO_BYTES = 2 * 1024 * 1024;
 
 /** Lower-case, letters and digits only, so "Price (INR)" matches "price_inr" and "PRICE INR". */
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -159,17 +162,8 @@ export class BusinessListingBulkService {
     };
   }
 
-  /**
-   * Reads a short video the member made: its speech (Whisper) and four still frames, then drafts listings
-   * from both with the AI. Nothing is saved here; the member reviews the rows first.
-   */
-  async previewVideo(userId: string, businessId: string, data: string) {
-    const biz = await this.myBusiness(userId, businessId);
-    if (!speechConfigured()) throw new BadRequestException("Video import is not switched on yet. Ask us to set up the speech service.");
-    const bytes = Buffer.from(data, "base64");
-    if (!bytes.length) throw new BadRequestException("The video is empty.");
-    if (bytes.length > MAX_VIDEO_BYTES) throw new BadRequestException("That video is larger than 15 MB. Trim it, or export it at a lower quality.");
-
+  /** Speech and frames from one video: the words spoken, and four pictures spread across it. */
+  private async readVideo(bytes: Buffer): Promise<{ transcript: string; frames: Buffer[]; speechNote: string }> {
     let transcript = "";
     let speechNote = "";
     let frames: Buffer[];
@@ -190,31 +184,87 @@ export class BusinessListingBulkService {
       if (e instanceof BadRequestException) throw e;
       throw new BadRequestException("We couldn't read this video. Use an MP4 or MOV file under 5 minutes.");
     }
+    return { transcript, frames, speechNote };
+  }
 
-    const labels = FIELD_GROUP_SCHEMAS[fieldGroupForIndustry(biz.industryId)].map((f) => `"${f.key}" (${f.label}${f.options ? `; one of ${f.options.join(", ")}` : ""})`).join("; ");
-    const prompt = `These pictures are four frames from a short video a business made about what it sells, and the words spoken in it (a transcript, which may be imperfect; it may be empty). List every distinct product or service that the video clearly shows or names. Use the transcript for names and prices, and the pictures for what they look like. Never invent a price: if the video does not say it, leave it out. Descriptions are for buyers: describe the product or service only, and never mention the video, the frames, the pictures, a test pattern, or the transcript. Return JSON {"items":[{"name":string,"description":string,"fields":{...}}]}. Fields use these keys: ${labels}.\n\nTRANSCRIPT:\n${transcript.slice(0, MAX_PDF_CHARS) || "(none)"}`;
-    const images = frames.map((f) => ({ base64: f.toString("base64"), mediaType: "image/jpeg" as const }));
+  /** Drafts listings from pictures and spoken words together, with the AI. Nothing is saved here. */
+  private async draftFromMedia(userId: string, biz: typeof businesses.$inferSelect, src: { transcript: string; pictures: Buffer[] }, note: string) {
+    const group = fieldGroupForIndustry(biz.industryId);
+    const labels = FIELD_GROUP_SCHEMAS[group].map((f) => `"${f.key}" (${f.label}${f.options ? `; one of ${f.options.join(", ")}` : ""})`).join("; ");
+    const prompt = `Sources for a business's listings: the pictures below (photos the business provided, and/or frames from its video), and the words spoken in its video (a transcript, which may be imperfect; it may be empty). List every distinct product or service that the sources clearly show or name. Use the transcript for names and prices, and the pictures for what they look like and any price tag or label they show. Never invent a price: if no source says it, leave it out. Descriptions are for buyers: describe the product or service only, and never mention the video, the frames, the pictures, a test pattern, or the transcript. Return JSON {"items":[{"name":string,"description":string,"fields":{...}}]}. Fields use these keys: ${labels}.\n\nTRANSCRIPT:\n${src.transcript.slice(0, MAX_PDF_CHARS) || "(none)"}`;
+    const images = src.pictures.map((f) => ({ base64: f.toString("base64"), mediaType: "image/jpeg" as const }));
     const { data: out } = await this.claude.json<{ items: { name?: string; description?: string; fields?: Record<string, unknown> }[] }>(
       prompt, () => ({ items: [] }), { userId, feature: "business-listing-import", maxTokens: 4000, images });
     const rows: PreviewRow[] = (out.items ?? []).slice(0, MAX_ROWS).map((it, i) => {
       const cells: Record<string, string> = { name: String(it.name ?? ""), description: String(it.description ?? "") };
       for (const [k, v] of Object.entries(it.fields ?? {})) cells[k] = v == null ? "" : String(v);
-      const { item, issues } = mapRow(fieldGroupForIndustry(biz.industryId), cells);
+      const { item, issues } = mapRow(group, cells);
       return { row: i + 1, ...item, issues };
     });
     if (!rows.length) {
-      throw new BadRequestException(speechNote
-        ? `No listings could be found in this video. ${speechNote} Try again, or upload a CSV or PDF instead.`
-        : "No listings could be found in this video. Try a clearer video that names the products.");
+      throw new BadRequestException(note.includes("could not be read")
+        ? `No listings could be found. ${note} Try again, or upload a CSV or PDF instead.`
+        : "No listings could be found. Try clearer pictures, or a video that names the products.");
     }
     const existing = await this.existingNames(biz.id);
     const marked = rows.map((r) => ({ ...r, duplicate: !!r.name && existing.has(r.name.trim().toLowerCase()) }));
     const fresh = marked.filter((r) => !r.duplicate);
-    const note = [`Read ${frames.length} frames${transcript ? ` and ${transcript.split(/\s+/).length} words of speech` : " (no speech found)"}.`, speechNote].filter(Boolean).join(" ");
     return {
-      group: fieldGroupForIndustry(biz.industryId), total: marked.length, duplicates: marked.length - fresh.length,
+      group, total: marked.length, duplicates: marked.length - fresh.length,
       ready: fresh.filter((r) => !r.issues.length).length, rows: marked, limitedTo: MAX_ROWS, note,
     };
+  }
+
+  /** A short video the member made: its speech and four still frames become draft listings. */
+  async previewVideo(userId: string, businessId: string, data: string) {
+    const biz = await this.myBusiness(userId, businessId);
+    if (!speechConfigured()) throw new BadRequestException("Video import is not switched on yet. Ask us to set up the speech service.");
+    const bytes = Buffer.from(data, "base64");
+    if (!bytes.length) throw new BadRequestException("The video is empty.");
+    if (bytes.length > MAX_VIDEO_BYTES) throw new BadRequestException("That video is larger than 15 MB. Trim it, or export it at a lower quality.");
+    const v = await this.readVideo(bytes);
+    const note = [`Read ${v.frames.length} frames${v.transcript ? ` and ${v.transcript.split(/\s+/).length} words of speech` : " (no speech found)"}.`, v.speechNote].filter(Boolean).join(" ");
+    return this.draftFromMedia(userId, biz, { transcript: v.transcript, pictures: v.frames }, note);
+  }
+
+  /**
+   * A video and photos together: the photos are shown to the AI as they are, the video adds its speech
+   * and frames, and the listings draw on both. Photos are resized here before they go to the AI.
+   */
+  async previewCombined(userId: string, businessId: string, input: { video?: string; photos: string[] }) {
+    const biz = await this.myBusiness(userId, businessId);
+    const photos = input.photos ?? [];
+    if (!photos.length && !input.video) throw new BadRequestException("Add a video, photos, or both.");
+    if (photos.length > MAX_COMBINED_PHOTOS) throw new BadRequestException(`Add at most ${MAX_COMBINED_PHOTOS} photos.`);
+    const sharp = (await import("sharp")).default;
+    const pictures: Buffer[] = [];
+    for (const data of photos) {
+      const raw = Buffer.from(data, "base64");
+      if (!raw.length) continue;
+      if (raw.length > MAX_PHOTO_BYTES) throw new BadRequestException("One of the photos is larger than 2 MB. Use a smaller photo, or pick it again.");
+      try {
+        pictures.push(await sharp(raw).rotate().resize({ width: 1280, height: 1280, fit: "inside", withoutEnlargement: true }).jpeg({ quality: 82 }).toBuffer());
+      } catch {
+        throw new BadRequestException("One of the photos could not be read. Use JPG, PNG or WebP.");
+      }
+    }
+    const notes: string[] = [];
+    const photoCount = pictures.length;
+    let transcript = "";
+    if (input.video) {
+      if (!speechConfigured()) throw new BadRequestException("Video import is not switched on yet. Ask us to set up the speech service.");
+      const bytes = Buffer.from(input.video, "base64");
+      if (bytes.length > MAX_COMBINED_VIDEO_BYTES) throw new BadRequestException("That video is larger than 10 MB. Trim it, or export it at a lower quality.");
+      const v = await this.readVideo(bytes);
+      transcript = v.transcript;
+      pictures.push(...v.frames);
+      notes.push(`from the video: ${v.frames.length} frames${transcript ? ` and ${transcript.split(/\s+/).length} words of speech` : " (no speech found)"}`);
+      if (v.speechNote) notes.push(v.speechNote);
+    }
+    if (pictures.length === 0) throw new BadRequestException("Those photos could not be read. Use JPG, PNG or WebP.");
+    if (photoCount) notes.unshift(`${photoCount} photo${photoCount === 1 ? "" : "s"}`);
+    const note = `Read ${notes.join(", ")}.`;
+    return this.draftFromMedia(userId, biz, { transcript, pictures }, note);
   }
 
   /** Saves the rows the member kept, as drafts. Drafts are never public until a photo is added and they are published. */

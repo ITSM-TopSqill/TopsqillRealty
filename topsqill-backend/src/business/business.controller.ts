@@ -145,6 +145,13 @@ class ImportVideoDto {
   @IsString() @MaxLength(21_000_000) data: string;
 }
 
+class ImportCombinedDto {
+  /** Optional video, base64 encoded (up to 10 MB before encoding). */
+  @IsOptional() @IsString() @MaxLength(14_000_000) video?: string;
+  /** Up to four photos, base64 encoded, each under 2 MB before encoding. */
+  @IsArray() @ArrayMaxSize(4) @IsString({ each: true }) @MaxLength(2_800_000, { each: true }) photos: string[];
+}
+
 class ImportCommitDto {
   @IsArray() @ArrayMaxSize(300) items: Record<string, unknown>[];
 }
@@ -341,6 +348,9 @@ export class BusinessController {
 
   @Post(":id/listings/import/video") @ApiOperation({ summary: "Read a short video's speech and frames and show the listings it would create (nothing is saved)" })
   previewVideoImport(@CurrentUser() user: AuthUser, @Param("id") id: string, @Body() dto: ImportVideoDto) { assertSeller(user, "import listings"); return this.bulk.previewVideo(user.id, id, dto.data); }
+
+  @Post(":id/listings/import/combined") @ApiOperation({ summary: "Read a video and/or photos together and show the listings they would create (nothing is saved)" })
+  previewCombinedImport(@CurrentUser() user: AuthUser, @Param("id") id: string, @Body() dto: ImportCombinedDto) { assertSeller(user, "import listings"); return this.bulk.previewCombined(user.id, id, { video: dto.video, photos: dto.photos }); }
 
   @Post(":id/listings/import/commit") @ApiOperation({ summary: "Save the reviewed import rows as draft listings" })
   commitImport(@CurrentUser() user: AuthUser, @Param("id") id: string, @Body() dto: ImportCommitDto) { assertSeller(user, "import listings"); return this.bulk.commit(user.id, id, dto.items); }
