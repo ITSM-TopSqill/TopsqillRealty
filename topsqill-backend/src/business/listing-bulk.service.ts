@@ -248,9 +248,10 @@ export class BusinessListingBulkService {
         throw new BadRequestException("One of the photos could not be read. Use JPG, PNG or WebP.");
       }
     }
-    const notes: string[] = [];
     const photoCount = pictures.length;
     let transcript = "";
+    let videoPart = "";
+    let speechNote = "";
     if (input.video) {
       if (!speechConfigured()) throw new BadRequestException("Video import is not switched on yet. Ask us to set up the speech service.");
       const bytes = Buffer.from(input.video, "base64");
@@ -258,12 +259,12 @@ export class BusinessListingBulkService {
       const v = await this.readVideo(bytes);
       transcript = v.transcript;
       pictures.push(...v.frames);
-      notes.push(`from the video: ${v.frames.length} frames${transcript ? ` and ${transcript.split(/\s+/).length} words of speech` : " (no speech found)"}`);
-      if (v.speechNote) notes.push(v.speechNote);
+      videoPart = `the video: ${v.frames.length} frames${transcript ? ` and ${transcript.split(/\s+/).length} words of speech` : " (no speech found)"}`;
+      speechNote = v.speechNote;
     }
     if (pictures.length === 0) throw new BadRequestException("Those photos could not be read. Use JPG, PNG or WebP.");
-    if (photoCount) notes.unshift(`${photoCount} photo${photoCount === 1 ? "" : "s"}`);
-    const note = `Read ${notes.join(", ")}.`;
+    const parts = [photoCount ? `${photoCount} photo${photoCount === 1 ? "" : "s"}` : "", videoPart].filter(Boolean);
+    const note = [parts.length ? `Read ${parts.join(", and ")}.` : "", speechNote].filter(Boolean).join(" ");
     return this.draftFromMedia(userId, biz, { transcript, pictures }, note);
   }
 
