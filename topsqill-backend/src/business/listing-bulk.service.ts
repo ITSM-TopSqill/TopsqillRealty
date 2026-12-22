@@ -202,7 +202,11 @@ export class BusinessListingBulkService {
       const { item, issues } = mapRow(fieldGroupForIndustry(biz.industryId), cells);
       return { row: i + 1, ...item, issues };
     });
-    if (!rows.length) throw new BadRequestException("No listings could be found in this video. Try a clearer video that names the products.");
+    if (!rows.length) {
+      throw new BadRequestException(speechNote
+        ? `No listings could be found in this video. ${speechNote} Try again, or upload a CSV or PDF instead.`
+        : "No listings could be found in this video. Try a clearer video that names the products.");
+    }
     const existing = await this.existingNames(biz.id);
     const marked = rows.map((r) => ({ ...r, duplicate: !!r.name && existing.has(r.name.trim().toLowerCase()) }));
     const fresh = marked.filter((r) => !r.duplicate);

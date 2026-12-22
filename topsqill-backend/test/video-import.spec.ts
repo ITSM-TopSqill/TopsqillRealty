@@ -56,7 +56,8 @@ describe("video import: speech step", () => {
     expect(text).toBe("Air Max trainer, two thousand rupees");
     const [url, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
     expect(url).toMatch(/\/ai\/run\/@cf\/openai\/whisper$/);
-    expect(JSON.parse(String(init.body)).audio).toBe(Buffer.from("mp3-bytes").toString("base64"));
+    expect((init.headers as Record<string, string>)["content-type"]).toBe("audio/mpeg");
+    expect(Buffer.from(init.body as Buffer).toString()).toBe("mp3-bytes");
   });
 
   it("throws when the speech service refuses", async () => {

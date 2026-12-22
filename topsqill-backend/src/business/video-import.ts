@@ -54,8 +54,8 @@ export async function transcribe(mp3: Buffer): Promise<string> {
   const url = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(env.CLOUDFLARE_ACCOUNT_ID!)}/ai/run/@cf/openai/whisper`;
   const res = await fetch(url, {
     method: "POST",
-    headers: { Authorization: `Bearer ${env.CLOUDFLARE_AI_TOKEN}`, "content-type": "application/json" },
-    body: JSON.stringify({ audio: mp3.toString("base64") }),
+    headers: { Authorization: `Bearer ${env.CLOUDFLARE_AI_TOKEN}`, "content-type": "audio/mpeg" },
+    body: mp3,
     signal: AbortSignal.timeout(120_000),
   });
   if (!res.ok) throw new Error(`speech ${res.status}`);
