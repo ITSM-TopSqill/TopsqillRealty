@@ -1,0 +1,150 @@
+"use client";
+
+import { useState } from "react";
+import { clientApi } from "@/lib/api";
+
+type Kind = "csv" | "excel" | "pdf";
+type Row = { row: number; name: string; description: string; fields: Record<string, unknown>; issues: string[] };
+type Preview = { group: string; total: number; ready: number; rows: Row[] };
+
+const OPTIONS: { kind: Kind | "video"; label: string; hint: string; accept?: string }[] = [
+  { kind: "csv", label: "CSV", hint: "One row per listing. Headers like name, price, description.", accept: ".csv,text/csv" },
+  { kind: "excel", label: "Excel", hint: "A .xlsx sheet, first sheet, one row per listing.", accept: ".xlsx" },
+  { kind: "pdf", label: "PDF catalogue", hint: "AI reads the text and drafts one listing per product. Check every row.", accept: ".pdf,application/pdf" },
+  { kind: "video", label: "Video", hint: "Coming next: turns your own video into a draft listing." },
+];
+
+const MAX_FILE = 1_200_000;
+
+/** Reads a file as base64 (no data: prefix), for sending in a JSON body. */
+function readBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result).split(",")[1] ?? "");
+    r.onerror = () => reject(new Error("Could not read that file."));
+    r.readAsDataURL(file);
+  });
+}
+
+/**
+ * Bring listings in from a file: pick the kind, check the preview, fix or remove rows,
+ * then save the kept rows as drafts. Nothing goes live until a photo is added and it is published.
+ */
+export function BusinessListingImport({ businessId, onSaved }: { businessId: string; onSaved: () => void }) {
+  const [kind, setKind] = useState<Kind | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [note, setNote] = useState("");
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [rows, setRows] = useState<Row[]>([]);
+
+  function reset() { setKind(null); setPreview(null); setRows([]); setError(""); setBusy(false); }
+
+  async function onFile(k: Kind, file: File | undefined) {
+    if (!file) return;
+    setError(""); setNote("");
+    if (file.size > MAX_FILE) { setError("That file is larger than 1 MB. Split it into smaller files, or remove images from it."); return; }
+    setBusy(true);
+    try {
+      const data = await readBase64(file);
+      const p = await clientApi<Preview>(`/v1/business/${businessId}/listings/import/preview`, { method: "POST", body: { kind: k, data } });
+      setPreview(p); setRows(p.rows);
+    } catch (e) { setError((e as Error).message || "Could not read that file."); }
+    finally { setBusy(false); }
+  }
+
+  function patchRow(i: number, patch: Partial<Row>) {
+    setRows((rs) => rs.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  }
+
+  async function save() {
+    const keep = rows.filter((r) => r.name.trim());
+    if (!keep.length) { setError("Keep at least one listing with a name."); return; }
+    setBusy(true); setError("");
+    try {
+      const out = await clientApi<{ created: number }>(`/v1/business/${businessId}/listings/import/commit`, {
+        method: "POST",
+        body: { items: keep.map((r) => ({ name: r.name.trim(), description: r.description, fields: r.fields })) },
+      });
+      setNote(`Saved ${out.created} ${out.created === 1 ? "listing" : "listings"} as drafts. Add photos and publish them from the list below.`);
+      reset();
+      onSaved();
+    } catch (e) { setError((e as Error).message || "Could not save the listings."); }
+    finally { setBusy(false); }
+  }
+
+  const ready = rows.filter((r) => !r.issues.length).length;
+  const needsFix = rows.length - ready;
+
+  return (
+    <div className="card bf" style={{ marginTop: 14, boxShadow: "none" }}>
+      <div className="bf-head">
+        <div>
+          <h2>Import listings</h2>
+          <p>Bring a whole catalogue in at once. You check every row first, and the listings are saved as drafts.</p>
+        </div>
+      </div>
+      <div className="bf-body">
+        {!kind ? (
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 10 }}>
+            {OPTIONS.map((o) => (
+              <button key={o.kind} type="button" disabled={o.kind === "video"} onClick={() => setKind(o.kind as Kind)} className="card"
+                style={{ padding: "12px 14px", textAlign: "left", boxShadow: "none", opacity: o.kind === "video" ? 0.55 : 1, cursor: o.kind === "video" ? "not-allowed" : "pointer" }}>
+                <b style={{ fontSize: 14 }}>{o.label}</b>
+                <div className="small muted" style={{ lineHeight: 1.3, marginTop: 4 }}>{o.hint}</div>
+              </button>
+            ))}
+          </div>
+        ) : !preview ? (
+          <div className="col" style={{ gap: 8 }}>
+            <p className="small"><b>{OPTIONS.find((o) => o.kind === kind)?.label}</b> file, up to 1 MB.</p>
+            <input type="file" accept={OPTIONS.find((o) => o.kind === kind)?.accept} disabled={busy}
+              onChange={(e) => onFile(kind, e.target.files?.[0])} />
+            {busy ? <p className="small muted">Reading the file…</p> : null}
+            <div><button type="button" className="btn btn-g sm" onClick={reset}>Back</button></div>
+          </div>
+        ) : (
+          <div className="col" style={{ gap: 10 }}>
+            <p className="small">
+              <b>{rows.length}</b> {rows.length === 1 ? "listing" : "listings"} found. <b>{ready}</b> ready
+              {needsFix ? <>, <b>{needsFix}</b> need a fix (saved as drafts, fix them with Edit)</> : null}.
+              Edit a name or description below, or remove a row you don&apos;t want.
+            </p>
+            <div style={{ overflowX: "auto" }}>
+              <table className="tbl" style={{ width: "100%", fontSize: 13 }}>
+                <thead><tr><th style={{ textAlign: "left" }}>#</th><th style={{ textAlign: "left" }}>Name</th><th style={{ textAlign: "left" }}>Description</th><th style={{ textAlign: "left" }}>Check</th><th /></tr></thead>
+                <tbody>
+                  {rows.map((r, i) => (
+                    <tr key={`${r.row}-${i}`} style={{ borderTop: "1px solid var(--line)", verticalAlign: "top" }}>
+                      <td>{r.row}</td>
+                      <td style={{ minWidth: 160 }}><input aria-label={`Name for row ${r.row}`} value={r.name} onChange={(e) => patchRow(i, { name: e.target.value })} style={{ width: "100%" }} /></td>
+                      <td style={{ minWidth: 220 }}><input aria-label={`Description for row ${r.row}`} value={r.description} onChange={(e) => patchRow(i, { description: e.target.value })} style={{ width: "100%" }} /></td>
+                      <td style={{ color: r.issues.length ? "var(--red)" : "var(--ink3)", minWidth: 180 }}>{r.issues.length ? r.issues.join("; ") : "Ready"}</td>
+                      <td><button type="button" className="btn btn-g sm" onClick={() => setRows((rs) => rs.filter((_, j) => j !== i))}>Remove</button></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {rows.length >= 300 ? <p className="small muted">Only the first 300 rows are read. Import the rest from a second file.</p> : null}
+          </div>
+        )}
+        {error ? <p className="small" style={{ color: "var(--red)", marginTop: 10 }}>{error}</p> : null}
+        {note ? <p className="small" style={{ color: "var(--green, #15803d)", marginTop: 10 }}>{note}</p> : null}
+      </div>
+      {kind ? (
+        <div className="bf-bar">
+          <span className="small muted">{preview ? "Nothing is published. Drafts need a photo before they can go live." : ""}</span>
+          <div className="row" style={{ gap: 8 }}>
+            <button type="button" className="btn btn-g" onClick={reset}>Cancel</button>
+            {preview ? (
+              <button type="button" className="btn btn-ai" disabled={busy || !rows.some((r) => r.name.trim())} onClick={save}>
+                {busy ? "Saving…" : `Save ${rows.filter((r) => r.name.trim()).length} as drafts`}
+              </button>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}

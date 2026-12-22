@@ -7,6 +7,7 @@ import { BusinessService } from "./business.service";
 import { GenericCampaignsService } from "./generic-campaigns.service";
 import { BusinessListingsService } from "./business-listings.service";
 import { BusinessRequirementsService } from "./business-requirements.service";
+import { BusinessListingBulkService } from "./listing-bulk.service";
 import { stockPhotoBytes } from "./stock-photos";
 import { INDUSTRIES, type Sector } from "./industries";
 import { CurrentUser, AuthUser, Public } from "../auth/public.decorator";
@@ -133,6 +134,16 @@ class CreateBusinessListingDto {
   @IsOptional() @IsArray() @ArrayMaxSize(10) @IsString({ each: true }) mediaIds?: string[];
 }
 
+class ImportPreviewDto {
+  @IsIn(["csv", "excel", "pdf"]) kind: "csv" | "excel" | "pdf";
+  /** The file's bytes, base64 encoded (about 1 MB at most). */
+  @IsString() @MaxLength(1_700_000) data: string;
+}
+
+class ImportCommitDto {
+  @IsArray() @ArrayMaxSize(300) items: Record<string, unknown>[];
+}
+
 class UpdateBusinessListingDto {
   @IsOptional() @IsString() @MaxLength(160) name?: string;
   @IsOptional() @IsString() @MaxLength(2000) description?: string;
@@ -196,7 +207,7 @@ class BrochureDto {
 export class BusinessController {
   constructor(
     private readonly svc: BusinessService, private readonly campaigns: GenericCampaignsService,
-    private readonly listings: BusinessListingsService, private readonly requirements: BusinessRequirementsService,
+    private readonly listings: BusinessListingsService, private readonly requirements: BusinessRequirementsService, private readonly bulk: BusinessListingBulkService,
   ) {}
 
   @Get("industries") @ApiOperation({ summary: "The universal industry taxonomy, grouped by sector" })
@@ -319,6 +330,12 @@ export class BusinessController {
 
   @Post("listings") @ApiOperation({ summary: "Create a structured listing for a business - the field shape is fixed by the business's industry" })
   createListing(@CurrentUser() user: AuthUser, @Body() dto: CreateBusinessListingDto) { assertSeller(user, "create a listing"); return this.listings.create(user.id, dto); }
+
+  @Post(":id/listings/import/preview") @ApiOperation({ summary: "Read a CSV, Excel or PDF catalogue and show the listings it would create (nothing is saved)" })
+  previewImport(@CurrentUser() user: AuthUser, @Param("id") id: string, @Body() dto: ImportPreviewDto) { assertSeller(user, "import listings"); return this.bulk.preview(user.id, id, dto.kind, dto.data); }
+
+  @Post(":id/listings/import/commit") @ApiOperation({ summary: "Save the reviewed import rows as draft listings" })
+  commitImport(@CurrentUser() user: AuthUser, @Param("id") id: string, @Body() dto: ImportCommitDto) { assertSeller(user, "import listings"); return this.bulk.commit(user.id, id, dto.items); }
 
   @Get("listings/:listingId")
   getListing(@CurrentUser() user: AuthUser, @Param("listingId") listingId: string) { return this.listings.get(user.id, listingId); }

@@ -1,0 +1,157 @@
+import { Injectable, Inject, NotFoundException, BadRequestException } from "@nestjs/common";
+import { and, eq } from "drizzle-orm";
+import { DB, DB_READ, type Database } from "../db/db.module";
+import { businesses, businessListings } from "../db/schema";
+import { newId } from "../common/ids";
+import { ClaudeService } from "../ai/claude.service";
+import { FIELD_GROUP_SCHEMAS, fieldGroupForIndustry, type FieldDef, type FieldGroup } from "./listing-fields";
+
+export type ImportKind = "csv" | "excel" | "pdf";
+export type ImportItem = { name: string; description: string; fields: Record<string, unknown> };
+export type PreviewRow = ImportItem & { row: number; issues: string[] };
+
+/** The file is sent as base64 inside a JSON body, so keep it under the body limit. */
+const MAX_BYTES = 1_200_000;
+const MAX_ROWS = 300;
+const MAX_PDF_CHARS = 30_000;
+
+/** Lower-case, letters and digits only, so "Price (INR)" matches "price_inr" and "PRICE INR". */
+const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+
+/** Parses CSV text into rows of cells. Handles quoted cells, commas and new lines inside quotes. */
+export function parseCsv(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [], cell = "", q = false;
+  const t = text.replace(/^\uFEFF/, "");
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (q) {
+      if (c === '"' && t[i + 1] === '"') { cell += '"'; i++; }
+      else if (c === '"') q = false;
+      else cell += c;
+    } else if (c === '"') q = true;
+    else if (c === ",") { row.push(cell); cell = ""; }
+    else if (c === "\n" || c === "\r") {
+      if (c === "\r" && t[i + 1] === "\n") i++;
+      row.push(cell); cell = "";
+      if (row.some((v) => v.trim())) rows.push(row);
+      row = [];
+    } else cell += c;
+  }
+  row.push(cell);
+  if (row.some((v) => v.trim())) rows.push(row);
+  return rows;
+}
+
+function toNumber(raw: string): number | null {
+  const n = Number(raw.replace(/[₹,\s]/g, "").replace(/^rs\.?/i, ""));
+  return raw.trim() && Number.isFinite(n) ? n : null;
+}
+
+/** Turns one spreadsheet/PDF row (header -> cell text) into a listing draft, and says what still needs fixing. */
+export function mapRow(group: FieldGroup, cells: Record<string, string>): { item: ImportItem; issues: string[] } {
+  const byKey = new Map<string, string>();
+  for (const [h, v] of Object.entries(cells)) byKey.set(norm(h), (v ?? "").toString().trim());
+  const pick = (...names: string[]) => { for (const n of names) { const v = byKey.get(norm(n)); if (v) return v; } return ""; };
+
+  const schema: FieldDef[] = FIELD_GROUP_SCHEMAS[group];
+  const issues: string[] = [];
+  const fields: Record<string, unknown> = {};
+  for (const f of schema) {
+    const raw = pick(f.key, f.label.replace(/\(.*?\)/g, "").trim());
+    if (!raw) { if (f.required) issues.push(`${f.label} is missing`); continue; }
+    if (f.type === "number") {
+      const n = toNumber(raw);
+      if (n === null) issues.push(`${f.label} is not a number ("${raw}")`); else fields[f.key] = n;
+    } else if (f.type === "select" && f.options?.length) {
+      const hit = f.options.find((o) => norm(o) === norm(raw) || norm(o.replace(/_/g, " ")) === norm(raw));
+      if (!hit) issues.push(`${f.label} "${raw}" is not one of: ${f.options.join(", ")}`); else fields[f.key] = hit;
+    } else fields[f.key] = raw.slice(0, 2000);
+  }
+  const name = pick("name", "title", "product name", "product", "service name", "listing name", "item").slice(0, 160);
+  if (!name) issues.push("Name is missing");
+  const description = pick("description", "details", "about", "summary").slice(0, 2000);
+  return { item: { name, description, fields }, issues };
+}
+
+@Injectable()
+export class BusinessListingBulkService {
+  constructor(@Inject(DB) private readonly db: Database, @Inject(DB_READ) private readonly read: Database, private readonly claude: ClaudeService) {}
+
+  private async myBusiness(userId: string, businessId: string) {
+    const [biz] = await this.read.select().from(businesses).where(and(eq(businesses.id, businessId), eq(businesses.ownerId, userId))).limit(1);
+    if (!biz) throw new NotFoundException("That business profile could not be found.");
+    return biz;
+  }
+
+  /** Reads the file and shows what would be created. Saves nothing. */
+  async preview(userId: string, businessId: string, kind: ImportKind, data: string) {
+    const biz = await this.myBusiness(userId, businessId);
+    const group = fieldGroupForIndustry(biz.industryId);
+    const bytes = Buffer.from(data, "base64");
+    if (!bytes.length) throw new BadRequestException("The file is empty.");
+    if (bytes.length > MAX_BYTES) throw new BadRequestException("That file is larger than 1 MB. Split it into smaller files, or remove images from it.");
+
+    let rows: PreviewRow[] = [];
+    if (kind === "csv" || kind === "excel") {
+      let table: string[][];
+      if (kind === "csv") table = parseCsv(bytes.toString("utf8"));
+      else {
+        const { default: readXlsxFile } = await import("read-excel-file/node");
+        table = (await readXlsxFile(bytes)) as unknown as string[][];
+        table = table.map((r) => r.map((c) => (c == null ? "" : String(c))));
+      }
+      if (table.length < 2) throw new BadRequestException("The file needs a header row and at least one listing row.");
+      const headers = table[0].map((h) => h.trim());
+      rows = table.slice(1, MAX_ROWS + 1).map((cells, i) => {
+        const obj: Record<string, string> = {};
+        headers.forEach((h, j) => { if (h) obj[h] = cells[j] ?? ""; });
+        const { item, issues } = mapRow(group, obj);
+        return { row: i + 2, ...item, issues };
+      });
+    } else {
+      const { extractText, getDocumentProxy } = await import("unpdf");
+      const pdf = await getDocumentProxy(new Uint8Array(bytes));
+      const { text } = await extractText(pdf, { mergePages: true });
+      const body = String(text ?? "").slice(0, MAX_PDF_CHARS);
+      if (body.trim().length < 20) throw new BadRequestException("No readable text in this PDF. A scanned PDF needs to be typed or exported as text first.");
+      const labels = FIELD_GROUP_SCHEMAS[group].map((f) => `"${f.key}" (${f.label}${f.options ? `; one of ${f.options.join(", ")}` : ""})`).join("; ");
+      const prompt = `Extract every product or service listed in this catalogue text. Return JSON {"items":[{"name":string,"description":string,"fields":{...}}]}. Fields use these keys: ${labels}. Use only what the text says; leave a field out if it is not stated. Prices are plain numbers in INR. Do not invent anything.\n\nTEXT:\n${body}`;
+      const { data: out } = await this.claude.json<{ items: { name?: string; description?: string; fields?: Record<string, unknown> }[] }>(
+        prompt, () => ({ items: [] }), { userId, feature: "business-listing-import", maxTokens: 4000 });
+      rows = (out.items ?? []).slice(0, MAX_ROWS).map((it, i) => {
+        const cells: Record<string, string> = { name: String(it.name ?? ""), description: String(it.description ?? "") };
+        for (const [k, v] of Object.entries(it.fields ?? {})) cells[k] = v == null ? "" : String(v);
+        const { item, issues } = mapRow(group, cells);
+        return { row: i + 1, ...item, issues };
+      });
+      if (!rows.length) throw new BadRequestException("No listings could be found in this PDF. Try a CSV or Excel file instead.");
+    }
+    if (!rows.length) throw new BadRequestException("No listing rows were found in this file.");
+    return { group, total: rows.length, ready: rows.filter((r) => !r.issues.length).length, rows, limitedTo: MAX_ROWS };
+  }
+
+  /** Saves the rows the member kept, as drafts. Drafts are never public until a photo is added and they are published. */
+  async commit(userId: string, businessId: string, items: unknown[]) {
+    const biz = await this.myBusiness(userId, businessId);
+    const group = fieldGroupForIndustry(biz.industryId);
+    if (!Array.isArray(items) || !items.length) throw new BadRequestException("Nothing to save.");
+    if (items.length > MAX_ROWS) throw new BadRequestException(`Save at most ${MAX_ROWS} listings at a time.`);
+    const values = items.map((raw, i) => {
+      const it = (raw ?? {}) as Partial<ImportItem>;
+      const name = String(it.name ?? "").trim().slice(0, 160);
+      if (!name) throw new BadRequestException(`Row ${i + 1} has no name. Give it a name, or remove the row.`);
+      const fields = it.fields && typeof it.fields === "object" ? it.fields : {};
+      const schema = FIELD_GROUP_SCHEMAS[group];
+      const clean: Record<string, unknown> = {};
+      for (const f of schema) if (fields[f.key] !== undefined && fields[f.key] !== "") clean[f.key] = fields[f.key];
+      return {
+        id: newId(), businessId: biz.id, ownerId: userId, name, fieldGroup: group,
+        fields: clean as never, description: String(it.description ?? "").trim().slice(0, 2000) || null,
+        mediaIds: [] as string[], status: "draft",
+      };
+    });
+    await this.db.insert(businessListings).values(values);
+    return { created: values.length, status: "draft" as const };
+  }
+}

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { clientApi } from "@/lib/api";
 import { MediaUploader, type UploadedItem } from "./MediaUploader";
 import { PhotoSuggestions } from "./PhotoSuggestions";
+import { BusinessListingImport } from "./BusinessListingImport";
 import { imageUrl } from "@/lib/format";
 import type { Media } from "@/lib/types";
 
@@ -27,6 +28,7 @@ export function BusinessListingsPanel({ businessId }: { businessId: string }) {
   const [schema, setSchema] = useState<ListingFields | null>(null);
   const [items, setItems] = useState<BusinessListing[]>([]);
   const [adding, setAdding] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [values, setValues] = useState<Record<string, string>>({});
@@ -93,7 +95,8 @@ export function BusinessListingsPanel({ businessId }: { businessId: string }) {
   }
 
   async function setStatus(id: string, status: "active" | "paused") {
-    try { await clientApi(`/v1/business/listings/${id}`, { method: "PATCH", body: { status } }); refresh(); } catch { /* ignore */ }
+    try { await clientApi(`/v1/business/listings/${id}`, { method: "PATCH", body: { status } }); refresh(); }
+    catch (e) { window.alert((e as Error).message || "Could not change this listing."); }
   }
 
   async function remove(id: string) {
@@ -112,8 +115,13 @@ export function BusinessListingsPanel({ businessId }: { businessId: string }) {
             specific offering instead of just the whole business profile.
           </p>
         </div>
-        <button type="button" className="btn btn-o sm" onClick={() => (adding ? resetForm() : setAdding(true))}>{adding ? "Cancel" : "+ Add listing"}</button>
+        <span className="row" style={{ gap: 6 }}>
+          <button type="button" className="btn btn-o sm" onClick={() => { setImporting((x) => !x); setAdding(false); }}>{importing ? "Close import" : "⬆ Import listings"}</button>
+          <button type="button" className="btn btn-o sm" onClick={() => { if (adding) resetForm(); else { setImporting(false); setAdding(true); } }}>{adding ? "Cancel" : "+ Add listing"}</button>
+        </span>
       </div>
+
+      {importing ? <BusinessListingImport businessId={businessId} onSaved={refresh} /> : null}
 
       {adding ? (
         <div className="card bf" style={{ marginTop: 14, boxShadow: "none" }}>

@@ -3,7 +3,7 @@ import { and, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
 import { DB, DB_READ, type Database } from "../db/db.module";
 import { businesses, businessListings, media } from "../db/schema";
 import { newId, encodeCursor, decodeCursor } from "../common/ids";
-import { fieldGroupForIndustry, fieldGroupForSector, filterableFieldsFor, validateListingFields, FIELD_GROUP_SCHEMAS, businessListingSummaryLine } from "./listing-fields";
+import { fieldGroupForIndustry, fieldGroupForSector, filterableFieldsFor, validateListingFields, FIELD_GROUP_SCHEMAS, businessListingSummaryLine, type FieldGroup } from "./listing-fields";
 import { postActivity, businessListingActivityText } from "../feed/activity";
 import { removePostsAbout } from "../feed/remove-posts";
 import { INDUSTRIES, type Sector } from "./industries";
@@ -144,6 +144,10 @@ export class BusinessListingsService {
       patch.name = input.name.trim().slice(0, 160);
     }
     if (input.description !== undefined) patch.description = input.description?.trim().slice(0, 2000) || null;
+    if (input.status === "active" && row.status !== "active") {
+      validateListingFields(row.fieldGroup as FieldGroup, { ...(row.fields ?? {}), ...(input.fields ?? {}) });
+      await this.assertHasPhoto(input.mediaIds ?? row.mediaIds ?? []);
+    }
     if (input.status !== undefined) patch.status = input.status;
     if (input.fields !== undefined) patch.fields = validateListingFields(row.fieldGroup as never, input.fields);
     if (input.mediaIds !== undefined) {
