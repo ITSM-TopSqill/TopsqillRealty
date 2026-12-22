@@ -4,6 +4,7 @@ import { DB, DB_READ, type Database } from "../db/db.module";
 import { businesses, businessListings } from "../db/schema";
 import { newId } from "../common/ids";
 import { ClaudeService } from "../ai/claude.service";
+import { withVideo, videoDuration, audioTrack, videoFrames, transcribe, speechConfigured } from "./video-import";
 import { FIELD_GROUP_SCHEMAS, fieldGroupForIndustry, type FieldDef, type FieldGroup } from "./listing-fields";
 
 export type ImportKind = "csv" | "excel" | "pdf";
@@ -14,6 +15,8 @@ export type PreviewRow = ImportItem & { row: number; issues: string[]; duplicate
 const MAX_BYTES = 1_200_000;
 const MAX_ROWS = 300;
 const MAX_PDF_CHARS = 30_000;
+const MAX_VIDEO_BYTES = 15 * 1024 * 1024;
+const MAX_VIDEO_SECONDS = 300;
 
 /** Lower-case, letters and digits only, so "Price (INR)" matches "price_inr" and "PRICE INR". */
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -153,6 +156,60 @@ export class BusinessListingBulkService {
     return {
       group, total: rows.length, duplicates: rows.length - fresh.length,
       ready: fresh.filter((r) => !r.issues.length).length, rows, limitedTo: MAX_ROWS,
+    };
+  }
+
+  /**
+   * Reads a short video the member made: its speech (Whisper) and four still frames, then drafts listings
+   * from both with the AI. Nothing is saved here; the member reviews the rows first.
+   */
+  async previewVideo(userId: string, businessId: string, data: string) {
+    const biz = await this.myBusiness(userId, businessId);
+    if (!speechConfigured()) throw new BadRequestException("Video import is not switched on yet. Ask us to set up the speech service.");
+    const bytes = Buffer.from(data, "base64");
+    if (!bytes.length) throw new BadRequestException("The video is empty.");
+    if (bytes.length > MAX_VIDEO_BYTES) throw new BadRequestException("That video is larger than 15 MB. Trim it, or export it at a lower quality.");
+
+    let transcript = "";
+    let speechNote = "";
+    let frames: Buffer[];
+    try {
+      const read = await withVideo(bytes, async (w) => {
+        const seconds = await videoDuration(w.input);
+        if (seconds > MAX_VIDEO_SECONDS) throw new BadRequestException("That video is longer than 5 minutes. Trim it to the products you want listed.");
+        const sound = await audioTrack(w.input, w.dir);
+        let words = "";
+        if (sound) {
+          try { words = await transcribe(sound); } catch { speechNote = "The speech could not be read, so the listings use the pictures only."; }
+        }
+        return { words, frames: await videoFrames(w.input, w.dir, seconds, 4) };
+      });
+      transcript = read.words;
+      frames = read.frames;
+    } catch (e) {
+      if (e instanceof BadRequestException) throw e;
+      throw new BadRequestException("We couldn't read this video. Use an MP4 or MOV file under 5 minutes.");
+    }
+
+    const labels = FIELD_GROUP_SCHEMAS[fieldGroupForIndustry(biz.industryId)].map((f) => `"${f.key}" (${f.label}${f.options ? `; one of ${f.options.join(", ")}` : ""})`).join("; ");
+    const prompt = `These pictures are four frames from a short video a business made about what it sells, and the words spoken in it (a transcript, which may be imperfect; it may be empty). List every distinct product or service that the video clearly shows or names. Use the transcript for names and prices, and the pictures for what they look like. Never invent a price: if the video does not say it, leave it out. Return JSON {"items":[{"name":string,"description":string,"fields":{...}}]}. Fields use these keys: ${labels}.\n\nTRANSCRIPT:\n${transcript.slice(0, MAX_PDF_CHARS) || "(none)"}`;
+    const images = frames.map((f) => ({ base64: f.toString("base64"), mediaType: "image/jpeg" as const }));
+    const { data: out } = await this.claude.json<{ items: { name?: string; description?: string; fields?: Record<string, unknown> }[] }>(
+      prompt, () => ({ items: [] }), { userId, feature: "business-listing-import", maxTokens: 4000, images });
+    const rows: PreviewRow[] = (out.items ?? []).slice(0, MAX_ROWS).map((it, i) => {
+      const cells: Record<string, string> = { name: String(it.name ?? ""), description: String(it.description ?? "") };
+      for (const [k, v] of Object.entries(it.fields ?? {})) cells[k] = v == null ? "" : String(v);
+      const { item, issues } = mapRow(fieldGroupForIndustry(biz.industryId), cells);
+      return { row: i + 1, ...item, issues };
+    });
+    if (!rows.length) throw new BadRequestException("No listings could be found in this video. Try a clearer video that names the products.");
+    const existing = await this.existingNames(biz.id);
+    const marked = rows.map((r) => ({ ...r, duplicate: !!r.name && existing.has(r.name.trim().toLowerCase()) }));
+    const fresh = marked.filter((r) => !r.duplicate);
+    const note = [`Read ${frames.length} frames${transcript ? ` and ${transcript.split(/\s+/).length} words of speech` : " (no speech found)"}.`, speechNote].filter(Boolean).join(" ");
+    return {
+      group: fieldGroupForIndustry(biz.industryId), total: marked.length, duplicates: marked.length - fresh.length,
+      ready: fresh.filter((r) => !r.issues.length).length, rows: marked, limitedTo: MAX_ROWS, note,
     };
   }
 

@@ -3,9 +3,9 @@
 import { useState } from "react";
 import { clientApi } from "@/lib/api";
 
-type Kind = "csv" | "excel" | "pdf";
+type Kind = "csv" | "excel" | "pdf" | "video";
 type Row = { row: number; name: string; description: string; fields: Record<string, unknown>; issues: string[]; duplicate?: boolean };
-type Preview = { group: string; total: number; ready: number; duplicates?: number; rows: Row[] };
+type Preview = { group: string; total: number; ready: number; duplicates?: number; rows: Row[]; note?: string };
 
 /** How a row's price will be saved, in words the member recognises. */
 function priceText(f: Record<string, unknown>) {
@@ -19,10 +19,11 @@ const OPTIONS: { kind: Kind | "video"; label: string; hint: string; accept?: str
   { kind: "csv", label: "CSV", hint: "One row per listing. Headers like name, price, description.", accept: ".csv,text/csv" },
   { kind: "excel", label: "Excel", hint: "A .xlsx sheet, first sheet, one row per listing.", accept: ".xlsx" },
   { kind: "pdf", label: "PDF catalogue", hint: "AI reads the text and drafts one listing per product. Check every row.", accept: ".pdf,application/pdf" },
-  { kind: "video", label: "Video", hint: "Coming next: turns your own video into a draft listing." },
+  { kind: "video", label: "Video", hint: "Your own short video (up to 5 minutes). Topsqill reads the speech and the pictures and drafts listings.", accept: "video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm" },
 ];
 
 const MAX_FILE = 1_200_000;
+const MAX_VIDEO = 15 * 1024 * 1024;
 
 /** Reads a file as base64 (no data: prefix), for sending in a JSON body. */
 function readBase64(file: File): Promise<string> {
@@ -48,14 +49,20 @@ export function BusinessListingImport({ businessId, onSaved }: { businessId: str
 
   function reset() { setKind(null); setPreview(null); setRows([]); setError(""); setBusy(false); }
 
-  async function onFile(k: Kind, file: File | undefined) {
+  async function onFile(k: Kind | "video", file: File | undefined) {
     if (!file) return;
     setError(""); setNote("");
-    if (file.size > MAX_FILE) { setError("That file is larger than 1 MB. Split it into smaller files, or remove images from it."); return; }
+    const limit = k === "video" ? MAX_VIDEO : MAX_FILE;
+    if (file.size > limit) {
+      setError(k === "video" ? "That video is larger than 15 MB. Trim it, or export it at a lower quality." : "That file is larger than 1 MB. Split it into smaller files, or remove images from it.");
+      return;
+    }
     setBusy(true);
     try {
       const data = await readBase64(file);
-      const p = await clientApi<Preview>(`/v1/business/${businessId}/listings/import/preview`, { method: "POST", body: { kind: k, data } });
+      const p = k === "video"
+        ? await clientApi<Preview>(`/v1/business/${businessId}/listings/import/video`, { method: "POST", body: { data } })
+        : await clientApi<Preview>(`/v1/business/${businessId}/listings/import/preview`, { method: "POST", body: { kind: k, data } });
       setPreview(p); setRows(p.rows);
     } catch (e) { setError((e as Error).message || "Could not read that file."); }
     finally { setBusy(false); }
@@ -97,8 +104,8 @@ export function BusinessListingImport({ businessId, onSaved }: { businessId: str
         {!kind ? (
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 10 }}>
             {OPTIONS.map((o) => (
-              <button key={o.kind} type="button" disabled={o.kind === "video"} onClick={() => setKind(o.kind as Kind)} className="card"
-                style={{ padding: "12px 14px", textAlign: "left", boxShadow: "none", opacity: o.kind === "video" ? 0.55 : 1, cursor: o.kind === "video" ? "not-allowed" : "pointer" }}>
+              <button key={o.kind} type="button" onClick={() => setKind(o.kind as Kind)} className="card"
+                style={{ padding: "12px 14px", textAlign: "left", boxShadow: "none", cursor: "pointer" }}>
                 <b style={{ fontSize: 14 }}>{o.label}</b>
                 <div className="small muted" style={{ lineHeight: 1.3, marginTop: 4 }}>{o.hint}</div>
               </button>
@@ -106,14 +113,15 @@ export function BusinessListingImport({ businessId, onSaved }: { businessId: str
           </div>
         ) : !preview ? (
           <div className="col" style={{ gap: 8 }}>
-            <p className="small"><b>{OPTIONS.find((o) => o.kind === kind)?.label}</b> file, up to 1 MB.</p>
+            <p className="small"><b>{OPTIONS.find((o) => o.kind === kind)?.label}</b> file, {kind === "video" ? "up to 15 MB and 5 minutes" : "up to 1 MB"}.</p>
             <input type="file" accept={OPTIONS.find((o) => o.kind === kind)?.accept} disabled={busy}
               onChange={(e) => onFile(kind, e.target.files?.[0])} />
-            {busy ? <p className="small muted">Reading the file…</p> : null}
+            {busy ? <p className="small muted">{kind === "video" ? "Reading the video: its speech and pictures. This can take a minute." : "Reading the file…"}</p> : null}
             <div><button type="button" className="btn btn-g sm" onClick={reset}>Back</button></div>
           </div>
         ) : (
           <div className="col" style={{ gap: 10 }}>
+            {preview.note ? <p className="small muted">{preview.note}</p> : null}
             <p className="small">
               <b>{rows.length}</b> {rows.length === 1 ? "listing" : "listings"} found. <b>{ready}</b> ready
               {needsFix ? <>, <b>{needsFix}</b> need a fix (saved as drafts, fix them with Edit)</> : null}

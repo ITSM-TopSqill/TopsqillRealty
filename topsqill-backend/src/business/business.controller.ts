@@ -140,6 +140,11 @@ class ImportPreviewDto {
   @IsString() @MaxLength(1_700_000) data: string;
 }
 
+class ImportVideoDto {
+  /** The video file, base64 encoded (up to 15 MB before encoding). */
+  @IsString() @MaxLength(21_000_000) data: string;
+}
+
 class ImportCommitDto {
   @IsArray() @ArrayMaxSize(300) items: Record<string, unknown>[];
 }
@@ -333,6 +338,9 @@ export class BusinessController {
 
   @Post(":id/listings/import/preview") @ApiOperation({ summary: "Read a CSV, Excel or PDF catalogue and show the listings it would create (nothing is saved)" })
   previewImport(@CurrentUser() user: AuthUser, @Param("id") id: string, @Body() dto: ImportPreviewDto) { assertSeller(user, "import listings"); return this.bulk.preview(user.id, id, dto.kind, dto.data); }
+
+  @Post(":id/listings/import/video") @ApiOperation({ summary: "Read a short video's speech and frames and show the listings it would create (nothing is saved)" })
+  previewVideoImport(@CurrentUser() user: AuthUser, @Param("id") id: string, @Body() dto: ImportVideoDto) { assertSeller(user, "import listings"); return this.bulk.previewVideo(user.id, id, dto.data); }
 
   @Post(":id/listings/import/commit") @ApiOperation({ summary: "Save the reviewed import rows as draft listings" })
   commitImport(@CurrentUser() user: AuthUser, @Param("id") id: string, @Body() dto: ImportCommitDto) { assertSeller(user, "import listings"); return this.bulk.commit(user.id, id, dto.items); }

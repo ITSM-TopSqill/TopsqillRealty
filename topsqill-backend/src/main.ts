@@ -10,6 +10,7 @@ import { AutonomousGrowthService } from "./competitive-intelligence/autonomous-g
 import { GrowthAutopilotService } from "./growth-autopilot/growth-autopilot.service";
 
 async function bootstrap() {
+  // Video uploads for listing import need more room than the 2 MB default. Only that route gets it.
   const app = await NestFactory.create<NestFastifyApplication>(
     AppModule,
     // Fastify handles roughly twice the requests per second of Express on the same CPU.
@@ -20,6 +21,9 @@ async function bootstrap() {
     // the raw body, which re-serialising the parsed JSON does not reproduce.
     { bufferLogs: true, rawBody: true },
   );
+  app.getHttpAdapter().getInstance().addHook("onRoute", (routeOptions) => {
+    if (routeOptions.url.includes("/listings/import/video")) routeOptions.bodyLimit = 25 * 1024 * 1024;
+  });
 
   await app.register(import("@fastify/helmet"), { contentSecurityPolicy: false });
 
