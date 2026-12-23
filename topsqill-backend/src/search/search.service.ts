@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { DB_READ, type Database } from "../db/db.module";
 import { CacheService } from "../redis/redis.module";
 import { publicBase } from "../media/storage";
+import { businessListingSummaryLine } from "../business/listing-fields";
 
 /**
  * One search box across people, listings and localities.
@@ -24,10 +25,10 @@ export class SearchService {
    */
   async suggest(q: string, limit = 5, only?: "people" | "listings" | "localities" | "jobs") {
     const term = q.trim().replace(/\s+/g, " ");
-    if (term.length < 2) return { people: [], listings: [], localities: [], jobs: [] };
+    if (term.length < 2) return { people: [], listings: [], businessListings: [], localities: [], jobs: [] };
     const words = term.toLowerCase().replace(/(\d)\s*bhk/g, "$1 bhk").split(/[^a-z0-9]+/)
       .filter((w) => w && !STOP.has(w)).slice(0, 8);
-    if (!words.length) return { people: [], listings: [], localities: [], jobs: [] };
+    if (!words.length) return { people: [], listings: [], businessListings: [], localities: [], jobs: [] };
     // Only letters and digits reach to_tsquery, so the query syntax cannot be injected.
     const prefix = words.map((w) => `${w}:*`).join(" & ");
     const bhk = Number(term.toLowerCase().match(/(\d)\s*bhk/)?.[1]) || null;
@@ -40,7 +41,7 @@ export class SearchService {
     const want = (k: string) => !only || only === k;
 
     return this.cache.wrap(`search:${only ?? "all"}:${term.toLowerCase()}:${limit}`, 60, async () => {
-      const [people, listingRows, localities, jobs] = await Promise.all([
+      const [people, listingRows, localities, jobs, bizListingRows] = await Promise.all([
         want("people") ? this.read.execute(sql`
           select id, name, type, headline, city, agency, avatar_media_id as "avatarMediaId",
                  kyc_verified as "kycVerified", rera_verified as "reraVerified", connection_count as "connectionCount"
@@ -65,6 +66,18 @@ export class SearchService {
           order by ts_rank(to_tsvector('simple', coalesce(l.title,'') || ' ' || coalesce(l.locality,'') || ' ' || coalesce(l.city,'')), to_tsquery('simple', ${prefix})) desc,
                    l.verified desc, l.published_at desc
           limit ${limit}`) : [],
+        // Business listings (products, services, courses): active ones from active businesses only.
+        want("listings") ? this.read.execute(sql`
+          select bl.id, bl.name, bl.field_group as "fieldGroup", bl.fields, bl.description, bl.created_at as "createdAt",
+                 b.id as "businessId", b.name as "businessName", b.industry_id as "industryId",
+                 m.variants as "coverVariants", m.group_name as "coverGroup"
+          from business_listings bl
+          join businesses b on b.id = bl.business_id
+          left join media m on m.id = bl.media_ids->>0
+          where bl.status = 'active' and b.status = 'active'
+            and (bl.name ilike ${like} or bl.description ilike ${like} or b.name ilike ${like})
+          order by (bl.name ilike ${like}) desc, bl.created_at desc
+          limit ${limit}`) : [],
         want("localities") ? this.read.execute(sql`
           select locality, city, count(*)::int as listings,
                  round(avg(price_inr / nullif(area_sqft,0)) filter (where purpose = 'sale'))::int as "avgRate"
@@ -86,6 +99,10 @@ export class SearchService {
       return {
         people: rows(people),
         listings: rows(listingRows).map(({ coverVariants, coverGroup, ...l }) => ({ ...l, cover: coverOf(coverVariants as Record<string, string> | null, coverGroup as string | null) })),
+        businessListings: rows(bizListingRows).map(({ coverVariants, coverGroup, ...l }) => {
+          const row = l as { fieldGroup: string; fields: Record<string, unknown> };
+          return { ...l, summary: businessListingSummaryLine(row), cover: coverOf(coverVariants as Record<string, string> | null, coverGroup as string | null) };
+        }),
         localities: rows(localities),
         jobs: rows(jobs),
       };

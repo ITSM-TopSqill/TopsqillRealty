@@ -5,6 +5,7 @@ import { Shell } from "@/components/Shell";
 import { Avatar, TypePill, Empty } from "@/components/ui";
 import { inr, sqft, imageUrl } from "@/lib/format";
 import { EMPTY, type SearchResults } from "@/lib/search";
+import { BusinessListingCard } from "@/components/BusinessListingCard";
 
 export const dynamic = "force-dynamic";
 
@@ -27,7 +28,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
     ? await api<SearchResults>(`/v1/search?q=${encodeURIComponent(q)}&limit=${tab === "all" ? 8 : 30}${tab === "all" ? "" : `&only=${tab}`}`, { revalidate: 30 }).catch(() => EMPTY)
     : EMPTY;
   const show = (k: Exclude<Tab, "all">) => tab === "all" || tab === k;
-  const total = res.people.length + res.listings.length + res.localities.length + res.jobs.length;
+  const total = res.people.length + res.listings.length + (res.businessListings?.length ?? 0) + res.localities.length + res.jobs.length;
   const href = (t: Tab) => `/search?q=${encodeURIComponent(q)}${t === "all" ? "" : `&tab=${t}`}`;
   const more = (t: Exclude<Tab, "all">, n: number) => tab === "all" && n >= 8 ? <Link href={href(t)} className="small" style={{ fontWeight: 800 }}>See all →</Link> : null;
 
@@ -79,6 +80,15 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
                 </Link>
               );
             })}
+          </div>
+        </section>
+      ) : null}
+
+      {show("listings") && res.businessListings?.length ? (
+        <section style={{ marginBottom: 16 }}>
+          <div className="spread" style={{ marginBottom: 10 }}><h2 style={{ fontSize: 18 }}>Business listings</h2>{more("listings", res.businessListings.length)}</div>
+          <div className="lgrid">
+            {(res.businessListings ?? []).map((l) => <BusinessListingCard key={l.id} listing={l} />)}
           </div>
         </section>
       ) : null}
