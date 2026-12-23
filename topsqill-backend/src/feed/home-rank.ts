@@ -40,13 +40,15 @@ export function rankBuyers<B extends { sector: string; city?: string | null; cre
     .sort((a, b) => Number(b.sells) - Number(a.sells) || b.near - a.near || b.buyer.createdAt.getTime() - a.buyer.createdAt.getTime());
 }
 
-/** People to connect with: same city, shared specialties and verified members first. */
-export function rankPeople<P extends { city?: string | null; headline?: string | null; specialties: string[]; interests: string[]; kycVerified: boolean }>(me: Me, people: P[]) {
+/** People to connect with: mutual connections first, then shared line of work, my city, verified and well connected. */
+export function rankPeople<P extends { city?: string | null; specialties: string[] | null; interests: string[] | null; kycVerified: boolean; mutual?: number; connectionCount?: number }>(me: Me, people: P[]) {
   const home = cityKey(me.city);
   const mine = words(me.specialties, me.interests);
   return people.map((person) => {
     const local = !!home && cityKey(person.city) === home;
-    const common = shared(mine, words(person.specialties, person.interests));
-    return { person, local, common, score: (local ? 4 : 0) + Math.min(common, 3) * 2 + (person.kycVerified ? 1 : 0) };
-  }).sort((a, b) => b.score - a.score);
+    const theirs = words(person.specialties, person.interests);
+    const common = [...mine].filter((w) => theirs.has(w));
+    return { person, local, common };
+  }).sort((a, b) => (b.person.mutual ?? 0) - (a.person.mutual ?? 0) || b.common.length - a.common.length || Number(b.local) - Number(a.local)
+    || Number(b.person.kycVerified) - Number(a.person.kycVerified) || (b.person.connectionCount ?? 0) - (a.person.connectionCount ?? 0));
 }

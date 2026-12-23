@@ -6,6 +6,7 @@ import { users, connections, media, profileViews, listings, businessListings } f
 import { CacheService } from "../redis/redis.module";
 import { MediaService } from "../media/media.service";
 import { NotificationsService } from "../notifications/notifications.service";
+import { rankPeople } from "../feed/home-rank";
 import { assertNotBlocked, blockBetween } from "../account/blocks";
 
 /** How complete a profile is, 0 to 100, and the next three things to add. */
@@ -347,11 +348,13 @@ export class ProfilesService {
    * established they are. Each comes with the reason it's suggested.
    */
   async suggestions(userId: string, limit = 12, type?: string, offset = 0) {
-    const [me] = await this.read.select({ city: users.city, type: users.type }).from(users).where(eq(users.id, userId)).limit(1);
+    const [me] = await this.read.select({ city: users.city, headline: users.headline, specialties: users.specialties, interests: users.interests })
+      .from(users).where(eq(users.id, userId)).limit(1);
     const kind = type && ["buyer", "seller", "dealer", "builder"].includes(type) ? type : null;
     const res = await this.read.execute(sql`
       with mine as (select peer_id from connections where user_id = ${userId} and status = 'accepted')
       select u.id, u.name, u.type, u.headline, u.city, u.agency, u.avatar_media_id as "avatarMediaId",
+             u.specialties, u.interests,
              u.kyc_verified as "kycVerified", u.rera_verified as "reraVerified", u.connection_count as "connectionCount",
              (select count(*)::int from connections c where c.user_id = u.id and c.status = 'accepted' and c.peer_id in (select peer_id from mine)) as mutual
       from users u
@@ -359,17 +362,23 @@ export class ProfilesService {
         and (${kind}::text is null or u.type::text = ${kind})
         and not exists (select 1 from connections c where c.user_id = ${userId} and c.peer_id = u.id)
         and not exists (select 1 from user_blocks ub where (ub.blocker_id = ${userId} and ub.blocked_id = u.id) or (ub.blocker_id = u.id and ub.blocked_id = ${userId}))
-      order by mutual desc, (u.city is not distinct from ${me?.city ?? null}) desc, u.connection_count desc, u.created_at desc
-      limit ${Math.min(limit, 48) + 1} offset ${Math.max(offset, 0)}`);
+      order by mutual desc, u.connection_count desc, u.created_at desc
+      limit 500`);
     const all = (Array.isArray(res) ? res : (res as { rows: unknown[] }).rows) as Record<string, any>[];
-    const rows = all.slice(0, Math.min(limit, 48));
-    const label: Record<string, string> = { dealer: "dealer", builder: "builder", buyer: "buyer", seller: "owner" };
-    const items = rows.map((r): Record<string, any> & { avatarMediaId?: string | null } => ({
-      ...r,
-      reason: r.mutual ? `${r.mutual} mutual connection${r.mutual === 1 ? "" : "s"}`
-        : me?.city && r.city === me.city ? `${(label[r.type] ?? "member").replace(/^./, (c: string) => c.toUpperCase())} in ${r.city}`
-        : r.connectionCount > 20 ? `Well connected · ${r.connectionCount} connections` : r.city ? `Based in ${r.city}` : "New on Topsqill",
-    }));
-    return { items: await this.withAvatars(items), nextOffset: all.length > rows.length ? Math.max(offset, 0) + rows.length : null };
+    const ranked = rankPeople(me ?? {}, all as any[]);
+    const start = Math.max(offset, 0);
+    const rows = ranked.slice(start, start + Math.min(limit, 48));
+    const label: Record<string, string> = { dealer: "Dealer", builder: "Builder", buyer: "Buyer", seller: "Seller" };
+    const items = rows.map(({ person, local, common }): Record<string, any> & { avatarMediaId?: string | null } => {
+      const { specialties: _s, interests: _i, ...r } = person as Record<string, any>;
+      return {
+        ...r,
+        reason: r.mutual ? `${r.mutual} mutual connection${r.mutual === 1 ? "" : "s"}`
+          : common.length ? "Works in your line"
+          : local ? `${label[r.type] ?? "Member"} in your city`
+          : r.connectionCount > 20 ? `Well connected · ${r.connectionCount} connections` : r.city ? `Based in ${r.city}` : "New on Topsqill",
+      };
+    });
+    return { items: await this.withAvatars(items), nextOffset: ranked.length > start + rows.length ? start + rows.length : null };
   }
 }

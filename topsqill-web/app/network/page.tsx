@@ -16,7 +16,7 @@ export const dynamic = "force-dynamic";
 
 const TABS = ["grow", "invitations", "sent", "connections"] as const;
 type Tab = (typeof TABS)[number];
-const KINDS = [["", "All"], ["dealer", "Dealers"], ["builder", "Builders"], ["buyer", "Buyers"], ["seller", "Sellers"]] as const;
+const KINDS = [["", "All"], ["buyer", "Buyers"], ["seller", "Sellers"]] as const;
 const EMPTY: NetPage = { items: [], nextOffset: null, total: 0 };
 
 /**
@@ -64,7 +64,7 @@ export default async function NetworkPage({ searchParams }: { searchParams: Prom
           {summary.connections ? (
             <div className="card pad nw-break">
               <b className="small">Your network</b>
-              {[["Dealers", summary.dealers, "#D9668C", "dealer"], ["Builders", summary.builders, "#D9A441", "builder"], ["Buyers", summary.buyers, "#4A86D4", "buyer"], ["Sellers", summary.sellers, "#2E9E90", "seller"]].map(([l, n, c]) => (
+              {[["Buyers", summary.buyers, "#4A86D4", "buyer"], ["Sellers", summary.sellers, "#2E9E90", "seller"]].map(([l, n, c]) => (
                 <div key={l as string} className="nw-bar">
                   <span className="small">{l}</span><span className="small muted">{n as number}</span>
                   <i style={{ width: `${Math.round(((n as number) / summary.connections) * 100)}%`, background: c as string }} />
@@ -141,7 +141,7 @@ export default async function NetworkPage({ searchParams }: { searchParams: Prom
             <section className="card pad nw-sec">
               <div className="nw-sh">
                 <h2>Connections</h2>
-                <p className="small muted" style={{ margin: 0 }}>Dealers, builders, buyers and owners you&apos;re connected with.</p>
+                <p className="small muted" style={{ margin: 0 }}>Buyers and sellers you&apos;re connected with.</p>
               </div>
               <ConnectionList initial={connected} />
             </section>

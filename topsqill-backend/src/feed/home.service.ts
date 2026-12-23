@@ -126,6 +126,7 @@ export class HomeService {
     const rows = await this.read.select({
       id: users.id, name: users.name, type: users.type, headline: users.headline, city: users.city,
       specialties: users.specialties, interests: users.interests, kycVerified: users.kycVerified, avatarMediaId: users.avatarMediaId,
+      connectionCount: users.connectionCount,
     }).from(users)
       .where(and(
         eq(users.status, "active"), sql`${users.id} <> ${me.id}`, notBlockedWith(me.id, users.id),
