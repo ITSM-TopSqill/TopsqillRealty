@@ -16,7 +16,13 @@ import { requirementSummaryLine } from "../business/requirement-fields";
  */
 
 export type FeedFilter = "following" | "listings" | "requirements" | "projects" | "jobs" | "insights";
-const FILTER_KIND = { listings: "listing", requirements: "requirement", projects: "project", jobs: "job", insights: "insight" } as const;
+/** The kinds of post each tab shows. Listings and requirements come in a property and a business form. */
+export const FILTER_KINDS = {
+  listings: ["listing", "business_listing"], requirements: ["requirement", "business_requirement"],
+  projects: ["project"], jobs: ["job"], insights: ["insight"],
+} as const;
+/** What the All tab shows from members in my city, beyond my own network. */
+export const LOCAL_KINDS = [...FILTER_KINDS.listings, ...FILTER_KINDS.requirements, ...FILTER_KINDS.projects, ...FILTER_KINDS.jobs];
 
 @Injectable()
 export class FeedService {
@@ -74,7 +80,7 @@ export class FeedService {
       if (!authorIds.length) return { items: [], nextCursor: null, source: "db" };
       where.push(inArray(posts.authorId, authorIds));
     } else {
-      where.push(eq(posts.kind, FILTER_KIND[filter]));
+      where.push(inArray(posts.kind, [...FILTER_KINDS[filter]]));
     }
     if (cur) where.push(or(lt(posts.createdAt, new Date(cur.t)), and(eq(posts.createdAt, new Date(cur.t)), lt(posts.id, cur.id))!)!);
     const rows = await src.select().from(posts).where(and(...where)).orderBy(desc(posts.createdAt), desc(posts.id)).limit(limit + 1);
@@ -161,7 +167,7 @@ export class FeedService {
         : sql`true`;
       where.push(or(
         inArray(posts.authorId, [...authorIds, userId]),
-        and(inArray(posts.kind, ["listing", "requirement", "project", "job"]), local),
+        and(inArray(posts.kind, LOCAL_KINDS), local),
       )!);
     }
     if (cur) where.push(or(lt(posts.createdAt, new Date(cur.t)), and(eq(posts.createdAt, new Date(cur.t)), lt(posts.id, cur.id))!)!);
