@@ -41,7 +41,7 @@ export class SearchService {
     const want = (k: string) => !only || only === k;
 
     return this.cache.wrap(`search:${only ?? "all"}:${term.toLowerCase()}:${limit}`, 60, async () => {
-      const [people, listingRows, localities, jobs, bizListingRows] = await Promise.all([
+      const [people, listingRows, bizListingRows, localities, jobs] = await Promise.all([
         want("people") ? this.read.execute(sql`
           select id, name, type, headline, city, agency, avatar_media_id as "avatarMediaId",
                  kyc_verified as "kycVerified", rera_verified as "reraVerified", connection_count as "connectionCount"
