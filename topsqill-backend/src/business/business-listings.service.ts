@@ -172,6 +172,13 @@ export class BusinessListingsService {
     return { ok: true };
   }
 
+  /** Counts one opening of a live listing's public page. The owner's own visits don't count. */
+  async recordView(id: string, viewerId?: string) {
+    await this.db.execute(sql`update business_listings set view_count = view_count + 1
+      where id = ${id} and status = 'active' ${viewerId ? sql`and owner_id <> ${viewerId}` : sql``}`);
+    return { ok: true };
+  }
+
   /**
    * Public, cross-account browsing: every active listing from every business,
    * with its own business name - not scoped to one owner. A visitor filters

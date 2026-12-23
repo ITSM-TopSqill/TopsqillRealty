@@ -382,6 +382,7 @@ export class ListingsService {
       await tx.delete(listingReviews).where(eq(listingReviews.listingId, id));
       await tx.delete(savedItems).where(and(eq(savedItems.itemType, "listing"), eq(savedItems.itemId, id)));
       await tx.delete(listings).where(eq(listings.id, id));
+      await tx.update(users).set({ listingCount: sql`greatest(${users.listingCount} - 1, 0)` }).where(eq(users.id, userId));
     });
     await this.cache.invalidate(`listing:${id}`);
     await this.cache.invalidate("search:");

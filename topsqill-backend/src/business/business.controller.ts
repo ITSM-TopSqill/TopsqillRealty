@@ -246,6 +246,9 @@ export class BusinessController {
   @Public() @Get("public-listings/:listingId") @ApiOperation({ summary: "One live business listing's own public page: photos, labelled fields and the business behind it" })
   publicListing(@CurrentUser() user: AuthUser | undefined, @Param("listingId") listingId: string) { return this.listings.publicGet(listingId, user?.id); }
 
+  @Public() @Post("public-listings/:listingId/view") @ApiOperation({ summary: "Count an opening of a live business listing's page" })
+  publicListingView(@CurrentUser() user: AuthUser | undefined, @Param("listingId") listingId: string) { return this.listings.recordView(listingId, user?.id); }
+
   @Public() @Get("public") @ApiOperation({ summary: "Browse by business rather than by listing: every business in a sector, newest first" })
   publicBusinesses(@Query() dto: PublicBusinessesQueryDto) { return this.svc.publicBySector(dto); }
 

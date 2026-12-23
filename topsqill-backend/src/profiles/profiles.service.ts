@@ -2,7 +2,7 @@ import { Injectable, Inject, NotFoundException, BadRequestException } from "@nes
 import { normaliseEmail } from "../auth/email";
 import { eq, and, inArray, sql, desc } from "drizzle-orm";
 import { DB, DB_READ, type Database } from "../db/db.module";
-import { users, connections, media, profileViews, listings } from "../db/schema";
+import { users, connections, media, profileViews, listings, businessListings } from "../db/schema";
 import { CacheService } from "../redis/redis.module";
 import { MediaService } from "../media/media.service";
 import { NotificationsService } from "../notifications/notifications.service";
@@ -11,7 +11,7 @@ import { assertNotBlocked, blockBetween } from "../account/blocks";
 /** How complete a profile is, 0 to 100, and the next three things to add. */
 export function profileStrength(u: Pick<typeof users.$inferSelect, "type" | "avatarMediaId" | "coverMediaId" | "headline" | "about" | "city" | "localities" | "specialties" | "kycVerified" | "reraVerified" | "listingCount">) {
   const pro = u.type === "dealer" || u.type === "builder";
-  const checks: [boolean, number, string][] = [
+  const all: [boolean, number, string, boolean?][] = [
     [!!u.avatarMediaId, 15, "Add a profile photo"],
     [!!u.headline, 10, "Write a headline"],
     [!!u.about && u.about.length >= 60, 10, "Write a short About"],
@@ -20,9 +20,12 @@ export function profileStrength(u: Pick<typeof users.$inferSelect, "type" | "ava
     [(u.specialties ?? []).length > 0, 10, "Add your specialties"],
     [!!u.coverMediaId, 5, "Add a cover photo"],
     [u.kycVerified, 15, "Get KYC verified"],
-    [!pro || u.reraVerified, 10, "Verify your RERA number"],
-    [!pro || u.listingCount > 0, 10, "Add your first listing"],
+    [u.reraVerified, 10, "Verify your RERA number", pro],
+    [u.listingCount > 0, 10, "Add your first listing", pro],
   ];
+  // RERA and a first listing only apply to dealers and builders. For everyone
+  // else they are left out of the score, not counted as already done.
+  const checks = all.filter((c) => c[3] !== false);
   const total = checks.reduce((n, c) => n + c[1], 0);
   const score = Math.round((checks.filter((c) => c[0]).reduce((n, c) => n + c[1], 0) / total) * 100);
   return { score, next: checks.filter((c) => !c[0]).map((c) => c[2]).slice(0, 3) };
@@ -146,19 +149,28 @@ export class ProfilesService {
     if (!u) throw new NotFoundException("That profile is not available.");
     const strength = profileStrength(u);
     const since = sql`current_date - 30`;
-    const [[views], recent, [lv]] = await Promise.all([
+    const [[views], recent, [property], [business]] = await Promise.all([
       this.read.select({ n: sql<number>`count(distinct ${profileViews.viewerId})::int` }).from(profileViews)
         .where(and(eq(profileViews.profileId, userId), sql`${profileViews.day} >= ${since}`)),
       this.read.select({ id: users.id, name: users.name, type: users.type, headline: users.headline, avatarMediaId: users.avatarMediaId, day: profileViews.day })
         .from(profileViews).innerJoin(users, eq(users.id, profileViews.viewerId))
         .where(eq(profileViews.profileId, userId)).orderBy(desc(profileViews.day)).limit(5),
-      this.read.select({ n: sql<number>`coalesce(sum(${listings.viewCount}), 0)::int` }).from(listings).where(eq(listings.ownerId, userId)),
+      // Counted from the rows themselves (property and business listings), so deleted ones drop out.
+      this.read.select({
+        live: sql<number>`(count(*) filter (where ${listings.status} = 'active' and ${listings.hidden} = false))::int`,
+        views: sql<number>`coalesce(sum(${listings.viewCount}), 0)::int`,
+      }).from(listings).where(eq(listings.ownerId, userId)),
+      this.read.select({
+        live: sql<number>`(count(*) filter (where ${businessListings.status} = 'active'))::int`,
+        views: sql<number>`coalesce(sum(${businessListings.viewCount}), 0)::int`,
+      }).from(businessListings).where(eq(businessListings.ownerId, userId)),
     ]);
     return {
       strength,
       viewers30d: views?.n ?? 0,
       recentViewers: recent,
-      listingViews: lv?.n ?? 0,
+      listings: (property?.live ?? 0) + (business?.live ?? 0),
+      listingViews: (property?.views ?? 0) + (business?.views ?? 0),
     };
   }
 

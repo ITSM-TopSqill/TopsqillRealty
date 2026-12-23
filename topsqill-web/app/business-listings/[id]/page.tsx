@@ -5,6 +5,7 @@ import { getUser, getToken } from "@/lib/session";
 import { Shell } from "@/components/Shell";
 import { Gallery } from "@/components/Gallery";
 import { SendEnquiry } from "@/components/SendEnquiry";
+import { BusinessListingViewPing } from "@/components/BusinessListingViewPing";
 import { BusinessListingCard, GROUP_LABEL } from "@/components/BusinessListingCard";
 import { imageUrl, timeAgo } from "@/lib/format";
 import type { Media, PublicBusinessListing } from "@/lib/types";
@@ -63,6 +64,7 @@ export default async function BusinessListingPage({ params, searchParams }: { pa
 
   return (
     <Shell user={user} current="/listings">
+      <BusinessListingViewPing id={listing.id} />
       <Link href={`/business/${b.id}`} className="small muted">← {b.name}</Link>
 
       {listing.isOwner && (listing.status !== "active" || b.status !== "active" || !listing.media.length) ? (

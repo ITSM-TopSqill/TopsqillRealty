@@ -31,7 +31,13 @@ describe("profile strength", () => {
   });
   it("doesn't ask buyers for RERA or listings", () => {
     const s = profileStrength({ ...(base as object), type: "buyer" } as never);
-    expect(s.score).toBe(20);
+    expect(s.score).toBe(0);
     expect(s.next).not.toContain("Verify your RERA number");
+  });
+  it("scores only what applies to a seller, and reaches 100 without RERA or listings", () => {
+    const seller = { ...(base as object), type: "seller", headline: "h", about: "x".repeat(80), city: "Gurgaon" };
+    expect(profileStrength(seller as never).score).toBe(31); // 25 of 80 points
+    const full = profileStrength({ ...seller, avatarMediaId: "a", coverMediaId: "c", localities: ["Sector 50"], specialties: ["Resale"], kycVerified: true } as never);
+    expect(full).toEqual({ score: 100, next: [] });
   });
 });

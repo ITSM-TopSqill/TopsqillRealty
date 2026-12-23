@@ -1010,6 +1010,7 @@ export const businessListings = pgTable("business_listings", {
   status: varchar("status", { length: 12 }).notNull().default("active"),  // 'active' | 'paused' | 'draft'
   // Uploaded photos/videos; the first is the cover - same media pipeline real estate listings use.
   mediaIds: jsonb("media_ids").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+  viewCount: integer("view_count").notNull().default(0),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => ({ businessIdx: index("business_listings_business_idx").on(t.businessId, t.createdAt.desc()) }));

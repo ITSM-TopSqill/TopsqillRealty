@@ -11,7 +11,7 @@ import type { Paged, Post, Requirement } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
-type Stats = { strength: { score: number; next: string[] }; viewers30d: number; listingViews: number; recentViewers: { id: string; name: string }[] };
+type Stats = { strength: { score: number; next: string[] }; viewers30d: number; listings?: number; listingViews: number; recentViewers: { id: string; name: string }[] };
 type Sidebar = {
   city: string | null;
   hotLocalities: { locality: string; city: string; listings: number; avgRatePerSqft: number | null }[];
@@ -57,7 +57,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
               <span className="muted">Connections</span><b>{compact(user.connectionCount)}</b>
             </div>
             <div className="spread small" style={{ padding: "10px 16px", borderTop: "1px solid var(--line)" }}>
-              <span className="muted">Listings</span><b>{compact(user.listingCount)}</b>
+              <span className="muted">Listings</span><b>{compact(stats?.listings ?? user.listingCount)}</b>
             </div>
             {stats ? (
               <>
