@@ -24,10 +24,8 @@ const OPTIONS: { kind: Kind; label: string; hint: string; accept?: string }[] = 
 ];
 
 const MAX_FILE = 1_200_000;
-// The web proxy in front of the API rejects request bodies above about 4.5 MB, and base64 adds a third,
-// so a video (and the photos sent with it) has to stay small enough to get through.
-const MAX_VIDEO = 2 * 1024 * 1024;
-const VIDEO_TOO_BIG = "That video is larger than 2 MB, the most the upload can carry. Trim it to about 20 seconds, or lower its quality.";
+const MAX_VIDEO = 10 * 1024 * 1024;
+const VIDEO_TOO_BIG = "That video is larger than 10 MB. Trim it, or export it at a lower quality.";
 
 /** Shrinks a photo to 1024 px JPEG in the browser, so large phone photos fit the upload limit. */
 async function shrinkPhoto(file: File): Promise<string> {
@@ -44,7 +42,7 @@ async function shrinkPhoto(file: File): Promise<string> {
 }
 
 /** Reads a file as base64 (no data: prefix), for sending in a JSON body. */
-function readBase64(file: File): Promise<string> {
+function readBase64(file: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const r = new FileReader();
     r.onload = () => resolve(String(r.result).split(",")[1] ?? "");
@@ -54,12 +52,36 @@ function readBase64(file: File): Promise<string> {
 }
 
 /**
+ * Sends a video in pieces (the web proxy takes about 4.5 MB per request), then reads it with any photos.
+ * Each piece is retried up to three times before the import gives up.
+ */
+async function uploadVideo(businessId: string, file: Blob, photos: string[], onProgress: (msg: string) => void): Promise<Preview> {
+  const base = `/v1/business/${businessId}/listings/import/upload`;
+  const start = await clientApi<{ uploadId: string; chunks: number; chunkBytes: number }>(`${base}/start`, { method: "POST", body: { size: file.size } });
+  for (let i = 0; i < start.chunks; i++) {
+    onProgress(`Sending the video: piece ${i + 1} of ${start.chunks}`);
+    const piece = file.slice(i * start.chunkBytes, Math.min((i + 1) * start.chunkBytes, file.size));
+    const data = await readBase64(piece);
+    let sent = false;
+    let lastError: unknown = null;
+    for (let attempt = 0; attempt < 3 && !sent; attempt++) {
+      try { await clientApi<{ received: number }>(`${base}/${start.uploadId}/chunk/${i}`, { method: "POST", body: { data } }); sent = true; }
+      catch (e) { lastError = e; }
+    }
+    if (!sent) throw lastError instanceof Error ? lastError : new Error("The video could not be sent. Try again.");
+  }
+  onProgress("Reading the video and photos. This can take a minute.");
+  return clientApi<Preview>(`${base}/${start.uploadId}/finish`, { method: "POST", body: { photos } });
+}
+
+/**
  * Bring listings in from a file: pick the kind, check the preview, fix or remove rows,
  * then save the kept rows as drafts. Nothing goes live until a photo is added and it is published.
  */
 export function BusinessListingImport({ businessId, onSaved }: { businessId: string; onSaved: () => void }) {
   const [kind, setKind] = useState<Kind | null>(null);
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState("");
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -74,11 +96,12 @@ export function BusinessListingImport({ businessId, onSaved }: { businessId: str
     setBusy(true);
     try {
       const photos = await Promise.all(pics.map(shrinkPhoto));
-      const video = clip ? await readBase64(clip) : undefined;
-      const p = await clientApi<Preview>(`/v1/business/${businessId}/listings/import/combined`, { method: "POST", body: { video, photos } });
+      const p = clip
+        ? await uploadVideo(businessId, clip, photos, setProgress)
+        : await clientApi<Preview>(`/v1/business/${businessId}/listings/import/combined`, { method: "POST", body: { photos } });
       setPreview(p); setRows(p.rows);
     } catch (e) { setError((e as Error).message || "Could not read those files."); }
-    finally { setBusy(false); }
+    finally { setBusy(false); setProgress(""); }
   }
 
   function reset() { setKind(null); setPreview(null); setRows([]); setError(""); setBusy(false); setClip(null); setPics([]); }
@@ -93,13 +116,12 @@ export function BusinessListingImport({ businessId, onSaved }: { businessId: str
     }
     setBusy(true);
     try {
-      const data = await readBase64(file);
       const p = k === "video"
-        ? await clientApi<Preview>(`/v1/business/${businessId}/listings/import/video`, { method: "POST", body: { data } })
-        : await clientApi<Preview>(`/v1/business/${businessId}/listings/import/preview`, { method: "POST", body: { kind: k, data } });
+        ? await uploadVideo(businessId, file, [], setProgress)
+        : await clientApi<Preview>(`/v1/business/${businessId}/listings/import/preview`, { method: "POST", body: { kind: k, data: await readBase64(file) } });
       setPreview(p); setRows(p.rows);
     } catch (e) { setError((e as Error).message || "Could not read that file."); }
-    finally { setBusy(false); }
+    finally { setBusy(false); setProgress(""); }
   }
 
   function patchRow(i: number, patch: Partial<Row>) {
@@ -148,13 +170,13 @@ export function BusinessListingImport({ businessId, onSaved }: { businessId: str
         ) : !preview && kind === "combined" ? (
           <div className="col" style={{ gap: 12 }}>
             <p className="small">Add a short video, photos, or both. Topsqill reads what the video says and shows, and what the photos show, and drafts listings from all of it.</p>
-            <label className="small"><b>Video</b> (optional, up to 2 MB, about 20 seconds)<br />
+            <label className="small"><b>Video</b> (optional, up to 10 MB and 5 minutes)<br />
               <input type="file" accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm" disabled={busy} onChange={(e) => setClip(e.target.files?.[0] ?? null)} />
             </label>
             <label className="small"><b>Photos</b> (up to 4; they are resized before they are read)<br />
               <input type="file" accept="image/*" multiple disabled={busy} onChange={(e) => setPics(Array.from(e.target.files ?? []).slice(0, 4))} />
             </label>
-            {busy ? <p className="small muted">Reading your video and photos. This can take a minute.</p> : null}
+            {busy ? <p className="small muted">{progress || "Reading your video and photos. This can take a minute."}</p> : null}
             <div className="row" style={{ gap: 8 }}>
               <button type="button" className="btn btn-g sm" onClick={reset}>Back</button>
               <button type="button" className="btn btn-ai sm" disabled={busy || (!clip && pics.length === 0)} onClick={readCombined}>Read video and photos</button>
@@ -162,10 +184,10 @@ export function BusinessListingImport({ businessId, onSaved }: { businessId: str
           </div>
         ) : !preview ? (
           <div className="col" style={{ gap: 8 }}>
-            <p className="small"><b>{OPTIONS.find((o) => o.kind === kind)?.label}</b> file, {kind === "video" ? "up to 2 MB, about 20 seconds" : "up to 1 MB"}.</p>
+            <p className="small"><b>{OPTIONS.find((o) => o.kind === kind)?.label}</b> file, {kind === "video" ? "up to 10 MB and 5 minutes" : "up to 1 MB"}.</p>
             <input type="file" accept={OPTIONS.find((o) => o.kind === kind)?.accept} disabled={busy}
               onChange={(e) => onFile(kind, e.target.files?.[0])} />
-            {busy ? <p className="small muted">{kind === "video" ? "Reading the video: its speech and pictures. This can take a minute." : "Reading the file…"}</p> : null}
+            {busy ? <p className="small muted">{progress || (kind === "video" ? "Reading the video: its speech and pictures. This can take a minute." : "Reading the file…")}</p> : null}
             <div><button type="button" className="btn btn-g sm" onClick={reset}>Back</button></div>
           </div>
         ) : (

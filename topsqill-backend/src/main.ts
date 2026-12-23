@@ -22,7 +22,7 @@ async function bootstrap() {
     { bufferLogs: true, rawBody: true },
   );
   app.getHttpAdapter().getInstance().addHook("onRoute", (routeOptions) => {
-    if (/\/listings\/import\/(video|combined)$/.test(routeOptions.url)) routeOptions.bodyLimit = 25 * 1024 * 1024;
+    if (/\/listings\/import\/(video$|combined$|upload\/)/.test(routeOptions.url)) routeOptions.bodyLimit = 25 * 1024 * 1024;
   });
 
   await app.register(import("@fastify/helmet"), { contentSecurityPolicy: false });

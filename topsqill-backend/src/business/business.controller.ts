@@ -8,6 +8,7 @@ import { GenericCampaignsService } from "./generic-campaigns.service";
 import { BusinessListingsService } from "./business-listings.service";
 import { BusinessRequirementsService } from "./business-requirements.service";
 import { BusinessListingBulkService } from "./listing-bulk.service";
+import { assembleUpload, putChunk, startUpload } from "./video-upload";
 import { stockPhotoBytes } from "./stock-photos";
 import { INDUSTRIES, type Sector } from "./industries";
 import { CurrentUser, AuthUser, Public } from "../auth/public.decorator";
@@ -150,6 +151,19 @@ class ImportCombinedDto {
   @IsOptional() @IsString() @MaxLength(14_000_000) video?: string;
   /** Up to four photos, base64 encoded, each under 2 MB before encoding. */
   @IsArray() @ArrayMaxSize(4) @IsString({ each: true }) @MaxLength(2_800_000, { each: true }) photos: string[];
+}
+
+class UploadStartDto {
+  @IsInt() @Min(1) @Max(10 * 1024 * 1024) size!: number;
+}
+
+class UploadChunkDto {
+  /** One piece of the video, base64 encoded (1.5 MB before encoding). */
+  @IsString() @MaxLength(2_200_000) data!: string;
+}
+
+class UploadFinishDto {
+  @IsArray() @ArrayMaxSize(4) @IsString({ each: true }) @MaxLength(2_800_000, { each: true }) photos!: string[];
 }
 
 class ImportCommitDto {
@@ -351,6 +365,22 @@ export class BusinessController {
 
   @Post(":id/listings/import/combined") @ApiOperation({ summary: "Read a video and/or photos together and show the listings they would create (nothing is saved)" })
   previewCombinedImport(@CurrentUser() user: AuthUser, @Param("id") id: string, @Body() dto: ImportCombinedDto) { assertSeller(user, "import listings"); return this.bulk.previewCombined(user.id, id, { video: dto.video, photos: dto.photos }); }
+
+  @Post(":id/listings/import/upload/start") @ApiOperation({ summary: "Start sending a video in pieces" })
+  startVideoUpload(@CurrentUser() user: AuthUser, @Param("id") id: string, @Body() dto: UploadStartDto) { assertSeller(user, "import listings"); return startUpload(user.id, id, dto.size); }
+
+  @Post(":id/listings/import/upload/:uploadId/chunk/:index") @ApiOperation({ summary: "Send one piece of a video" })
+  sendVideoChunk(@CurrentUser() user: AuthUser, @Param("id") id: string, @Param("uploadId") uploadId: string, @Param("index") index: string, @Body() dto: UploadChunkDto) {
+    assertSeller(user, "import listings");
+    return putChunk(user.id, id, uploadId, Number(index), Buffer.from(dto.data, "base64"));
+  }
+
+  @Post(":id/listings/import/upload/:uploadId/finish") @ApiOperation({ summary: "Join the pieces and read the video with any photos" })
+  async finishVideoUpload(@CurrentUser() user: AuthUser, @Param("id") id: string, @Param("uploadId") uploadId: string, @Body() dto: UploadFinishDto) {
+    assertSeller(user, "import listings");
+    const videoBytes = await assembleUpload(user.id, id, uploadId);
+    return this.bulk.previewCombined(user.id, id, { videoBytes, photos: dto.photos ?? [] });
+  }
 
   @Post(":id/listings/import/commit") @ApiOperation({ summary: "Save the reviewed import rows as draft listings" })
   commitImport(@CurrentUser() user: AuthUser, @Param("id") id: string, @Body() dto: ImportCommitDto) { assertSeller(user, "import listings"); return this.bulk.commit(user.id, id, dto.items); }

@@ -231,10 +231,11 @@ export class BusinessListingBulkService {
    * A video and photos together: the photos are shown to the AI as they are, the video adds its speech
    * and frames, and the listings draw on both. Photos are resized here before they go to the AI.
    */
-  async previewCombined(userId: string, businessId: string, input: { video?: string; photos: string[] }) {
+  async previewCombined(userId: string, businessId: string, input: { video?: string; videoBytes?: Buffer; photos: string[] }) {
     const biz = await this.myBusiness(userId, businessId);
     const photos = input.photos ?? [];
-    if (!photos.length && !input.video) throw new BadRequestException("Add a video, photos, or both.");
+    const hasVideo = !!input.videoBytes || !!input.video;
+    if (!photos.length && !hasVideo) throw new BadRequestException("Add a video, photos, or both.");
     if (photos.length > MAX_COMBINED_PHOTOS) throw new BadRequestException(`Add at most ${MAX_COMBINED_PHOTOS} photos.`);
     const sharp = (await import("sharp")).default;
     const pictures: Buffer[] = [];
@@ -252,9 +253,9 @@ export class BusinessListingBulkService {
     let transcript = "";
     let videoPart = "";
     let speechNote = "";
-    if (input.video) {
+    if (hasVideo) {
       if (!speechConfigured()) throw new BadRequestException("Video import is not switched on yet. Ask us to set up the speech service.");
-      const bytes = Buffer.from(input.video, "base64");
+      const bytes = input.videoBytes ?? Buffer.from(input.video ?? "", "base64");
       if (bytes.length > MAX_COMBINED_VIDEO_BYTES) throw new BadRequestException("That video is larger than 10 MB. Trim it, or export it at a lower quality.");
       const v = await this.readVideo(bytes);
       transcript = v.transcript;
