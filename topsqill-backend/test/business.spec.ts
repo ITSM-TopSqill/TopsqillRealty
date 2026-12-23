@@ -76,7 +76,7 @@ function makeBusinessService(claudeAvailable: boolean, opts: { business?: Record
   const claude = { available: claudeAvailable, enabledFor: vi.fn().mockResolvedValue(claudeAvailable), json: vi.fn() };
   const mediaSvc = { publicView: (m: { id: string }) => ({ id: m.id, urls: { card_jpeg: `https://cdn/${m.id}.jpg` } }) };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return { svc: new BusinessService(db as any, read as any, claude as any, mediaSvc as any), claude, inserted };
+  return { svc: new BusinessService(db as any, read as any, claude as any, mediaSvc as any, {} as any), claude, inserted };
 }
 
 describe("BusinessService.draftFromDescription", () => {

@@ -18,7 +18,7 @@ describe("stock photos", () => {
     vi.stubGlobal("fetch", fetchMock);
     const out = await searchStockPhotos(["bakery", "cakes"], 4);
     expect(out.map((p) => p.id)).toEqual([1, 2, 3, 4]);
-    expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe("test-key");
+    expect(((fetchMock.mock.calls[0] as unknown[])[1] as { headers: { Authorization: string } }).headers.Authorization).toBe("test-key");
   });
 
   it("only downloads from Pexels' image host", async () => {

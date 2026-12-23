@@ -154,7 +154,8 @@ class ImportCombinedDto {
 }
 
 class UploadStartDto {
-  @IsInt() @Min(1) @Max(10 * 1024 * 1024) size!: number;
+  // The size limit is checked in the service, so a too-large video gets the friendly message.
+  @IsInt() @Min(1) size!: number;
 }
 
 class UploadChunkDto {

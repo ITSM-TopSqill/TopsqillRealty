@@ -64,31 +64,31 @@ function makeService(opts: {
 
 describe("AutonomousGrowthService.getConfig / setConfig", () => {
   it("refuses a business that doesn't belong to the owner", async () => {
-    const { svc } = makeService({ rowsByTable: new Map([[businesses, []]]) });
+    const { svc } = makeService({ rowsByTable: new Map<any, any>([[businesses, []]]) });
     await expect(svc.getConfig("u1", "b-not-mine")).rejects.toThrow(/business profile could not be found/i);
   });
 
   it("returns the current config", async () => {
-    const { svc } = makeService({ rowsByTable: new Map([[businesses, [BUSINESS]]]) });
+    const { svc } = makeService({ rowsByTable: new Map<any, any>([[businesses, [BUSINESS]]]) });
     const cfg = await svc.getConfig("u1", "b1");
     expect(cfg.enabled).toBe(true);
     expect(cfg.intervalDays).toBe(7);
   });
 
   it("clamps the interval to 1-30 days", async () => {
-    const { svc } = makeService({ rowsByTable: new Map([[businesses, [BUSINESS]]]) });
+    const { svc } = makeService({ rowsByTable: new Map<any, any>([[businesses, [BUSINESS]]]) });
     expect((await svc.setConfig("u1", "b1", { enabled: true, intervalDays: 0 })).intervalDays).toBe(1);
     expect((await svc.setConfig("u1", "b1", { enabled: true, intervalDays: 90 })).intervalDays).toBe(30);
   });
 
   it("defaults to 'recommendations' mode and rejects an unrecognised mode rather than saving it (Module 13 operating modes)", async () => {
-    const { svc } = makeService({ rowsByTable: new Map([[businesses, [BUSINESS]]]) });
+    const { svc } = makeService({ rowsByTable: new Map<any, any>([[businesses, [BUSINESS]]]) });
     expect((await svc.setConfig("u1", "b1", { enabled: true })).mode).toBe("recommendations");
     expect((await svc.setConfig("u1", "b1", { enabled: true, mode: "autonomous_execution" })).mode).toBe("recommendations");
   });
 
   it("accepts 'research_only' as a real mode", async () => {
-    const { svc } = makeService({ rowsByTable: new Map([[businesses, [BUSINESS]]]) });
+    const { svc } = makeService({ rowsByTable: new Map<any, any>([[businesses, [BUSINESS]]]) });
     expect((await svc.setConfig("u1", "b1", { enabled: true, mode: "research_only" })).mode).toBe("research_only");
   });
 });
@@ -98,7 +98,7 @@ describe("AutonomousGrowthService.runDueBusinesses", () => {
     const inserted: Record<string, unknown>[] = [];
     const { svc } = makeService({
       inserted,
-      rowsByTable: new Map([[businesses, [{ id: "b1" }]], [competitors, []]]),
+      rowsByTable: new Map<any, any>([[businesses, [{ id: "b1" }]], [competitors, []]]),
     });
     const result = await svc.runDueBusinesses();
     expect(result.ran).toBe(1);
@@ -111,7 +111,7 @@ describe("AutonomousGrowthService.runDueBusinesses", () => {
     const inserted: Record<string, unknown>[] = [];
     const { svc, gaps } = makeService({
       inserted,
-      rowsByTable: new Map([
+      rowsByTable: new Map<any, any>([
         [businesses, [{ id: "b1" }]],
         [competitors, [{ id: "c1" }]],
         [marketGapAnalyses, [manyOpportunities]],
@@ -128,7 +128,7 @@ describe("AutonomousGrowthService.runDueBusinesses", () => {
     const inserted: Record<string, unknown>[] = [];
     const { svc, notifications } = makeService({
       inserted,
-      rowsByTable: new Map([
+      rowsByTable: new Map<any, any>([
         [businesses, [{ id: "b1", ownerId: "u1", name: "Acme Realty" }]],
         [competitors, [{ id: "c1" }, { id: "c2" }]],
         [marketGapAnalyses, []],
@@ -151,7 +151,7 @@ describe("AutonomousGrowthService.runDueBusinesses", () => {
     const { svc, strategies, audiences } = makeService({
       inserted,
       business: { id: "b1", ownerId: "u1", name: "Acme Realty", autonomousGrowthMode: "research_only" },
-      rowsByTable: new Map([
+      rowsByTable: new Map<any, any>([
         [businesses, [{ id: "b1" }]],
         [competitors, [{ id: "c1" }]],
         [marketGapAnalyses, []], [competitiveStrategies, []], [audienceStrategies, []],
@@ -171,7 +171,7 @@ describe("AutonomousGrowthService.runDueBusinesses", () => {
       inserted,
       strategyError: new Error("nothing to build on"),
       audienceError: new Error("nothing to build on"),
-      rowsByTable: new Map([
+      rowsByTable: new Map<any, any>([
         [businesses, [{ id: "b1", ownerId: "u1", name: "Acme Realty" }]],
         [competitors, [{ id: "c1" }]],
         [marketGapAnalyses, []], [competitiveStrategies, []], [audienceStrategies, []],
@@ -188,7 +188,7 @@ describe("AutonomousGrowthService.runDueBusinesses", () => {
     const { svc, notifications } = makeService({
       inserted,
       gapError: new Error("AI is off right now"),
-      rowsByTable: new Map([
+      rowsByTable: new Map<any, any>([
         [businesses, [{ id: "b1", ownerId: "u1", name: "Acme Realty" }]],
         [competitors, [{ id: "c1" }]],
         [marketGapAnalyses, []], [competitiveStrategies, []], [audienceStrategies, []],
@@ -204,7 +204,7 @@ describe("AutonomousGrowthService.runDueBusinesses", () => {
     const inserted: Record<string, unknown>[] = [];
     const { svc, gaps } = makeService({
       inserted, claimSucceeds: false,
-      rowsByTable: new Map([[businesses, [{ id: "b1" }]]]),
+      rowsByTable: new Map<any, any>([[businesses, [{ id: "b1" }]]]),
     });
     const result = await svc.runDueBusinesses();
     expect(result.ran).toBe(0);
