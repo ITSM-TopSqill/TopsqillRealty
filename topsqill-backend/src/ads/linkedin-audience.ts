@@ -27,13 +27,21 @@ export const AUDIENCE_TARGET = 30_000;
 /** LinkedIn won't run a campaign for fewer people than this. */
 export const AUDIENCE_MIN = 300;
 
+/** Shortens text to at most `max` characters, cutting at the last whole word rather than mid-word. */
+export function trimWords(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max);
+  const space = cut.lastIndexOf(" ");
+  return (space > max * 0.5 ? cut.slice(0, space) : cut).replace(/[,;:\s]+$/, "");
+}
+
 export function cleanAudience(a: unknown): LinkedInAudience {
   const x = (a ?? {}) as Record<string, unknown>;
   const ids = (v: unknown, ok: Record<number, string>, max: number) =>
     [...new Set((Array.isArray(v) ? v : []).map(Number).filter((n) => Number.isInteger(n) && ok[n]))].sort((p, q) => p - q).slice(0, max);
   const staffSizes = [...new Set((Array.isArray(x.staffSizes) ? x.staffSizes : []).map(String).filter((s): s is StaffSize => (STAFF_SIZES as readonly string[]).includes(s)))]
     .sort((p, q) => STAFF_SIZES.indexOf(p) - STAFF_SIZES.indexOf(q));
-  const why = typeof x.why === "string" ? x.why.trim().slice(0, 240) : undefined;
+  const why = typeof x.why === "string" ? trimWords(x.why.trim(), 240) : undefined;
   return { jobFunctions: ids(x.jobFunctions, JOB_FUNCTIONS, 8), seniorities: ids(x.seniorities, SENIORITIES, 10), staffSizes, ...(why ? { why } : {}) };
 }
 

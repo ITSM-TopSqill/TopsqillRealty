@@ -49,3 +49,17 @@ describe("LinkedIn audience", () => {
     expect(home.seniorities.length).toBeGreaterThan(0);
   });
 });
+
+describe("trimWords", () => {
+  it("leaves short text alone", async () => {
+    const { trimWords } = await import("../src/ads/linkedin-audience");
+    expect(trimWords("Short sentence.", 240)).toBe("Short sentence.");
+  });
+  it("cuts at the last whole word, not mid-word", async () => {
+    const { trimWords } = await import("../src/ads/linkedin-audience");
+    const out = trimWords("word ".repeat(100), 240);
+    expect(out.length).toBeLessThanOrEqual(240);
+    expect(out.endsWith("wor")).toBe(false);
+    expect(out.endsWith("word")).toBe(true);
+  });
+});

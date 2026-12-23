@@ -24,19 +24,21 @@ const OPTIONS: { kind: Kind; label: string; hint: string; accept?: string }[] = 
 ];
 
 const MAX_FILE = 1_200_000;
-const MAX_VIDEO = 15 * 1024 * 1024;
-const MAX_COMBINED_VIDEO = 10 * 1024 * 1024;
+// The web proxy in front of the API rejects request bodies above about 4.5 MB, and base64 adds a third,
+// so a video (and the photos sent with it) has to stay small enough to get through.
+const MAX_VIDEO = 2 * 1024 * 1024;
+const VIDEO_TOO_BIG = "That video is larger than 2 MB, the most the upload can carry. Trim it to about 20 seconds, or lower its quality.";
 
-/** Shrinks a photo to 1280 px JPEG in the browser, so large phone photos fit the upload limit. */
+/** Shrinks a photo to 1024 px JPEG in the browser, so large phone photos fit the upload limit. */
 async function shrinkPhoto(file: File): Promise<string> {
   let bmp: ImageBitmap;
   try { bmp = await createImageBitmap(file); } catch { throw new Error(`"${file.name}" could not be read. Use JPG, PNG or WebP.`); }
-  const scale = Math.min(1, 1280 / Math.max(bmp.width, bmp.height));
+  const scale = Math.min(1, 1024 / Math.max(bmp.width, bmp.height));
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(bmp.width * scale);
   canvas.height = Math.round(bmp.height * scale);
   canvas.getContext("2d")!.drawImage(bmp, 0, 0, canvas.width, canvas.height);
-  const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, "image/jpeg", 0.85));
+  const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, "image/jpeg", 0.8));
   if (!blob) throw new Error(`"${file.name}" could not be read.`);
   return readBase64(new File([blob], "photo.jpg", { type: "image/jpeg" }));
 }
@@ -68,7 +70,7 @@ export function BusinessListingImport({ businessId, onSaved }: { businessId: str
   /** Reads the chosen video and/or photos together. */
   async function readCombined() {
     setError(""); setNote("");
-    if (clip && clip.size > MAX_COMBINED_VIDEO) { setError("That video is larger than 10 MB. Trim it, or export it at a lower quality."); return; }
+    if (clip && clip.size > MAX_VIDEO) { setError(VIDEO_TOO_BIG); return; }
     setBusy(true);
     try {
       const photos = await Promise.all(pics.map(shrinkPhoto));
@@ -86,7 +88,7 @@ export function BusinessListingImport({ businessId, onSaved }: { businessId: str
     setError(""); setNote("");
     const limit = k === "video" ? MAX_VIDEO : MAX_FILE;
     if (file.size > limit) {
-      setError(k === "video" ? "That video is larger than 15 MB. Trim it, or export it at a lower quality." : "That file is larger than 1 MB. Split it into smaller files, or remove images from it.");
+      setError(k === "video" ? VIDEO_TOO_BIG : "That file is larger than 1 MB. Split it into smaller files, or remove images from it.");
       return;
     }
     setBusy(true);
@@ -146,7 +148,7 @@ export function BusinessListingImport({ businessId, onSaved }: { businessId: str
         ) : !preview && kind === "combined" ? (
           <div className="col" style={{ gap: 12 }}>
             <p className="small">Add a short video, photos, or both. Topsqill reads what the video says and shows, and what the photos show, and drafts listings from all of it.</p>
-            <label className="small"><b>Video</b> (optional, up to 10 MB and 5 minutes)<br />
+            <label className="small"><b>Video</b> (optional, up to 2 MB, about 20 seconds)<br />
               <input type="file" accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm" disabled={busy} onChange={(e) => setClip(e.target.files?.[0] ?? null)} />
             </label>
             <label className="small"><b>Photos</b> (up to 4; they are resized before they are read)<br />
@@ -160,7 +162,7 @@ export function BusinessListingImport({ businessId, onSaved }: { businessId: str
           </div>
         ) : !preview ? (
           <div className="col" style={{ gap: 8 }}>
-            <p className="small"><b>{OPTIONS.find((o) => o.kind === kind)?.label}</b> file, {kind === "video" ? "up to 15 MB and 5 minutes" : "up to 1 MB"}.</p>
+            <p className="small"><b>{OPTIONS.find((o) => o.kind === kind)?.label}</b> file, {kind === "video" ? "up to 2 MB, about 20 seconds" : "up to 1 MB"}.</p>
             <input type="file" accept={OPTIONS.find((o) => o.kind === kind)?.accept} disabled={busy}
               onChange={(e) => onFile(kind, e.target.files?.[0])} />
             {busy ? <p className="small muted">{kind === "video" ? "Reading the video: its speech and pictures. This can take a minute." : "Reading the file…"}</p> : null}
