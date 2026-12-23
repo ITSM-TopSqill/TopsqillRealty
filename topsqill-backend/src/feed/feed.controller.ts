@@ -3,6 +3,7 @@ import { ApiTags, ApiOperation } from "@nestjs/swagger";
 import { IsOptional, IsString, IsArray, IsIn, MaxLength, IsInt, Min, Max } from "class-validator";
 import { Type } from "class-transformer";
 import { FeedService, type FeedFilter } from "./feed.service";
+import { HomeService } from "./home.service";
 import { CurrentUser, AuthUser, Public } from "../auth/public.decorator";
 
 class CreatePostDto {
@@ -23,7 +24,7 @@ class FeedQueryDto {
 @ApiTags("feed")
 @Controller("v1")
 export class FeedController {
-  constructor(private readonly svc: FeedService) {}
+  constructor(private readonly svc: FeedService, private readonly homeSvc: HomeService) {}
 
   @Get("feed") @ApiOperation({ summary: "Home feed" })
   home(@CurrentUser() user: AuthUser, @Query() q: FeedQueryDto) {
@@ -32,6 +33,9 @@ export class FeedController {
 
   @Get("home/sidebar") @ApiOperation({ summary: "Home right column: hot localities, jobs for you, new launches" })
   sidebar(@CurrentUser() user: AuthUser) { return this.svc.sidebar(user.id); }
+
+  @Get("home/for-you") @ApiOperation({ summary: "Home right column for this member: enquiries, jobs, buyers, top listings, people" })
+  forYou(@CurrentUser() user: AuthUser) { return this.homeSvc.forYou(user.id); }
 
   @Post("posts")
   create(@CurrentUser() user: AuthUser, @Body() dto: CreatePostDto) { return this.svc.createPost(user.id, dto); }

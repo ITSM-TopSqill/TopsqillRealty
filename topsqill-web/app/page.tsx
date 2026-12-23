@@ -6,7 +6,8 @@ import { getUser, getToken } from "@/lib/session";
 import { Shell } from "@/components/Shell";
 import { Avatar, Empty, TypePill } from "@/components/ui";
 import { Composer, PostCard, MoreFeed } from "@/components/Feed";
-import { inr, timeAgo, compact } from "@/lib/format";
+import { inr, compact } from "@/lib/format";
+import { EnquiriesCard, JobsCard, BuyersCard, TopListingsCard, PeopleCard, type ForYou, type HomeBuyer } from "@/components/HomeCards";
 import type { Paged, Post, Requirement } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -30,16 +31,19 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   // business pages and the legal pages stay public.
   if (!user) redirect("/signin");
 
-  const [feed, unreadNotifs, inbox, requirements, stats, side] = await Promise.all([
+  const [feed, unreadNotifs, inbox, forYou, stats, side] = await Promise.all([
     api<Paged<Post>>(`/v1/feed?limit=12${filter ? `&filter=${filter}` : ""}`, { token }).catch(() => ({ items: [], nextCursor: null })),
     api<{ unread: number }>("/v1/notifications/unread", { token }).catch(() => ({ unread: 0 })),
     api<{ items: { unread: number }[] }>("/v1/conversations", { token }).catch(() => ({ items: [] })),
-    api<Paged<Requirement>>(`/v1/requirements?limit=3${user.city ? `&city=${encodeURIComponent(user.city)}` : ""}`, { token })
-      .catch(() => ({ items: [], nextCursor: null })),
+    api<ForYou>("/v1/home/for-you", { token }).catch(() => null),
     api<Stats>("/v1/me/stats", { token }).catch(() => null),
     api<Sidebar>("/v1/home/sidebar", { token }).catch(() => null),
   ]);
   const unreadMessages = inbox.items.reduce((n, c) => n + (c.unread ?? 0), 0);
+  // If the server can't answer for-you yet, fall back to the plain lists.
+  const jobs = forYou?.jobs ?? side?.jobs ?? [];
+  const buyers: HomeBuyer[] = forYou?.buyers ?? (await api<Paged<Requirement>>("/v1/requirements?limit=3", { token }).catch(() => ({ items: [], nextCursor: null })))
+    .items.map((r) => ({ id: r.id, title: `${r.bhk ? `${r.bhk} BHK ` : ""}in ${r.localities[0] ?? r.city}`, href: `/requirements/${r.id}`, city: r.city, min: r.minPrice ?? null, max: r.maxPrice ?? null, rent: r.purpose === "rent", createdAt: r.createdAt }));
 
   return (
     <Shell user={user} current="/" unread={{ messages: unreadMessages, notifications: unreadNotifs.unread }}>
@@ -107,7 +111,8 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
                   action={<Link href="/network" className="btn btn-ai">Find people</Link>} />}
         </section>
 
-        <aside className="right sticky col">
+        <aside className="right col">
+          {forYou && (forYou.seller || forYou.enquiries.total) ? <EnquiriesCard enquiries={forYou.enquiries} /> : null}
           {side?.hotLocalities.length ? (
             <div className="card pad">
               <h3 style={{ fontSize: 16, marginBottom: 10 }}>🔥 Hot localities{side.city ? ` in ${side.city}` : ""}</h3>
@@ -132,30 +137,10 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
               ))}
             </div>
           ) : null}
-          {side?.jobs.length ? (
-            <div className="card pad">
-              <h3 style={{ fontSize: 16, marginBottom: 10 }}>💼 Jobs for you</h3>
-              {side.jobs.map((j, i) => (
-                <Link key={j.id} href={`/jobs/${j.id}`} style={{ display: "block", padding: "8px 0", borderTop: i ? "1px solid var(--line)" : 0, textDecoration: "none", color: "inherit" }}>
-                  <b className="small">{j.title}</b>
-                  <div className="small muted">{j.company} · {j.locality ? `${j.locality}, ` : ""}{j.city} · {timeAgo(j.createdAt)}</div>
-                </Link>
-              ))}
-              <Link href="/jobs" className="btn btn-g sm" style={{ marginTop: 8 }}>See all jobs</Link>
-            </div>
-          ) : null}
-          <div className="card pad">
-            <h3 style={{ fontSize: 16, marginBottom: 10 }}>Buyers looking now</h3>
-            {requirements.items.length ? requirements.items.map((r) => (
-              <div key={r.id} style={{ padding: "9px 0", borderTop: "1px solid var(--line)" }}>
-                <b className="small">{r.bhk ? `${r.bhk} BHK ` : ""}in {r.localities[0] ?? r.city}</b>
-                <div className="small muted">
-                  {inr(r.minPrice, r.purpose === "rent")} to {inr(r.maxPrice, r.purpose === "rent")} · {timeAgo(r.createdAt)}
-                </div>
-              </div>
-            )) : <p className="small muted">No open requirements in your city yet.</p>}
-            <Link href="/requirements" className="btn btn-g sm" style={{ marginTop: 10 }}>See all requirements</Link>
-          </div>
+          <JobsCard jobs={jobs} />
+          <BuyersCard buyers={buyers} />
+          {forYou?.topListings.length ? <TopListingsCard listings={forYou.topListings} /> : null}
+          {forYou?.people.length ? <PeopleCard people={forYou.people} /> : null}
         </aside>
       </div>
     </Shell>
