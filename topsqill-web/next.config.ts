@@ -9,7 +9,7 @@ import type { NextConfig } from "next";
  * limited to Razorpay checkout and Facebook's SDK (WhatsApp Business sign-up).
  */
 const dev = process.env.NODE_ENV !== "production";
-const CSP_ENFORCED = ["object-src 'none'", "base-uri 'self'", "frame-ancestors 'none'", "form-action 'self'"].join("; ");
+const CSP_ENFORCED = ["object-src 'none'", "base-uri 'self'", "frame-ancestors 'none'", "form-action 'self'", "report-uri /api/csp-report"].join("; ");
 const CSP_REPORT_ONLY = [
   "default-src 'self'",
   `script-src 'self' 'unsafe-inline'${dev ? " 'unsafe-eval'" : ""} https://checkout.razorpay.com https://connect.facebook.net`,
@@ -17,10 +17,11 @@ const CSP_REPORT_ONLY = [
   "img-src 'self' data: blob: https:",
   "media-src 'self' blob: https:",
   "font-src 'self' data: https://fonts.gstatic.com",
-  `connect-src 'self' https://*.razorpay.com https://*.facebook.com https://*.facebook.net${dev ? " ws: http://localhost:*" : ""}`,
+  `connect-src 'self' https://*.razorpay.com https://*.facebook.com https://*.facebook.net https://tiles.openfreemap.org${dev ? " ws: http://localhost:*" : ""}`,
   "frame-src https:",
   "worker-src 'self' blob:",
   "object-src 'none'", "base-uri 'self'", "frame-ancestors 'none'", "form-action 'self'",
+  "report-uri /api/csp-report",
 ].join("; ");
 
 const config: NextConfig = {
