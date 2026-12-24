@@ -86,10 +86,10 @@ export class HomeService {
         id: requirements.id, city: requirements.city, localities: requirements.localities, bhk: requirements.bhk, purpose: requirements.purpose,
         min: requirements.minPrice, max: requirements.maxPrice, createdAt: requirements.createdAt,
       }).from(requirements).innerJoin(users, eq(users.id, requirements.userId))
-        .where(and(eq(requirements.status, "active"), eq(users.status, "active"), sql`${requirements.userId} <> ${me.id}`, notBlockedWith(me.id, requirements.userId)))
+        .where(and(eq(requirements.status, "active"), sql`${requirements.expiresAt} > now()`, eq(users.status, "active"), sql`${requirements.userId} <> ${me.id}`, notBlockedWith(me.id, requirements.userId)))
         .orderBy(desc(requirements.createdAt)).limit(200),
       this.read.select({ r: businessRequirements }).from(businessRequirements).innerJoin(users, eq(users.id, businessRequirements.userId))
-        .where(and(eq(businessRequirements.status, "active"), eq(businessRequirements.private, false), eq(users.status, "active"), sql`${businessRequirements.userId} <> ${me.id}`, notBlockedWith(me.id, businessRequirements.userId)))
+        .where(and(eq(businessRequirements.status, "active"), sql`${businessRequirements.expiresAt} > now()`, eq(businessRequirements.private, false), eq(users.status, "active"), sql`${businessRequirements.userId} <> ${me.id}`, notBlockedWith(me.id, businessRequirements.userId)))
         .orderBy(desc(businessRequirements.createdAt)).limit(200),
     ]);
     const all = [

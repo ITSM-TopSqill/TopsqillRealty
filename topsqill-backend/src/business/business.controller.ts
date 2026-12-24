@@ -11,6 +11,7 @@ import { BusinessListingBulkService } from "./listing-bulk.service";
 import { assembleUpload, putChunk, startUpload } from "./video-upload";
 import { stockPhotoBytes } from "./stock-photos";
 import { INDUSTRIES, type Sector } from "./industries";
+import { EXPIRY_CHOICES } from "./requirement-expiry";
 import { CurrentUser, AuthUser, Public } from "../auth/public.decorator";
 import { assertSeller } from "../auth/roles";
 
@@ -215,6 +216,7 @@ class CreateBusinessRequirementDto {
   @IsOptional() @IsNumber() @Min(-90) @Max(90) lat?: number;
   @IsOptional() @IsNumber() @Min(-180) @Max(180) lng?: number;
   @IsOptional() @IsObject() fields?: Record<string, unknown>;
+  @IsOptional() @IsIn(EXPIRY_CHOICES) openDays?: number;
   @IsOptional() @IsString() @MaxLength(120) city?: string;
   @IsOptional() @IsInt() @Min(0) minBudgetInr?: number;
   @IsOptional() @IsInt() @Min(0) maxBudgetInr?: number;
@@ -223,6 +225,8 @@ class CreateBusinessRequirementDto {
 }
 
 class UpdateBusinessRequirementDto {
+  @IsOptional() @IsBoolean() renew?: boolean;
+  @IsOptional() @IsIn(EXPIRY_CHOICES) openDays?: number;
   @IsOptional() @IsObject() fields?: Record<string, unknown>;
   @IsOptional() @IsString() @MaxLength(120) city?: string;
   @IsOptional() @IsInt() @Min(0) minBudgetInr?: number;
@@ -291,6 +295,9 @@ export class BusinessController {
 
   @Get("requirements/for-me") @ApiOperation({ summary: "Open requirements my business was told about" })
   requirementsForMe(@CurrentUser() user: AuthUser) { return this.requirements.forMe(user.id); }
+
+  @Public() @Get("requirements/fields") @ApiOperation({ summary: "What to ask for one type of business" })
+  requirementFieldsForType(@Query("industryId") industryId: string) { return this.requirements.fieldsForIndustry(String(industryId ?? "")); }
 
   @Post("requirements/understand") @ApiOperation({ summary: "Read a need typed in plain words into a type of business, place and timing (saves nothing)" })
   understandRequirement(@CurrentUser() user: AuthUser, @Body() dto: UnderstandDto) { return this.requirements.understand(user.id, dto.text); }

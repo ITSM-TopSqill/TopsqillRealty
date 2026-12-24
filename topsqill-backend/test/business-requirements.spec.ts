@@ -107,7 +107,7 @@ describe("BusinessRequirementsService.create", () => {
     const row = await svc.create("u1", { industryId: "dental", need: "Tooth pain", city: "Pune" });
     expect(row.private).toBe(true);
     expect(inserted).toHaveLength(1);
-    expect(inserted[0].fields).toEqual({ serviceNeeded: "Tooth pain" });
+    expect(inserted[0].fields).toEqual({ need: "Tooth pain" });
   });
 
   it("never throws if notifying businesses fails - the requirement is still saved", async () => {

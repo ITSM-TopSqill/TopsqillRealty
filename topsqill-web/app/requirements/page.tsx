@@ -5,6 +5,7 @@ import { Shell } from "@/components/Shell";
 import { Avatar, TypePill, Empty } from "@/components/ui";
 import { MatchesButton } from "@/components/MatchesButton";
 import { RequirementActions } from "@/components/RequirementActions";
+import { RenewButton } from "@/components/RenewButton";
 import { RequirementComposer } from "@/components/RequirementComposer";
 import { DeleteButton } from "@/components/DeleteButton";
 import { StatusToggle } from "@/components/StatusToggle";
@@ -22,6 +23,8 @@ export const dynamic = "force-dynamic";
 type Need = PublicBusinessRequirement & { area?: string | null; private?: boolean; notified?: number; industryId?: string | null };
 const sectorName = (id: string) => SECTORS.find((s) => s.id === id)?.label ?? id;
 const homeTitle = (r: Requirement) => `${r.bhk ? `${r.bhk} BHK ` : ""}${r.kind.toLowerCase()} to ${r.purpose === "rent" ? "rent" : "buy"} in ${r.city}`;
+const daysLeft = (at?: string | null) => (at ? Math.max(0, Math.ceil((+new Date(at) - Date.now()) / 86_400_000)) : null);
+const closes = (at?: string | null) => { const d = daysLeft(at); return d === null ? null : d <= 1 ? "closes today" : `${d} days left`; };
 const budget = (r: Need) => (r.maxBudgetInr ? (r.minBudgetInr ? `${inr(r.minBudgetInr)} – ${inr(r.maxBudgetInr)}` : `Up to ${inr(r.maxBudgetInr)}`) : "Budget open");
 
 /** One page for requirements: post one, see those sent to your business, manage your own, browse the open ones. */
@@ -89,15 +92,16 @@ export default async function RequirementsPage({ searchParams }: { searchParams:
         <section className="card pad" style={{ marginTop: 22 }}>
           <h2 style={{ fontSize: 19, marginBottom: 6 }}>Your requirements</h2>
           {mine.map(({ need, home }) => need ? (
-            <div key={need.id} className="spread" style={{ padding: "10px 0", borderTop: "1px solid var(--line)", gap: 10, flexWrap: "wrap", opacity: need.status === "closed" ? 0.65 : 1 }}>
+            <div key={need.id} className="spread" style={{ padding: "10px 0", borderTop: "1px solid var(--line)", gap: 10, flexWrap: "wrap", opacity: need.status === "closed" || need.expired ? 0.65 : 1 }}>
               <div style={{ minWidth: 0 }}>
                 <Link href={`/requirements/business/${need.id}`}><b>{need.summary || sectorName(need.sector)}</b></Link>
                 <div className="small muted">
-                  {[need.area, need.city, need.status === "closed" ? "closed" : !need.industryId || need.notified === undefined ? "active" : need.notified ? `sent to ${need.notified} ${need.notified === 1 ? "business" : "businesses"}` : "no business nearby yet"].filter(Boolean).join(" · ")}
+                  {[need.area, need.city, need.status === "closed" ? "closed" : need.expired ? "expired" : !need.industryId || need.notified === undefined ? "active" : need.notified ? `sent to ${need.notified} ${need.notified === 1 ? "business" : "businesses"}` : "no business nearby yet", need.status !== "closed" && !need.expired ? closes(need.expiresAt) : null].filter(Boolean).join(" · ")}
                   {need.private ? " · 🔒 private" : ""}
                 </div>
               </div>
               <span className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+                {need.expired && need.status !== "closed" ? <RenewButton path={`/v1/business/requirements/${need.id}`} /> : null}
                 <Link href={`/requirements/business/${need.id}/edit`} className="btn btn-o sm">✏️ Edit</Link>
                 <StatusToggle path={`/v1/business/requirements/${need.id}`} method="PATCH" current={need.status} options={[
                   { value: "closed", label: "Close", confirm: "Close this requirement? It leaves the board. You can reopen it later." },
@@ -110,10 +114,11 @@ export default async function RequirementsPage({ searchParams }: { searchParams:
             <div key={home!.id} className="spread" style={{ padding: "10px 0", borderTop: "1px solid var(--line)", gap: 10, flexWrap: "wrap", opacity: home!.status === "closed" ? 0.65 : 1 }}>
               <div style={{ minWidth: 0 }}>
                 <b>{homeTitle(home!)}</b>
-                <div className="small muted">{home!.localities.join(", ")} · {home!.status === "closed" ? "closed" : `${home!.matchCount} matches`}</div>
+                <div className="small muted">{home!.localities.join(", ")} · {home!.status === "closed" ? "closed" : home!.expired ? "expired" : `${home!.matchCount} matches · ${closes(home!.expiresAt) ?? "open"}`}</div>
               </div>
               <span className="row" style={{ gap: 6, flexWrap: "wrap" }}>
                 {home!.status !== "closed" ? <MatchesButton requirementId={home!.id} /> : null}
+                {home!.expired && home!.status !== "closed" ? <RenewButton path={`/v1/requirements/${home!.id}`} /> : null}
                 <RequirementActions id={home!.id} closed={home!.status === "closed"} />
               </span>
             </div>

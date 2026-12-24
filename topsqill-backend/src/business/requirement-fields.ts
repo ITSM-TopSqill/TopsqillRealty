@@ -72,6 +72,8 @@ export function validateRequirementFields(group: FieldGroup, fields: Record<stri
 
 /** A short, single-line summary of the dynamic fields - for the wall post and feed cards. */
 export function requirementSummaryLine(req: { fieldGroup: string; fields: Record<string, unknown> }): string {
+  // Type-specific requirements lead with what is needed, in the poster's words.
+  if (typeof req.fields?.need === "string") return req.fields.need;
   const schema = REQUIREMENT_FIELD_SCHEMAS[req.fieldGroup as FieldGroup] ?? [];
   const parts: string[] = [];
   for (const f of schema) {

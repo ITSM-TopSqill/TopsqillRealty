@@ -240,7 +240,7 @@ export class FeedService {
         coverMediaId: listings.coverMediaId, verified: listings.verified }).from(listings).where(inArray(listings.id, lIds)) : Promise.resolve([]),
       rIds.length ? src.select({ id: requirements.id, purpose: requirements.purpose, kind: requirements.kind, bhk: requirements.bhk, city: requirements.city,
         localities: requirements.localities, minPrice: requirements.minPrice, maxPrice: requirements.maxPrice, timeline: requirements.timeline, status: requirements.status,
-        matchCount: requirements.matchCount }).from(requirements).where(inArray(requirements.id, rIds)) : Promise.resolve([]),
+        matchCount: requirements.matchCount, expiresAt: requirements.expiresAt }).from(requirements).where(inArray(requirements.id, rIds)) : Promise.resolve([]),
       jIds.length ? src.select({ id: jobs.id, title: jobs.title, company: jobs.company, city: jobs.city, locality: jobs.locality, status: jobs.status,
         businessPaused: sql<boolean>`exists (select 1 from businesses b where b.id = ${jobs.businessId} and b.status <> 'active')`,
         employment: jobs.employment, workMode: jobs.workMode, salaryMin: jobs.salaryMin, salaryMax: jobs.salaryMax, expMin: jobs.expMin, expMax: jobs.expMax })
@@ -252,7 +252,7 @@ export class FeedService {
       brIds.length ? src.select({
         id: businessRequirements.id, sector: businessRequirements.sector, fieldGroup: businessRequirements.fieldGroup, fields: businessRequirements.fields,
         city: businessRequirements.city, minBudgetInr: businessRequirements.minBudgetInr, maxBudgetInr: businessRequirements.maxBudgetInr,
-        timeline: businessRequirements.timeline, status: businessRequirements.status,
+        timeline: businessRequirements.timeline, status: businessRequirements.status, expiresAt: businessRequirements.expiresAt,
       }).from(businessRequirements).where(inArray(businessRequirements.id, brIds)) : Promise.resolve([]),
     ]);
     const coverIds = ls.map((l) => l.coverMediaId).filter(Boolean) as string[];
@@ -269,6 +269,7 @@ export class FeedService {
       minBudgetInr: b.minBudgetInr, maxBudgetInr: b.maxBudgetInr, timeline: b.timeline, status: b.status, summary: requirementSummaryLine(b) }]));
     const byPost = new Map<string, unknown>();
     const missing = new Set<string>();
+    const ranOut = new Set(brs.filter((b) => !!b.expiresAt && b.expiresAt <= new Date()).map((b) => b.id));
     for (const r of rows) {
       if (!r.refId || r.repostOfId) continue;
       if (r.kind === "listing") {
@@ -278,7 +279,7 @@ export class FeedService {
         else if (l) { const { hidden: _h, ...card } = l; byPost.set(r.id, card); }
       } else if (r.kind === "requirement") {
         const q = R.get(r.refId);
-        if (q && q.status === "closed") missing.add(r.id);
+        if (q && (q.status === "closed" || (!!q.expiresAt && q.expiresAt <= new Date()))) missing.add(r.id);
         else if (q) byPost.set(r.id, q);
       } else if (r.kind === "job") {
         const j = J.get(r.refId);
@@ -290,7 +291,7 @@ export class FeedService {
         else if (bl) byPost.set(r.id, bl);
       } else if (r.kind === "business_requirement") {
         const br = BR.get(r.refId);
-        if (br && br.status !== "active") missing.add(r.id);
+        if (br && (br.status !== "active" || ranOut.has(br.id))) missing.add(r.id);
         else if (br) byPost.set(r.id, br);
       }
     }

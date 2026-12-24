@@ -32,6 +32,8 @@ class UpdateRequirementDto {
   @IsOptional() @IsString() note?: string | null;
   /** Reopen a closed requirement. Closing is DELETE. */
   @IsOptional() @IsIn(["active", "closed"]) status?: "active" | "closed";
+  /** Keep it open for another stretch. */
+  @IsOptional() @IsBoolean() renew?: boolean;
 }
 class ListDto {
   @IsOptional() @IsString() city?: string;

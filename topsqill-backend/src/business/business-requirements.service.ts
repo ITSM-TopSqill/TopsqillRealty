@@ -1,8 +1,10 @@
-import { Injectable, Inject, NotFoundException, BadRequestException } from "@nestjs/common";
-import { and, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
+import { Injectable, Inject, NotFoundException, BadRequestException, Logger } from "@nestjs/common";
+import { and, desc, eq, gt, inArray, lt, or, sql } from "drizzle-orm";
 import { ClaudeService } from "../ai/claude.service";
 import { MessagingService } from "../messaging/messaging.service";
 import { pickBusinesses, cityKey, PRIVATE_SECTORS, type Candidate } from "./requirement-matching";
+import { cleanIndustryFields, requirementDetails, requirementFieldsForIndustry } from "./requirement-industry-fields";
+import { openDays, expiryDate, isExpired } from "./requirement-expiry";
 import { guessIndustries, understandPrompt } from "./requirement-understand";
 import { DB, DB_READ, type Database } from "../db/db.module";
 import { businessRequirements, businesses } from "../db/schema";
@@ -15,7 +17,7 @@ import { NotificationsService } from "../notifications/notifications.service";
 
 type CreateInput = {
   sector?: Sector; fields?: Record<string, unknown>; city?: string;
-  industryId?: string; need?: string; speciality?: string; area?: string; lat?: number; lng?: number; minBudgetInr?: number; maxBudgetInr?: number; timeline?: string; note?: string;
+  industryId?: string; need?: string; speciality?: string; area?: string; lat?: number; lng?: number; openDays?: number; minBudgetInr?: number; maxBudgetInr?: number; timeline?: string; note?: string;
 };
 type PublicListInput = { sector?: Sector; city?: string; cursor?: string; limit?: number };
 
@@ -33,6 +35,7 @@ const UNDERSTAND_PER_DAY = 50;
  */
 @Injectable()
 export class BusinessRequirementsService {
+  private readonly log = new Logger(BusinessRequirementsService.name);
   constructor(
     @Inject(DB) private readonly db: Database,
     @Inject(DB_READ) private readonly read: Database,
@@ -60,7 +63,20 @@ export class BusinessRequirementsService {
     const industryId = known(data.industryId) || (words.length === 1 && !Array.isArray(data.alternatives) ? words[0] : "");
     const choices = [...new Set([...(Array.isArray(data.alternatives) ? data.alternatives.map(known) : []), ...words])].filter((id) => id && id !== industryId).slice(0, 3);
     const budget = Number(data.maxBudgetInr);
+    // Details already in their words ("200 guests", "braces") fill the form for that type.
+    let fields: Record<string, unknown> = {};
+    const schema = requirementFieldsForIndustry(industryId);
+    if (schema && n <= UNDERSTAND_PER_DAY) {
+      const ask = schema.filter((f) => f.key !== "need").map((f) => `${f.key} (${f.label}${f.options ? `; one of: ${f.options.join(" | ")}` : f.type === "date" ? "; YYYY-MM-DD" : f.type === "number" ? "; a number" : ""})`).join("\n");
+      const got = await this.claude.json<Record<string, unknown>>(
+        `Someone typed what they need:\n"""${typed.slice(0, 600)}"""\nToday is ${day}. Fill in only what they actually said; leave out everything else. Reply with JSON only, using these keys:\n${ask}`,
+        () => ({}), { userId, feature: "business-discovery", effort: "low", maxTokens: 500 },
+      );
+      const { need: _n, ...kept } = cleanIndustryFields(industryId, { ...got.data, need: "x" }).clean;
+      fields = kept;
+    }
     return {
+      fields,
       realEstate: data.realEstate === true,
       industryId: industryId || null, choices,
       need: str(data.need, 160) || typed.slice(0, 160),
@@ -79,8 +95,7 @@ export class BusinessRequirementsService {
     const sector = industry?.sector ?? input.sector;
     if (!sector || !INDUSTRIES.some((i) => i.sector === sector)) throw new BadRequestException("Pick a type of business from the list.");
     const { fieldGroup } = requirementFieldsFor(sector);
-    const fields = { ...(input.need?.trim() ? { [NEED_KEY[fieldGroup]]: input.need.trim().slice(0, 160) } : {}), ...(input.fields ?? {}) };
-    const clean = validateRequirementFields(fieldGroup, fields);
+    const clean = this.cleanFields(industry?.id, fieldGroup, { ...(input.need?.trim() ? { [industry ? "need" : NEED_KEY[fieldGroup]]: input.need.trim().slice(0, 160) } : {}), ...(input.fields ?? {}) });
     if (input.minBudgetInr !== undefined && input.maxBudgetInr !== undefined && input.minBudgetInr > input.maxBudgetInr) {
       throw new BadRequestException("The minimum budget is higher than the maximum.");
     }
@@ -88,6 +103,7 @@ export class BusinessRequirementsService {
     const [row] = await this.db.insert(businessRequirements).values({
       id: newId(), userId, sector, fieldGroup, fields: clean as never,
       industryId: industry?.id ?? null,
+      expiresAt: expiryDate(openDays(input.timeline, input.openDays)),
       speciality: input.speciality?.trim().slice(0, 80) || null,
       area: input.area?.trim().slice(0, 160) || null,
       lat: input.lat ?? null, lng: input.lng ?? null,
@@ -101,8 +117,21 @@ export class BusinessRequirementsService {
 
     // Health and finance needs never go on the wall.
     if (!row.private) await postActivity(this.db, { authorId: userId, kind: "business_requirement", refId: row.id, body: businessRequirementActivityText(row) });
-    const told = await this.tellBusinesses(row).catch(() => ({ count: 0, reach: null }));
+    // The requirement is saved either way; a failure to alert is logged, not hidden.
+    const told = await this.tellBusinesses(row).catch((e) => { this.log.error(`Could not alert businesses for ${row.id}: ${(e as Error).message}`); return { count: 0, reach: null }; });
     return { ...row, notified: told.count, reach: told.reach };
+  }
+
+  /** The form each type of business has; older requirements keep the sector's short form. */
+  private cleanFields(industryId: string | null | undefined, fieldGroup: string, fields: Record<string, unknown>) {
+    if (!industryId) return validateRequirementFields(fieldGroup as Parameters<typeof validateRequirementFields>[0], fields);
+    const { clean, problems } = cleanIndustryFields(industryId, fields);
+    if (problems.length) throw new BadRequestException(problems[0]);
+    return clean;
+  }
+
+  fieldsForIndustry(industryId: string) {
+    return { fields: requirementFieldsForIndustry(industryId) ?? [] };
   }
 
   private async candidates(industryIds: string[], exceptOwner: string): Promise<Candidate[]> {
@@ -140,7 +169,7 @@ export class BusinessRequirementsService {
     const [b] = await this.db.select().from(businesses).where(eq(businesses.id, businessId)).limit(1);
     if (!b || b.status !== "active") return;
     const waiting = await this.db.select().from(businessRequirements).where(and(
-      eq(businessRequirements.status, "active"), eq(businessRequirements.industryId, b.industryId),
+      eq(businessRequirements.status, "active"), eq(businessRequirements.industryId, b.industryId), gt(businessRequirements.expiresAt, new Date()),
       sql`jsonb_array_length(${businessRequirements.notifiedUserIds}) = 0`, sql`${businessRequirements.userId} <> ${b.ownerId}`,
     )).limit(50);
     const me: Candidate = { ownerId: b.ownerId, city: b.city, locations: b.locations ?? [], text: `${b.name} ${b.description ?? ""} ${b.products ?? ""}` };
@@ -154,7 +183,7 @@ export class BusinessRequirementsService {
 
   private async visible(userId: string, id: string) {
     const [row] = await this.read.select().from(businessRequirements).where(eq(businessRequirements.id, id)).limit(1);
-    if (!row || (row.userId !== userId && (row.status !== "active" || (row.private && !row.notifiedUserIds.includes(userId))))) {
+    if (!row || (row.userId !== userId && (row.status !== "active" || isExpired(row) || (row.private && !row.notifiedUserIds.includes(userId))))) {
       throw new NotFoundException("That requirement could not be found.");
     }
     return row;
@@ -165,14 +194,14 @@ export class BusinessRequirementsService {
     const row = await this.visible(userId, id);
     const { notifiedUserIds, lat, lng, ...shown } = row;
     const mine = row.userId === userId;
-    return { ...shown, summary: requirementSummaryFor(row), mine, notified: mine ? notifiedUserIds.length : undefined };
+    return { ...shown, summary: requirementSummaryFor(row), details: requirementDetails(row.industryId, row.fields), expired: isExpired(row), mine, notified: mine ? notifiedUserIds.length : undefined };
   }
 
   /** "I can help": a chat from the business to the poster, who decides what to share. */
   async respond(userId: string, id: string, note: string) {
     const row = await this.visible(userId, id);
     if (row.userId === userId) throw new BadRequestException("This is your own requirement.");
-    if (row.status !== "active") throw new BadRequestException("That requirement is no longer open.");
+    if (row.status !== "active" || isExpired(row)) throw new BadRequestException("That requirement is no longer open.");
     const [mine] = await this.read.select({ name: businesses.name, id: businesses.id }).from(businesses)
       .where(and(eq(businesses.ownerId, userId), eq(businesses.status, "active"), ...(row.industryId ? [eq(businesses.industryId, row.industryId)] : []))).limit(1);
     if (!mine) throw new BadRequestException("Only a business of the type they need can reply.");
@@ -188,7 +217,7 @@ export class BusinessRequirementsService {
   async publicList(input: PublicListInput) {
     const limit = Math.min(Math.max(input.limit ?? 24, 1), 50);
     const cursor = decodeCursor(input.cursor);
-    const conditions = [eq(businessRequirements.status, "active"), eq(businessRequirements.private, false)];
+    const conditions = [eq(businessRequirements.status, "active"), eq(businessRequirements.private, false), gt(businessRequirements.expiresAt, new Date())];
     if (input.sector) conditions.push(eq(businessRequirements.sector, input.sector));
     if (input.city?.trim()) {
       // "Gurgaon" also finds "Gurugram", and the other renamed cities.
@@ -208,13 +237,13 @@ export class BusinessRequirementsService {
 
   async mine(userId: string) {
     const rows = await this.read.select().from(businessRequirements).where(eq(businessRequirements.userId, userId)).orderBy(desc(businessRequirements.createdAt));
-    return { items: rows.map(({ notifiedUserIds, lat: _a, lng: _o, ...r }) => ({ ...r, notified: (notifiedUserIds ?? []).length, summary: requirementSummaryFor(r) })) };
+    return { items: rows.map(({ notifiedUserIds, lat: _a, lng: _o, ...r }) => ({ ...r, notified: (notifiedUserIds ?? []).length, expired: isExpired(r), summary: requirementSummaryFor(r) })) };
   }
 
   /** Open requirements this member's business was told about, private ones included. */
   async forMe(userId: string) {
     const rows = await this.read.select().from(businessRequirements)
-      .where(and(eq(businessRequirements.status, "active"), sql`${businessRequirements.notifiedUserIds} @> ${JSON.stringify([userId])}::jsonb`))
+      .where(and(eq(businessRequirements.status, "active"), gt(businessRequirements.expiresAt, new Date()), sql`${businessRequirements.notifiedUserIds} @> ${JSON.stringify([userId])}::jsonb`))
       .orderBy(desc(businessRequirements.createdAt)).limit(30);
     return { items: rows.map(({ notifiedUserIds: _n, lat: _a, lng: _o, ...r }) => ({ ...r, summary: requirementSummaryFor(r) })) };
   }
@@ -226,16 +255,21 @@ export class BusinessRequirementsService {
   }
 
   /** The poster edits their requirement: only the fields sent change, checked the same way as when it was posted. */
-  async update(userId: string, id: string, input: Partial<Omit<CreateInput, "sector">> & { status?: "active" | "closed" }) {
+  async update(userId: string, id: string, input: Partial<Omit<CreateInput, "sector">> & { status?: "active" | "closed"; renew?: boolean }) {
     const row = await this.owned(userId, id);
     const patch: Partial<typeof businessRequirements.$inferInsert> = { updatedAt: new Date() };
-    if (input.fields !== undefined) patch.fields = validateRequirementFields(row.fieldGroup as Parameters<typeof validateRequirementFields>[0], input.fields) as never;
+    if (input.fields !== undefined) patch.fields = this.cleanFields(row.industryId, row.fieldGroup, input.fields) as never;
     if (input.city !== undefined) patch.city = input.city.trim().slice(0, 120) || null;
     if (input.minBudgetInr !== undefined) patch.minBudgetInr = input.minBudgetInr > 0 ? Math.round(input.minBudgetInr) : null;
     if (input.maxBudgetInr !== undefined) patch.maxBudgetInr = input.maxBudgetInr > 0 ? Math.round(input.maxBudgetInr) : null;
     if (input.timeline !== undefined) patch.timeline = input.timeline.slice(0, 32) || null;
     if (input.note !== undefined) patch.note = input.note.trim().slice(0, 1000) || null;
     if (input.status !== undefined) patch.status = input.status;
+    // Renewing, or reopening one that ran out, gives it a fresh stretch.
+    if (input.renew || (input.status === "active" && isExpired(row))) {
+      patch.status = "active";
+      patch.expiresAt = expiryDate(openDays(row.timeline, input.openDays));
+    } else if (input.openDays) patch.expiresAt = expiryDate(input.openDays);
     const min = patch.minBudgetInr !== undefined ? patch.minBudgetInr : row.minBudgetInr;
     const max = patch.maxBudgetInr !== undefined ? patch.maxBudgetInr : row.maxBudgetInr;
     if (min && max && min > max) throw new BadRequestException("The minimum budget is higher than the maximum.");

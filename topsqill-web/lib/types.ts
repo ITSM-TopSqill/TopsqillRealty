@@ -62,12 +62,14 @@ export type Requirement = {
   timeline?: string | null; needsLoan?: boolean; matchCount: number; createdAt: string;
   minArea?: number | null; note?: string | null; status?: "active" | "matched" | "closed";
   userId?: string; userName?: string; userType?: string; userHeadline?: string | null;
+  expiresAt?: string | null; expired?: boolean;
 };
 
 export type PublicBusinessRequirement = {
   id: string; sector: string; fieldGroup: string; fields: Record<string, unknown>; summary: string;
   city?: string | null; minBudgetInr?: number | null; maxBudgetInr?: number | null; timeline?: string | null;
   note?: string | null; status: string; createdAt: string;
+  industryId?: string | null; area?: string | null; expiresAt?: string; expired?: boolean;
 };
 
 export type Lead = {

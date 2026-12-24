@@ -403,9 +403,9 @@ export class BusinessService {
       this.read.select({ stage: leads.stage, n: count }).from(leads).where(and(eq(leads.ownerId, userId), eq(leads.businessId, id))).groupBy(leads.stage),
       this.read.select({ n: count }).from(jobs).where(and(eq(jobs.businessId, id), eq(jobs.status, "open"))),
       realty
-        ? this.read.select({ n: count }).from(requirements).where(eq(requirements.status, "active"))
+        ? this.read.select({ n: count }).from(requirements).where(and(eq(requirements.status, "active"), sql`${requirements.expiresAt} > now()`))
         : sector
-          ? this.read.select({ n: count }).from(businessRequirements).where(and(eq(businessRequirements.sector, sector), eq(businessRequirements.status, "active")))
+          ? this.read.select({ n: count }).from(businessRequirements).where(and(eq(businessRequirements.sector, sector), eq(businessRequirements.status, "active"), sql`${businessRequirements.expiresAt} > now()`))
           : Promise.resolve([{ n: 0 }]),
       this.read.select({ status: campaigns.status, n: count, spend: sql<number>`coalesce(sum(${campaigns.spendInr}),0)`.mapWith(Number), leads: sql<number>`coalesce(sum(${campaigns.leadsCount}),0)`.mapWith(Number) })
         .from(campaigns).where(eq(campaigns.businessId, id)).groupBy(campaigns.status),

@@ -4,10 +4,10 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { clientApi } from "@/lib/api";
 import { CITIES } from "@/lib/options";
+import { RequirementFieldInputs, type ReqField } from "./RequirementFieldInputs";
 import type { PublicBusinessRequirement } from "@/lib/types";
 
-type FieldDef = { key: string; label: string; type: "text" | "textarea" | "number" | "select" | "date"; required?: boolean; options?: string[]; placeholder?: string };
-type RequirementFields = { fieldGroup: string; fields: FieldDef[] };
+type RequirementFields = { fields: ReqField[] };
 
 const TIMELINES = ["Immediately", "Within 1 month", "1 to 3 months", "3 to 6 months", "Just exploring"];
 
@@ -31,7 +31,9 @@ export function NewBusinessRequirementForm({ sector, sectorLabel, existing }: {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    clientApi<RequirementFields>(`/v1/business/requirements/sector-fields?sector=${sector}`).then(setSchema).catch(() => setSchema(null));
+    // A requirement posted for one type of business has that type's own questions.
+    const path = existing?.industryId ? `fields?industryId=${existing.industryId}` : `sector-fields?sector=${sector}`;
+    clientApi<RequirementFields>(`/v1/business/requirements/${path}`).then(setSchema).catch(() => setSchema(null));
   }, [sector]);
 
   async function submit(e: React.FormEvent) {
@@ -70,22 +72,7 @@ export function NewBusinessRequirementForm({ sector, sectorLabel, existing }: {
         {existing ? <>Editing your <b>{sectorLabel}</b> requirement.</> : <>Posting in <b>{sectorLabel}</b>. Businesses in this sector will be notified.</>}
       </p>
       <div className="col" style={{ gap: 12 }}>
-        {schema.fields.map((f) => (
-          <div className="field" key={f.key}>
-            <label htmlFor={`req-${f.key}`}>{f.label}{f.required ? " *" : ""}</label>
-            {f.type === "select" ? (
-              <select id={`req-${f.key}`} value={values[f.key] ?? ""} onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))}>
-                <option value="">Pick one…</option>
-                {f.options?.map((o) => <option key={o} value={o}>{o}</option>)}
-              </select>
-            ) : f.type === "textarea" ? (
-              <textarea id={`req-${f.key}`} rows={3} value={values[f.key] ?? ""} onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))} placeholder={f.placeholder} />
-            ) : (
-              <input id={`req-${f.key}`} type={f.type === "number" ? "number" : f.type === "date" ? "date" : "text"}
-                value={values[f.key] ?? ""} placeholder={f.placeholder} onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))} />
-            )}
-          </div>
-        ))}
+        <RequirementFieldInputs fields={schema.fields} values={values} onChange={(k, v) => setValues((x) => ({ ...x, [k]: v }))} />
 
         <div className="field"><label htmlFor="req-city">City</label>
           <input id="req-city" list="req-cities" value={city} onChange={(e) => setCity(e.target.value)} placeholder="e.g. Pune" />

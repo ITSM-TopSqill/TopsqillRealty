@@ -1,13 +1,14 @@
 import { postActivity, requirementActivityText } from "../feed/activity";
 import { removePostsAbout } from "../feed/remove-posts";
 import { Injectable, Inject, NotFoundException, BadRequestException } from "@nestjs/common";
-import { and, desc, eq, gte, lte, sql, lt, or, isNull } from "drizzle-orm";
+import { and, desc, eq, gte, lte, sql, lt, or, isNull, gt } from "drizzle-orm";
 import { DB, DB_READ, type Database } from "../db/db.module";
 import { requirements, requirementMatches, listings, users } from "../db/schema";
 import { QueueService, QUEUES } from "../queue/queue.module";
 import { CacheService } from "../redis/redis.module";
 import { newId, encodeCursor, decodeCursor } from "../common/ids";
 import { matchScore, MATCH_THRESHOLD } from "./matching";
+import { expiryDate, isExpired, PROPERTY_DAYS } from "../business/requirement-expiry";
 import { MessagingService } from "../messaging/messaging.service";
 import { NotificationsService } from "../notifications/notifications.service";
 import { inr } from "../ai/query";
@@ -26,7 +27,7 @@ export class RequirementsService {
   /** "I have a match": my live listings, best fit for this requirement first. */
   async myCandidates(userId: string, requirementId: string) {
     const [req] = await this.read.select().from(requirements).where(eq(requirements.id, requirementId)).limit(1);
-    if (!req || req.status !== "active") throw new NotFoundException("That requirement is no longer open.");
+    if (!req || req.status !== "active" || isExpired(req)) throw new NotFoundException("That requirement is no longer open.");
     const mine = await this.read.select({
       id: listings.id, title: listings.title, city: listings.city, locality: listings.locality, purpose: listings.purpose,
       kind: listings.kind, bhk: listings.bhk, priceInr: listings.priceInr, areaSqft: listings.areaSqft, possession: listings.possession,
@@ -42,7 +43,7 @@ export class RequirementsService {
    */
   async offer(userId: string, requirementId: string, listingId: string, note?: string) {
     const [req] = await this.read.select().from(requirements).where(eq(requirements.id, requirementId)).limit(1);
-    if (!req || req.status !== "active") throw new NotFoundException("That requirement is no longer open.");
+    if (!req || req.status !== "active" || isExpired(req)) throw new NotFoundException("That requirement is no longer open.");
     if (req.userId === userId) throw new BadRequestException("This is your own requirement.");
     const [l] = await this.read.select().from(listings).where(eq(listings.id, listingId)).limit(1);
     if (!l || l.ownerId !== userId || l.status !== "active" || l.hidden) throw new BadRequestException("Offer one of your own live listings.");
@@ -84,7 +85,7 @@ export class RequirementsService {
   async list(q: { city?: string; purpose?: "sale" | "rent"; bhk?: number; cursor?: string; limit?: number }) {
     const limit = Math.min(Math.max(q.limit ?? 20, 1), 50);
     const cur = decodeCursor(q.cursor);
-    const where = [eq(requirements.status, "active"), eq(users.status, "active")];
+    const where = [eq(requirements.status, "active"), eq(users.status, "active"), gt(requirements.expiresAt, new Date())];
     if (q.city) where.push(eq(requirements.city, q.city));
     if (q.purpose) where.push(eq(requirements.purpose, q.purpose));
     if (q.bhk) where.push(eq(requirements.bhk, q.bhk));
@@ -109,7 +110,7 @@ export class RequirementsService {
   async mine(userId: string) {
     const rows = await this.read.select().from(requirements)
       .where(eq(requirements.userId, userId)).orderBy(desc(requirements.createdAt)).limit(50);
-    return { items: rows };
+    return { items: rows.map((r) => ({ ...r, expired: isExpired(r) })) };
   }
 
   /** Best matching listings, precomputed in the background and cached. */
@@ -173,7 +174,7 @@ export class RequirementsService {
     if (!l || l.status !== "active") return { matched: 0 };
 
     const candidates = await this.read.select().from(requirements)
-      .where(and(eq(requirements.status, "active"), eq(requirements.city, l.city), eq(requirements.purpose, l.purpose)))
+      .where(and(eq(requirements.status, "active"), gt(requirements.expiresAt, new Date()), eq(requirements.city, l.city), eq(requirements.purpose, l.purpose)))
       .limit(1000);
 
     const hits = candidates
@@ -194,6 +195,8 @@ export class RequirementsService {
     const allowed = ["purpose", "city", "localities", "kind", "bhk", "minPrice", "maxPrice", "minArea", "timeline", "needsLoan", "note", "status"];
     const data: Record<string, unknown> = { updatedAt: new Date() };
     for (const k of allowed) if (patch[k] !== undefined) data[k] = patch[k];
+    // Renewing or reopening gives it a fresh stretch.
+    if (patch.renew || patch.status === "active") { data.status = "active"; data.expiresAt = expiryDate(PROPERTY_DAYS); }
     if (Array.isArray(data.localities) && !(data.localities as string[]).length) throw new BadRequestException("Add at least one locality.");
     const [row] = await this.db.update(requirements).set(data as Partial<typeof requirements.$inferInsert>)
       .where(and(eq(requirements.id, id), eq(requirements.userId, userId))).returning();

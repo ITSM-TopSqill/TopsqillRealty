@@ -5,13 +5,14 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { clientApi } from "@/lib/api";
 import { CITIES } from "@/lib/options";
+import { RequirementFieldInputs, EXPIRY_CHOICES, type ReqField } from "./RequirementFieldInputs";
 
 /** Post a requirement in your own words: AI picks the kind of business, then businesses of that kind nearby are told. */
 
 type Industry = { id: string; label: string; sector: string };
 type Understood = {
   realEstate: boolean; industryId: string | null; choices: string[]; need: string; speciality: string;
-  area: string; city: string; timeline: string; maxBudgetInr: number | null;
+  area: string; city: string; timeline: string; maxBudgetInr: number | null; fields?: Record<string, unknown>;
 };
 type Place = { label: string; lat: number; lng: number; locality: string | null; city: string | null };
 
@@ -24,7 +25,9 @@ export function RequirementComposer({ defaultCity }: { defaultCity?: string }) {
   const [u, setU] = useState<Understood | null>(null);
   const [industries, setIndustries] = useState<Industry[]>([]);
   const [industryId, setIndustryId] = useState("");
-  const [need, setNeed] = useState("");
+  const [schema, setSchema] = useState<ReqField[]>([]);
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [openDays, setOpenDays] = useState("");
   const [area, setArea] = useState("");
   const [city, setCity] = useState("");
   const [pin, setPin] = useState<{ lat: number; lng: number } | null>(null);
@@ -40,6 +43,15 @@ export function RequirementComposer({ defaultCity }: { defaultCity?: string }) {
       .then((g) => setIndustries(g.flatMap((x) => x.industries).filter((i) => i.sector !== "realty")))
       .catch(() => setIndustries([]));
   }, []);
+  // Each type of business asks its own questions; what was typed is carried across.
+  useEffect(() => {
+    if (!industryId) { setSchema([]); return; }
+    let gone = false;
+    clientApi<{ fields: ReqField[] }>(`/v1/business/requirements/fields?industryId=${industryId}`)
+      .then((r) => { if (!gone) setSchema(r.fields); }).catch(() => { if (!gone) setSchema([]); });
+    return () => { gone = true; };
+  }, [industryId]);
+
   const label = (id: string) => industries.find((i) => i.id === id)?.label ?? id;
 
   async function read(e: React.FormEvent) {
@@ -47,7 +59,8 @@ export function RequirementComposer({ defaultCity }: { defaultCity?: string }) {
     setErr(""); setBusy("read");
     try {
       const r = await clientApi<Understood>("/v1/business/requirements/understand", { method: "POST", body: { text } });
-      setU(r); setIndustryId(r.industryId ?? ""); setNeed(r.need); setArea(r.area); setCity(r.city || defaultCity || "");
+      setU(r); setIndustryId(r.industryId ?? ""); setArea(r.area);
+      setValues({ ...Object.fromEntries(Object.entries(r.fields ?? {}).map(([k, v]) => [k, String(v)])), need: r.need }); setCity(r.city || defaultCity || "");
       setTimeline(r.timeline || "Within 1 month"); setBudget(r.maxBudgetInr ? String(r.maxBudgetInr) : ""); setPin(null);
     } catch (e2) { setErr((e2 as Error).message); }
     finally { setBusy(""); }
@@ -67,6 +80,8 @@ export function RequirementComposer({ defaultCity }: { defaultCity?: string }) {
 
   async function post() {
     if (!industryId) { setErr("Choose the type of business you need."); return; }
+    const missing = schema.find((f) => f.required && !values[f.key]?.trim());
+    if (missing) { setErr(`Fill in "${missing.label}".`); return; }
     if (!city.trim()) { setErr("Add your city, so nearby businesses can be told."); return; }
     setErr(""); setBusy("post");
     try {
@@ -78,7 +93,10 @@ export function RequirementComposer({ defaultCity }: { defaultCity?: string }) {
       const r = await clientApi<{ id: string; notified: number; reach: string | null; private: boolean }>("/v1/business/requirements", {
         method: "POST",
         body: {
-          industryId, need: need.trim() || text.trim().slice(0, 160), speciality: u?.speciality || undefined,
+          industryId, need: values.need?.trim() || text.trim().slice(0, 160),
+          // Only the questions this type asks.
+          fields: Object.fromEntries(schema.map((f) => [f.key, values[f.key]?.trim()]).filter(([, v]) => v)),
+          openDays: openDays ? Number(openDays) : undefined, speciality: u?.speciality || undefined,
           city: city.trim(), area: area.trim() || undefined, lat: at?.lat, lng: at?.lng,
           timeline: timeline || undefined, maxBudgetInr: Number(budget) || undefined, note: note.trim() || undefined,
         },
@@ -144,9 +162,7 @@ export function RequirementComposer({ defaultCity }: { defaultCity?: string }) {
               {industries.map((i) => <option key={i.id} value={i.id}>{i.label}</option>)}
             </select>
           </div>
-          <div className="field"><label htmlFor="req-what">What you need</label>
-            <input id="req-what" value={need} onChange={(e) => setNeed(e.target.value)} maxLength={160} />
-          </div>
+          {schema.length ? <RequirementFieldInputs fields={schema} values={values} onChange={(k, v) => setValues((x) => ({ ...x, [k]: v }))} /> : null}
           <div className="bf-grid">
             <div className="field"><label htmlFor="req-area">Area or pincode</label>
               <input id="req-area" value={area} onChange={(e) => { setArea(e.target.value); setPin(null); }} maxLength={160} placeholder="e.g. Sector 56" />
@@ -167,6 +183,12 @@ export function RequirementComposer({ defaultCity }: { defaultCity?: string }) {
             <div className="field"><label htmlFor="req-budget">Budget in ₹ (optional)</label>
               <input id="req-budget" type="number" min={0} value={budget} onChange={(e) => setBudget(e.target.value)} />
             </div>
+          </div>
+          <div className="field"><label htmlFor="req-open">Keep it open for</label>
+            <select id="req-open" value={openDays} onChange={(e) => setOpenDays(e.target.value)}>
+              <option value="">Automatic, based on when you need it</option>
+              {EXPIRY_CHOICES.map((d) => <option key={d} value={d}>{d} days</option>)}
+            </select>
           </div>
           <div className="field"><label htmlFor="req-more">Anything else (optional)</label>
             <textarea id="req-more" rows={2} value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} />
