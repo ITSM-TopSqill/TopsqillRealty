@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { AuthMethods } from "@/lib/auth-methods";
+import { SectorTypeFields, useSectorTypes } from "./SectorTypeFields";
 
 type Mode = "signin" | "signup";
 type Channel = "email" | "phone";
@@ -35,6 +36,8 @@ export function AuthForm({ mode, methods, next }: { mode: Mode; methods: AuthMet
   const [identifier, setIdentifier] = useState("");
   const [name, setName] = useState("");
   const [type, setType] = useState<(typeof TYPES)[number]["value"]>("buyer");
+  const [business, setBusiness] = useState({ sector: "", type: "" });
+  const sectors = useSectorTypes();
   const [step, setStep] = useState<"start" | "code">("start");
   const [code, setCode] = useState("");
   const [devCode, setDevCode] = useState<string | null>(null);
@@ -64,7 +67,8 @@ export function AuthForm({ mode, methods, next }: { mode: Mode; methods: AuthMet
 
   const isEmail = channel === "email";
   const idValid = isEmail ? /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(identifier.trim()) : identifier.replace(/\D/g, "").length >= 10;
-  const detailsValid = mode === "signin" || name.trim().length >= 2;
+  const asksBusiness = mode === "signup" && type === "seller" && sectors.length > 0;
+  const detailsValid = mode === "signin" || (name.trim().length >= 2 && (!asksBusiness || !!business.type));
 
   async function sendCode(e?: React.FormEvent) {
     e?.preventDefault();
@@ -94,7 +98,9 @@ export function AuthForm({ mode, methods, next }: { mode: Mode; methods: AuthMet
         method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({
           channel, identifier: identifier.trim(), code, intent: mode,
-          profile: mode === "signup" ? { name: name.trim(), type } : undefined,
+          profile: mode === "signup"
+            ? { name: name.trim(), type, ...(asksBusiness ? { businessSector: business.sector, businessType: business.type } : {}) }
+            : undefined,
         }),
       });
       const data = await res.json();
@@ -161,6 +167,10 @@ export function AuthForm({ mode, methods, next }: { mode: Mode; methods: AuthMet
                 : "Sellers create businesses (any sector, real estate included), listings and jobs, and receive enquiries."} You can’t switch later.
             </p>
           </div>
+          {asksBusiness ? (
+            <SectorTypeFields sectors={sectors} sector={business.sector} type={business.type}
+              onChange={(sector, t) => setBusiness({ sector, type: t })} />
+          ) : null}
         </>
       ) : null}
 

@@ -6,6 +6,7 @@ import { AuthService, type Channel } from "./auth.service";
 import { Public } from "./public.decorator";
 import { clientIp } from "../common/client-ip";
 import { env } from "../common/env";
+import { businessTypesBySector } from "../business/business-types";
 
 class RequestCodeDto {
   @IsIn(["phone", "email"]) channel: Channel;
@@ -17,6 +18,8 @@ class SignupProfileDto {
   @IsString() @Length(2, 120) name: string;
   @IsIn(["buyer", "seller", "dealer", "builder"]) type: "buyer" | "seller" | "dealer" | "builder";
   @IsOptional() @IsString() @MaxLength(80) city?: string;
+  @IsOptional() @IsString() @MaxLength(32) businessSector?: string;
+  @IsOptional() @IsString() @MaxLength(80) businessType?: string;
 }
 class VerifyCodeDto extends RequestCodeDto {
   @IsString() @Length(4, 8) code: string;
@@ -60,6 +63,9 @@ export class AuthController {
   verify(@Body() dto: VerifyOtpDto) {
     return this.auth.verifyCode({ channel: "phone", identifier: dto.phone, code: dto.code, intent: "auto", device: dto.device });
   }
+
+  @Public() @Get("business-types") @ApiOperation({ summary: "Business sectors and the types within each, for seller sign-up" })
+  businessTypes() { return businessTypesBySector(); }
 
   @Public() @Post("demo") @ApiOperation({ summary: "Explore with a read-only demo profile, without signing up" })
   demo(@Body() dto: DemoDto) { return this.auth.demoSignIn(dto.device); }

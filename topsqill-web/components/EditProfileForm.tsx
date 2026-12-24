@@ -5,12 +5,13 @@ import { useRouter } from "next/navigation";
 import { clientApi } from "@/lib/api";
 import { MediaUploader, type UploadedItem } from "./MediaUploader";
 import { Avatar } from "./ui";
+import { SectorTypeFields, useSectorTypes } from "./SectorTypeFields";
 import type { SessionUser } from "@/lib/session";
 
 const CITIES = ["Gurgaon", "Noida", "Greater Noida", "Delhi", "Faridabad", "Mumbai", "Pune", "Bengaluru", "Hyderabad"];
 
 /** Edit the profile, including the avatar and cover photo. */
-export function EditProfileForm({ user }: { user: SessionUser & { about?: string | null; localities?: string[]; specialties?: string[]; interests?: string[]; agency?: string | null; yearsExperience?: number | null; reraNumber?: string | null } }) {
+export function EditProfileForm({ user }: { user: SessionUser & { about?: string | null; localities?: string[]; specialties?: string[]; interests?: string[]; agency?: string | null; yearsExperience?: number | null; reraNumber?: string | null; businessSector?: string | null; businessType?: string | null } }) {
   const router = useRouter();
   const [name, setName] = useState(user.name);
   const [headline, setHeadline] = useState(user.headline ?? "");
@@ -22,6 +23,9 @@ export function EditProfileForm({ user }: { user: SessionUser & { about?: string
   const [agency, setAgency] = useState(user.agency ?? "");
   const [years, setYears] = useState(String(user.yearsExperience ?? ""));
   const [rera, setRera] = useState(user.reraNumber ?? "");
+  const [sector, setSector] = useState(user.businessSector ?? "");
+  const [businessType, setBusinessType] = useState(user.businessType ?? "");
+  const sectors = useSectorTypes();
   const [avatar, setAvatar] = useState<UploadedItem[]>([]);
   const [cover, setCover] = useState<UploadedItem[]>([]);
   const [busy, setBusy] = useState<"ai" | "save" | null>(null);
@@ -55,6 +59,7 @@ export function EditProfileForm({ user }: { user: SessionUser & { about?: string
           agency: agency || undefined,
           yearsExperience: Number(years) || undefined,
           reraNumber: rera || undefined,
+          ...(sector && businessType ? { businessSector: sector, businessType } : {}),
           ...(readyAvatar ? { avatarMediaId: readyAvatar.mediaId } : {}),
           ...(readyCover ? { coverMediaId: readyCover.mediaId } : {}),
         },
@@ -94,6 +99,10 @@ export function EditProfileForm({ user }: { user: SessionUser & { about?: string
           <div className="field"><label htmlFor="city">City</label>
             <select id="city" value={city} onChange={(e) => setCity(e.target.value)}>{CITIES.map((c) => <option key={c}>{c}</option>)}</select>
           </div>
+          {user.type !== "buyer" && sectors.length ? (
+            <SectorTypeFields sectors={sectors} sector={sector} type={businessType}
+              onChange={(s, t) => { setSector(s); setBusinessType(t); }} />
+          ) : null}
           <div className="field" style={{ gridColumn: "1 / -1" }}><label htmlFor="headline">Headline</label>
             <input id="headline" value={headline} onChange={(e) => setHeadline(e.target.value)} maxLength={160} />
           </div>

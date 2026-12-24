@@ -1,5 +1,6 @@
 "use client";
 
+import type { SectorTypes } from "./SectorTypeFields";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { clientApi } from "@/lib/api";
@@ -59,6 +60,18 @@ export function NewBusiness({ business }: { business?: ExistingBusiness } = {}) 
   useEffect(() => {
     clientApi<{ sector: string; industries: Industry[] }[]>("/v1/business/industries").then(setGroups).catch(() => setGroups([]));
   }, []);
+
+  // A new business starts on the industry that matches what the seller said they do at sign-up.
+  useEffect(() => {
+    if (business) return;
+    Promise.all([
+      clientApi<{ businessSector?: string | null; businessType?: string | null }>("/v1/me"),
+      clientApi<SectorTypes[]>("/v1/auth/business-types"),
+    ]).then(([me, sectors]) => {
+      const mine = sectors.find((s) => s.id === me.businessSector)?.types.find((t) => t.name === me.businessType);
+      if (mine) setForm((f) => (f.industryId ? f : { ...f, industryId: mine.industryId }));
+    }).catch(() => { /* they pick it themselves */ });
+  }, [business]);
 
 
   const industry = groups.flatMap((g) => g.industries).find((i) => i.id === form.industryId);
