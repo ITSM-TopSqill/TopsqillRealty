@@ -228,6 +228,7 @@ export function CreativeStudio({ businessId, headline, text, onAdd, onClose }: {
                 <button type="button" className="btn btn-ai sm" style={{ marginTop: 8 }} disabled={!!busy || (ai?.left ?? 1) <= 0} onClick={generate}>
                   {busy === "gen" ? "Creating… (about 10 seconds)" : "Create 3 pictures"}
                 </button>
+                {ai && ai.left <= 0 ? <p className="small muted" role="status" style={{ marginTop: 6 }}>You've used all {ai.perDay} AI images for today. More are available from 5:30 am. Until then, choose “Use my photo”.</p> : null}
                 {options.length ? (
                   <div className="cs-opts">
                     {options.map((u) => <button key={u.slice(-40)} type="button" onClick={() => choose(u)} title="Use this picture"><img src={u} alt="AI-made option" /><span>Use this</span></button>)}

@@ -211,6 +211,7 @@ export function PhotoSuggestions({ name, line: lineOverride, industryId, industr
               <button type="button" className={`chip${aiMode === "enhance" ? " on" : ""}`} onClick={() => setAiMode("enhance")}>Enhance my photo</button>
             </div>
           </div>
+          {ai.left <= 0 ? <p className="small muted" role="status" style={{ margin: "0 0 8px" }}>You've used all {ai.perDay} AI images for today. More are available from 5:30 am. Until then, upload your own photo.</p> : null}
           {aiMode === "describe" ? (
             <div className="col" style={{ gap: 8, marginBottom: 12 }}>
               <textarea value={ownPrompt} onChange={(e) => setOwnPrompt(e.target.value)} rows={2} maxLength={1000}
