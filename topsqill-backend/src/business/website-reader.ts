@@ -17,7 +17,7 @@ export function findWebsite(input: string): string | null {
   return /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
 }
 
-const WORTH_READING = /(about|company|who-we-are|contact|product|service|menu|catalog|collection|gallery|work|portfolio)/i;
+const WORTH_READING = /(about|company|who-we-are|contact|location|office|branch|store|outlet|product|service|menu|catalog|collection|gallery|work|portfolio)/i;
 const SOCIAL = /^https?:\/\/(?:[\w-]+\.)?(instagram\.com|facebook\.com|linkedin\.com|youtube\.com|x\.com|twitter\.com)\/(?!sharer|share|intent|embed|watch|tr\b|plugins)[^?#\s]{2,}/i;
 const MORE_PAGES = 3;
 
@@ -31,11 +31,13 @@ function linksOf(html: string, base: string): string[] {
 export function pagesToRead(html: string, pageUrl: string): string[] {
   const host = new URL(pageUrl).hostname.replace(/^www\./, "");
   const home = pageUrl.replace(/\/+$/, "");
+  // Where-we-are pages first: they list the branches.
+  const where = (l: string) => (/(contact|location|office|branch|store|outlet)/i.test(new URL(l).pathname) ? 0 : 1);
   return [...new Set(linksOf(html, pageUrl))].filter((l) => {
     const u = new URL(l);
     return u.hostname.replace(/^www\./, "") === host && l.replace(/\/+$/, "") !== home
       && WORTH_READING.test(u.pathname) && !/\.(pdf|jpe?g|png|webp|zip|docx?)$/i.test(u.pathname);
-  }).slice(0, MORE_PAGES);
+  }).sort((a, b) => where(a) - where(b)).slice(0, MORE_PAGES);
 }
 
 /** The file name without what sites add when they make other sizes of the same picture. */
@@ -79,7 +81,7 @@ export async function readWebsite(input: string): Promise<Website> {
   return {
     url: home.url, title: home.read.title, description: home.read.description,
     // Every page gets a share, so a long home page can't crowd out the contact page.
-    text: all.map((p, i) => p.read.text.slice(0, i ? 3000 : 6000)).join("\n\n"),
+    text: all.map((p, i) => p.read.text.slice(0, i ? (/(contact|location|office|branch|store|outlet)/i.test(p.url) ? 7000 : 3000) : 6000)).join("\n\n"),
     images: uniquePictures(all.flatMap((p) => p.read.images)).slice(0, 24), socialLinks: [...social.values()].slice(0, 5),
   };
 }

@@ -961,6 +961,8 @@ export const businesses = pgTable("businesses", {
   // Where the business itself is - distinct from geographicMarkets (where it sells/serves).
   city: varchar("city", { length: 120 }),
   address: varchar("address", { length: 300 }),
+  // Every place it operates from; the first is the main one and fills city and address above.
+  locations: jsonb("locations").$type<{ label?: string; address?: string; city?: string; lat?: number | null; lng?: number | null }[]>().notNull().default(sql`'[]'::jsonb`),
   pricingNotes: text("pricing_notes"),
   revenueModel: varchar("revenue_model", { length: 120 }),
   acquisitionGoals: text("acquisition_goals"),

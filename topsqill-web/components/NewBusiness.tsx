@@ -1,5 +1,6 @@
 "use client";
 
+import { BusinessLocations, locationRow, isBlank, MAX_LOCATIONS, type BusinessLocation, type LocationRow } from "./BusinessLocations";
 import { WebsitePhotos } from "./WebsitePhotos";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -12,7 +13,7 @@ import type { Media } from "@/lib/types";
 export type ExistingBusiness = {
   id: string; name: string; industryId: string; description: string | null; products: string | null; targetSegments: string | null;
   geographicMarkets: string | null; acquisitionGoals: string | null; city: string | null; address: string | null; website: string | null;
-  registrationNo: string | null; foundedYear: number | null; socialLinks: string[]; media: Media[];
+  registrationNo: string | null; foundedYear: number | null; socialLinks: string[]; media: Media[]; locations?: BusinessLocation[];
 };
 const asItem = (m: Media): UploadedItem => ({ mediaId: m.id, name: m.label ?? "file", progress: 100, status: "ready", media: m, category: m.kind === "document" ? "brochure" : undefined });
 
@@ -55,6 +56,9 @@ export function NewBusiness({ business }: { business?: ExistingBusiness } = {}) 
     city: b.city ?? undefined, address: b.address ?? undefined, website: b.website ?? undefined, registrationNo: b.registrationNo ?? undefined,
     foundedYear: b.foundedYear ?? undefined, industryGuess: { id: "", label: "", confidence: "low" },
   } : { name: "", industryId: "", industryGuess: { id: "", label: "", confidence: "low" } });
+  const [places, setPlaces] = useState<LocationRow[]>(() =>
+    b?.locations?.length ? b.locations.map(locationRow) : [locationRow({ address: b?.address ?? "", city: b?.city ?? "" })]);
+  const [pinAsk, setPinAsk] = useState(0);
   const [aiOpen, setAiOpen] = useState(false);
   const [photoAsk, setPhotoAsk] = useState(0);
   const [incoming, setIncoming] = useState<{ id: number; files: File[] } | undefined>();
@@ -74,9 +78,19 @@ export function NewBusiness({ business }: { business?: ExistingBusiness } = {}) 
     if (!description.trim()) return;
     setError(""); setDrafting(true);
     try {
-      const res = await clientApi<Draft & { websiteImages?: { url: string; alt: string }[]; note?: string; socialLinks?: string[] }>(
+      const res = await clientApi<Draft & { websiteImages?: { url: string; alt: string }[]; note?: string; socialLinks?: string[]; locations?: BusinessLocation[] }>(
         "/v1/business/describe", { method: "POST", body: { description } });
-      const { websiteImages, note, socialLinks, ...d } = res;
+      const { websiteImages, note, socialLinks, locations, ...d } = res;
+      // Locations AI found are added to the ones already typed, then pinned on the map.
+      const found = locations?.length ? locations : d.address || d.city ? [{ address: d.address, city: d.city }] : [];
+      if (found.length) {
+        setPlaces((cur) => {
+          const kept = cur.filter((r) => !isBlank(r));
+          const same = (x: BusinessLocation) => kept.some((k) => `${k.address}|${k.city}`.toLowerCase() === `${x.address}|${x.city}`.toLowerCase());
+          return [...kept, ...found.filter((x) => !same(x)).map(locationRow)].slice(0, MAX_LOCATIONS);
+        });
+        setPinAsk((n) => n + 1);
+      }
       setSitePhotos(websiteImages ?? []);
       setSiteNote(note ?? "");
       if (socialLinks?.length) setSocialLinksText((cur) => (cur.trim() ? cur : socialLinks.join("\n")));
@@ -100,7 +114,10 @@ export function NewBusiness({ business }: { business?: ExistingBusiness } = {}) 
     try {
       const mediaIds = [...gallery, ...brochure].filter((m) => m.status === "ready").map((m) => m.mediaId);
       const socialLinks = socialLinksText.split("\n").map((s) => s.trim()).filter(Boolean);
-      const { industryGuess: _guess, ...fields } = form;
+      const { industryGuess: _guess, ...rest } = form;
+      const locations = places.filter((r) => !isBlank(r)).map(({ label, address, city, lat, lng }) => ({ label, address, city, lat: lat ?? null, lng: lng ?? null }));
+      // The first location is the main one.
+      const fields = { ...rest, locations, address: locations[0]?.address ?? "", city: locations[0]?.city ?? "" };
       if (b) {
         await clientApi(`/v1/business/${b.id}`, { method: "PATCH", body: { ...fields, mediaIds, socialLinks } });
         router.push(`/my-business/${b.id}`);
@@ -207,16 +224,7 @@ export function NewBusiness({ business }: { business?: ExistingBusiness } = {}) 
         <section className="bf-sec">
           <div className="bf-sec-h"><span className="bf-num">3</span><div><h3>Location &amp; reach</h3><p>Where you are and where your customers are.</p></div></div>
           <div className="col" style={{ gap: 14 }}>
-            <div className="bf-grid">
-              <div className="field">
-                <label htmlFor="biz-city">City</label>
-                <input id="biz-city" value={form.city ?? ""} onChange={(e) => set("city", e.target.value)} maxLength={120} placeholder="e.g. Mumbai" />
-              </div>
-              <div className="field">
-                <label htmlFor="biz-address">Address</label>
-                <input id="biz-address" value={form.address ?? ""} onChange={(e) => set("address", e.target.value)} maxLength={300} placeholder="Street, area" />
-              </div>
-            </div>
+            <BusinessLocations rows={places} onChange={setPlaces} pinAsk={pinAsk} />
             <div className="bf-grid">
               <div className="field">
                 <label htmlFor="biz-geo">Where you sell / serve</label>

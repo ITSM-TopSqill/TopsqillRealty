@@ -455,3 +455,6 @@ a.bro-offer:hover{transform:translateY(-2px);box-shadow:0 10px 26px rgba(31,29,5
 .cs-ai{padding:12px;border-radius:12px;background:var(--soft);border:1px solid var(--line)}
 .cs-ai input{flex:1;min-width:0}
 @media (max-width:760px){.cs-body{grid-template-columns:1fr}.cs-opts{grid-template-columns:repeat(2,1fr)}}
+.loc-row.on{padding:12px;border:1px solid var(--vio);border-radius:14px}
+.loc-pin{width:26px;height:26px;flex:none;border-radius:50%;background:#6A3FE0;color:#fff;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.3);display:grid;place-items:center;font-size:12px;font-weight:800;cursor:pointer}
+.loc-pin.on{background:#D9668C;width:30px;height:30px}

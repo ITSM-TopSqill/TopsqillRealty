@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { LocationsList } from "@/components/LocationsList";
+import type { BusinessLocation } from "@/components/BusinessLocations";
 import { notFound } from "next/navigation";
 import { api } from "@/lib/api";
 import { getUser, getToken } from "@/lib/session";
@@ -17,7 +19,7 @@ export const dynamic = "force-dynamic";
 type Business = {
   id: string; name: string; industryId: string; description: string | null; products: string | null;
   targetSegments: string | null; geographicMarkets: string | null; acquisitionGoals: string | null;
-  city: string | null; address: string | null;
+  city: string | null; address: string | null; locations?: BusinessLocation[];
   website: string | null; registrationNo: string | null; foundedYear: number | null; socialLinks: string[];
   media: Media[]; cover: Media | null; isOwner: boolean; status: string; brochure: BrochureData | null;
   recommendations: { industry: { label: string; sector: string }; objectives: string[]; conversionEvents: string[]; dashboardKpis: string[]; sensitive: boolean; complianceNote: string | null };
@@ -132,6 +134,8 @@ export default async function BusinessDetailPage({ params }: { params: Promise<{
           </div>
         </div>
       ) : null}
+
+      <LocationsList locations={business.locations ?? []} />
 
       <PlansAndDocs media={business.media} title={business.name} />
 

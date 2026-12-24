@@ -1,7 +1,7 @@
 import { BadRequestException, Body, Controller, Delete, Get, NotFoundException, Param, Patch, Post, Query, Res } from "@nestjs/common";
 import type { FastifyReply } from "fastify";
 import { ApiTags, ApiOperation } from "@nestjs/swagger";
-import { IsArray, IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, Min, Max, MaxLength, ArrayMaxSize } from "class-validator";
+import { IsArray, IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, Min, Max, MaxLength, ArrayMaxSize, IsNumber, ValidateNested } from "class-validator";
 import { Type } from "class-transformer";
 import { BusinessService } from "./business.service";
 import { GenericCampaignsService } from "./generic-campaigns.service";
@@ -64,6 +64,13 @@ class PhotoIdeasDto {
   @IsOptional() @IsString() @MaxLength(2000) description?: string;
 }
 
+class LocationDto {
+  @IsOptional() @IsString() @MaxLength(80) label?: string;
+  @IsOptional() @IsString() @MaxLength(300) address?: string;
+  @IsOptional() @IsString() @MaxLength(120) city?: string;
+  @IsOptional() @IsNumber() @Min(-90) @Max(90) lat?: number | null;
+  @IsOptional() @IsNumber() @Min(-180) @Max(180) lng?: number | null;
+}
 class CreateBusinessDto {
   @IsString() @MaxLength(160) name: string;
   @IsIn(INDUSTRY_IDS) industryId: string;
@@ -85,6 +92,7 @@ class CreateBusinessDto {
   @IsOptional() @IsString() @MaxLength(80) registrationNo?: string;
   @IsOptional() @IsInt() @Min(1800) foundedYear?: number;
   @IsOptional() @IsArray() @ArrayMaxSize(10) @IsString({ each: true }) socialLinks?: string[];
+  @IsOptional() @IsArray() @ArrayMaxSize(10) @ValidateNested({ each: true }) @Type(() => LocationDto) locations?: LocationDto[];
 }
 
 class UpdateBusinessDto {
@@ -103,6 +111,7 @@ class UpdateBusinessDto {
   @IsOptional() @IsString() @MaxLength(80) registrationNo?: string;
   @IsOptional() @IsInt() @Min(1800) foundedYear?: number;
   @IsOptional() @IsArray() @ArrayMaxSize(10) @IsString({ each: true }) socialLinks?: string[];
+  @IsOptional() @IsArray() @ArrayMaxSize(10) @ValidateNested({ each: true }) @Type(() => LocationDto) locations?: LocationDto[];
 }
 
 class BusinessStatusDto { @IsIn(["active", "paused"]) status: "active" | "paused"; }
