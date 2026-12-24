@@ -6,13 +6,11 @@ import { notFound } from "next/navigation";
 import { api } from "@/lib/api";
 import { getUser, getToken } from "@/lib/session";
 import { Shell } from "@/components/Shell";
-import { Empty, ListingCard } from "@/components/ui";
 import { imageUrl } from "@/lib/format";
-import { BusinessListingCard } from "@/components/BusinessListingCard";
 import { Gallery } from "@/components/Gallery";
 import { PlansAndDocs } from "@/components/PlansAndDocs";
 import { SendEnquiry } from "@/components/SendEnquiry";
-import type { Media, PublicBusinessListing, Listing, Paged } from "@/lib/types";
+import type { Media, PublicBusinessListing } from "@/lib/types";
 import { BrochureView, type BrochureData } from "@/components/BrochureView";
 
 export const dynamic = "force-dynamic";
@@ -53,12 +51,9 @@ export default async function BusinessDetailPage({ params }: { params: Promise<{
   const mine = business.isOwner;
   // A real estate business lists properties; every other business lists its own products and services.
   const realty = business.recommendations.industry.sector === "realty";
-  const [listings, properties] = await Promise.all([
-    realty ? Promise.resolve({ items: [] as PublicBusinessListing[] })
-      : api<{ items: PublicBusinessListing[] }>(`/v1/business/public-listings?businessId=${id}&limit=24`).catch(() => ({ items: [] as PublicBusinessListing[] })),
-    realty ? api<Paged<Listing>>(`/v1/listings?businessId=${id}&limit=24`).catch(() => ({ items: [] as Listing[], nextCursor: null }))
-      : Promise.resolve({ items: [] as Listing[], nextCursor: null }),
-  ]);
+  // Names and covers for the brochure's offers and the enquiry form; the full list has its own page.
+  const listings = realty ? { items: [] as PublicBusinessListing[] }
+    : await api<{ items: PublicBusinessListing[] }>(`/v1/business/public-listings?businessId=${id}&limit=24`).catch(() => ({ items: [] as PublicBusinessListing[] }));
 
   const r = business.recommendations;
   // A published brochure is the business's landing page: shown first, in place of the plain profile card.
@@ -71,7 +66,10 @@ export default async function BusinessDetailPage({ params }: { params: Promise<{
 
   return (
     <Shell user={user} current="/listings">
-      <Link href="/listings" className="small muted">← Business</Link>
+      <div className="spread no-print" style={{ gap: 8, flexWrap: "wrap" }}>
+        <Link href="/listings" className="small muted">← Business</Link>
+        <Link href={`/business/${business.id}/listings`} className="btn btn-ai sm">View Listings</Link>
+      </div>
 
       {landing ? (
         <>
@@ -150,20 +148,6 @@ export default async function BusinessDetailPage({ params }: { params: Promise<{
           <SendEnquiry businessId={business.id} businessName={business.name} signedIn={!!user}
             listings={listings.items.map((l) => ({ id: l.id, name: l.name }))} />
         </div>
-      )}
-
-      <h2 style={{ fontSize: 20, marginBottom: 14 }}>Listings</h2>
-
-      {properties.items.length ? (
-        <div className="lgrid" style={{ marginBottom: 20 }}>
-          {properties.items.map((l) => <ListingCard key={l.id} listing={l} />)}
-        </div>
-      ) : listings.items.length ? (
-        <div className="lgrid" style={{ marginBottom: 20 }}>
-          {listings.items.map((l) => <BusinessListingCard key={l.id} listing={l} />)}
-        </div>
-      ) : (
-        <Empty title="No listings yet" text={mine ? "Add your first product, service or offering - it'll show up here and in public search." : "This business hasn't published any listings yet."} />
       )}
 
     </Shell>
