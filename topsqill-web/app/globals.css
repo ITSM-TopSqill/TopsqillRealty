@@ -1,7 +1,7 @@
 /* Topsqill.ai design tokens, carried over from the approved prototype. */
 :root{
   --bg:#F5F4F9; --card:#FFFFFF; --ink:#1F1D33; --ink2:#5F5C75; --ink3:#8D8AA3;
-  --line:#E6E3EE; --soft:#F8F7FB; --chip:#EEECF4;
+  --line:#E6E3EE; --field-line:#D5D1E2; --field-hover:#B5AFCB; --soft:#F8F7FB; --chip:#EEECF4;
   --brand:linear-gradient(115deg,#E5487A 0%,#8B4FEA 50%,#2F7FE6 100%);
   --vio:#6A3FE0; --mag:#D9668C; --grn:#12B76A; --amber:#E08A00; --red:#E5484D;
   --sh:0 1px 0 rgba(31,29,51,.04),0 10px 30px -18px rgba(54,24,140,.3);
@@ -10,7 +10,7 @@
 @media (prefers-color-scheme:dark){
   :root:not([data-theme="light"]){
     --bg:#0E0B22; --card:#19153A; --ink:#F3F1FF; --ink2:#B0ABD6; --ink3:#7F7AA8;
-    --line:#2C2659; --soft:#211C48; --chip:#2A2456; color-scheme:dark;
+    --line:#2C2659; --field-line:#3A3470; --field-hover:#534B94; --soft:#211C48; --chip:#2A2456; color-scheme:dark;
   }
 }
 *,*::before,*::after{box-sizing:border-box}
@@ -23,6 +23,24 @@ a{color:inherit;text-decoration:none}
 a:hover{text-decoration:underline}
 button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 input,select,textarea{font:inherit;color:var(--ink)}
+/* One look for every form field. :where() keeps specificity at zero, so a component's own class can still reshape it. */
+:where(input:not([type="checkbox"],[type="radio"],[type="range"],[type="file"],[type="color"],[type="hidden"],[type="submit"],[type="button"]),select,textarea){
+  max-width:100%;min-height:40px;padding:8px 12px;border:1px solid var(--field-line);border-radius:10px;background-color:var(--card);
+  font-size:14px;line-height:1.45;box-shadow:0 1px 2px rgba(31,29,51,.05);transition:border-color .15s,box-shadow .15s}
+:where(textarea){min-height:88px;resize:vertical}
+:where(select){-webkit-appearance:none;appearance:none;padding-right:34px;cursor:pointer;text-overflow:ellipsis;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none' stroke='%238D8AA3' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:right 12px center}
+:where(select[multiple],select[size]){-webkit-appearance:auto;appearance:auto;background-image:none;padding-right:12px}
+::placeholder{color:var(--ink3);opacity:1}
+:where(input,select,textarea):where(:hover:not(:disabled,:focus)){border-color:var(--field-hover)}
+:where(input:not([type="checkbox"],[type="radio"],[type="range"],[type="file"]),select,textarea):focus{outline:none;border-color:var(--vio);box-shadow:0 0 0 3px rgba(106,63,224,.16)}
+:where(input,select,textarea):where(:disabled){background-color:var(--soft);color:var(--ink3);cursor:not-allowed}
+:where(input[type="checkbox"],input[type="radio"]){width:16px;height:16px;flex:none;accent-color:var(--vio);cursor:pointer}
+:where(input[type="range"]){accent-color:var(--vio)}
+:where(input[type="file"]){font-size:13px;color:var(--ink2);max-width:100%}
+input[type="file"]::file-selector-button{font:inherit;font-weight:700;color:var(--ink);margin-right:10px;padding:7px 12px;border:1px solid var(--field-line);border-radius:10px;background:var(--card);cursor:pointer}
+input[type="file"]::file-selector-button:hover{background:var(--soft);border-color:var(--field-hover)}
 :focus-visible{outline:3px solid var(--vio);outline-offset:2px;border-radius:8px}
 img{max-width:100%}
 
@@ -77,15 +95,11 @@ img{max-width:100%}
 .chip.on{background:var(--ink);border-color:var(--ink);color:var(--card)}
 .field{display:flex;flex-direction:column;gap:6px}
 .field label{font-size:12.5px;font-weight:800;color:var(--ink2)}
-.field input,.field select,.field textarea{border:1.5px solid var(--line);border-radius:12px;padding:10px 12px;
-  background:var(--card);outline:none;width:100%}
-.field input:focus,.field select:focus,.field textarea:focus{border-color:var(--vio)}
+.field input:not([type="checkbox"],[type="radio"],[type="range"],[type="file"]),.field select,.field textarea{width:100%}
 .error{color:var(--red);font-size:13px;font-weight:600}
 /* A single AND/OR/NOT condition row (differentiator + operator + value), grouped so it reads as one unit instead of loose floating inputs. */
 .condition-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px;margin-bottom:8px;
   border:1.5px solid var(--line);border-radius:12px;background:var(--soft)}
-.condition-row select,.condition-row input{border:1.5px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--card);outline:none}
-.condition-row select:focus,.condition-row input:focus{border-color:var(--vio)}
 .condition-field{flex:1 1 180px;min-width:0}
 .condition-op-value{display:flex;flex-wrap:wrap;align-items:center;gap:8px;flex:2 1 220px}
 .condition-op-value select{flex:1 1 100px;min-width:0}
@@ -186,7 +200,7 @@ img{max-width:100%}
 
 /* Top-bar search */
 .searchbox{position:relative;flex:1;max-width:340px}
-.searchbox input{width:100%;height:38px;border-radius:999px;border:1.5px solid var(--line);background:var(--soft);padding:0 16px;outline:none}
+.searchbox input{width:100%;height:38px;min-height:0;border-radius:999px;border:1.5px solid var(--line);background:var(--soft);padding:0 16px;outline:none}
 .searchbox input:focus{border-color:var(--vio);background:var(--card)}
 .sdrop{position:absolute;top:44px;left:0;width:min(440px,92vw);background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:0 18px 40px -18px rgba(31,29,51,.45);padding:6px;z-index:70;max-height:70vh;overflow:auto}
 .sr{display:flex;align-items:center;gap:10px;width:100%;padding:8px 10px;border-radius:10px;text-align:left}
@@ -216,7 +230,7 @@ img{max-width:100%}
 .dbtn:hover{background:var(--chip);color:var(--ink)}
 .dcount{min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:var(--red);color:#fff;font-size:11px;font-weight:800;display:grid;place-items:center;flex:none}
 .donline{position:absolute;right:-1px;bottom:-1px;width:10px;height:10px;border-radius:50%;background:var(--grn);border:2px solid var(--card)}
-.dsearch{width:100%;height:34px;border-radius:8px;border:1px solid var(--line);background:var(--soft);padding:0 10px;font:inherit;font-size:13px;color:var(--ink)}
+.dsearch{width:100%;height:34px;min-height:0;border-radius:8px;border:1px solid var(--line);background:var(--soft);padding:0 10px;font:inherit;font-size:13px;color:var(--ink)}
 .dlist{flex:1;overflow:auto}
 .dci{padding:10px 12px;align-items:center}
 .dwin .msgs{padding:12px;gap:6px}

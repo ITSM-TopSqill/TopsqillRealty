@@ -54,7 +54,7 @@ export function PlacesPicker({ label, hint, value, onChange }: {
             <div key={`${p.lat},${p.lng}`} className="row spread" style={{ border: "1px solid var(--line)", borderRadius: 10, padding: "6px 10px", gap: 8 }}>
               <span className="small">📍 {p.label}</span>
               <div className="row" style={{ gap: 6, alignItems: "center" }}>
-                <input type="number" min={1} max={50} value={p.radiusKm} onChange={(e) => setRadius(i, Number(e.target.value))} style={{ width: 56 }} aria-label={`Radius around ${p.label}, in kilometres`} />
+                <input type="number" min={1} max={50} value={p.radiusKm} onChange={(e) => setRadius(i, Number(e.target.value))} style={{ width: 76 }} aria-label={`Radius around ${p.label}, in kilometres`} />
                 <span className="small muted">km</span>
                 <button type="button" className="linklike small" onClick={() => remove(i)}>Remove</button>
               </div>
