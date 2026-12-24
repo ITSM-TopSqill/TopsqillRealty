@@ -144,7 +144,7 @@ export default async function RequirementsPage({ searchParams }: { searchParams:
   }
 
   // Any other sector: a generic business requirement board - no listing-matching engine, the sector's
-  // own top businesses were already notified directly when each requirement was posted.
+  // businesses of the needed type nearby were told when each requirement was posted.
   const list = await api<Paged<PublicBusinessRequirement>>(`/v1/business/requirements?sector=${chosen.id}&limit=30`)
     .catch(() => ({ items: [], nextCursor: null }));
   const mine = user
@@ -170,7 +170,7 @@ export default async function RequirementsPage({ searchParams }: { searchParams:
             {mineInSector.map((r) => (
               <div key={r.id} className="spread" style={{ padding: "10px 0", borderTop: "1px solid var(--line)", gap: 10, flexWrap: "wrap" }}>
                 <div style={{ opacity: r.status === "closed" ? 0.65 : 1 }}>
-                  <b>{r.summary || chosen.label}</b>
+                  <Link href={`/requirements/business/${r.id}`}><b>{r.summary || chosen.label}</b></Link>
                   <div className="small muted">{r.city ? `${r.city} · ` : ""}{r.status === "closed" ? "closed" : "active"}</div>
                 </div>
                 <span className="row" style={{ gap: 6, flexWrap: "wrap" }}>
@@ -199,14 +199,17 @@ export default async function RequirementsPage({ searchParams }: { searchParams:
                     {budget}{r.city ? ` · ${r.city}` : ""}{r.timeline ? ` · ${r.timeline}` : ""}
                   </div>
                   {r.note ? <p className="small" style={{ marginTop: 8, whiteSpace: "pre-wrap" }}>{r.note}</p> : null}
-                  <div className="small muted" style={{ marginTop: 8 }}>Posted {timeAgo(r.createdAt)}</div>
+                  <div className="spread" style={{ marginTop: 8, gap: 8 }}>
+                    <span className="small muted">Posted {timeAgo(r.createdAt)}</span>
+                    <Link href={`/requirements/business/${r.id}`} className="btn btn-o sm">View / reply</Link>
+                  </div>
                 </div>
               </article>
             );
           })}
         </div>
       ) : (
-        <Empty title="No open requirements here yet" text="Post what you're looking for - the sector's own top businesses will be notified."
+        <Empty title="No open requirements here yet" text="Post what you're looking for - businesses of that type near you will be told."
           action={<Link href={`/requirements/new?sector=${chosen.id}`} className="btn btn-ai">Post a requirement</Link>} />
       )}
     </Shell>

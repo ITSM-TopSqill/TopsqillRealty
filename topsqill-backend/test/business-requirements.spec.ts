@@ -50,6 +50,7 @@ function makeService(opts: { topBusinesses?: Record<string, unknown>[]; listRows
   const inserted: Record<string, unknown>[] = [];
   const read = { select: () => chainableFn(() => opts.topBusinesses ?? opts.listRows ?? []) };
   const db = {
+    update: () => ({ set: () => ({ where: () => Promise.resolve() }) }),
     select: () => chainableFn(() => []), // postActivity's own dedup check - no prior post in these tests
     insert: () => ({
       values: (v: Record<string, unknown>) => {
@@ -60,14 +61,14 @@ function makeService(opts: { topBusinesses?: Record<string, unknown>[]; listRows
   };
   const notifs = opts.notifs ?? { createMany: vi.fn().mockResolvedValue({ created: 0 }) };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return { svc: new BusinessRequirementsService(db as any, read as any, notifs as any), inserted, notifs };
+  return { svc: new BusinessRequirementsService(db as any, read as any, notifs as any, {} as any, {} as any), inserted, notifs };
 }
 
 describe("BusinessRequirementsService.create", () => {
   it("rejects a sector that isn't real", async () => {
     const { svc } = makeService();
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await expect(svc.create("u1", { sector: "not-a-sector" as any, fields: {} })).rejects.toThrow(/Pick a sector/);
+    await expect(svc.create("u1", { sector: "not-a-sector" as any, fields: {} })).rejects.toThrow(/Pick a type of business/);
   });
 
   it("validates the sector's own required fields before saving", async () => {
@@ -90,20 +91,23 @@ describe("BusinessRequirementsService.create", () => {
     expect(row.sector).toBe("automotive");
   });
 
-  it("notifies the sector's own top businesses by listing count, never the poster, never the same owner twice", async () => {
-    const { svc, notifs } = makeService({
-      topBusinesses: [
-        { ownerId: "owner-a", name: "A Motors", listingCount: 9 },
-        { ownerId: "owner-b", name: "B Motors", listingCount: 5 },
-        { ownerId: "u1", name: "My Own Dealership", listingCount: 20 }, // the poster's own business - never self-notified
-      ],
-    });
-    await svc.create("u1", { sector: "automotive", fields: { vehicleType: "SUV" } });
+  it("tells businesses of the type, never the poster, never the same owner twice", async () => {
+    const shop = (ownerId: string) => ({ ownerId, city: "Pune", name: ownerId, locations: [] });
+    const { svc, notifs } = makeService({ topBusinesses: [shop("owner-a"), shop("owner-b"), shop("owner-a"), shop("u1")] });
+    const row = await svc.create("u1", { industryId: "automobile_dealership", need: "SUV", city: "Pune" });
     expect(notifs.createMany).toHaveBeenCalledTimes(1);
     const batch = notifs.createMany.mock.calls[0][0];
     expect(batch.map((n: { userId: string }) => n.userId)).toEqual(["owner-a", "owner-b"]);
-    expect(batch[0].kind).toBe("lead");
     expect(batch[0].targetType).toBe("business_requirement");
+    expect(row).toMatchObject({ sector: "automotive", notified: 2, reach: "in the city", private: false });
+  });
+
+  it("keeps a health need off the wall", async () => {
+    const { svc, inserted } = makeService();
+    const row = await svc.create("u1", { industryId: "dental", need: "Tooth pain", city: "Pune" });
+    expect(row.private).toBe(true);
+    expect(inserted).toHaveLength(1);
+    expect(inserted[0].fields).toEqual({ serviceNeeded: "Tooth pain" });
   });
 
   it("never throws if notifying businesses fails - the requirement is still saved", async () => {

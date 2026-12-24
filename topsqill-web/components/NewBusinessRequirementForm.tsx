@@ -67,7 +67,7 @@ export function NewBusinessRequirementForm({ sector, sectorLabel, existing }: {
   return (
     <form className="card pad" onSubmit={submit}>
       <p className="small muted" style={{ marginBottom: 12 }}>
-        {existing ? <>Editing your <b>{sectorLabel}</b> requirement.</> : <>Posting in <b>{sectorLabel}</b>. The sector&apos;s own top businesses will be notified.</>}
+        {existing ? <>Editing your <b>{sectorLabel}</b> requirement.</> : <>Posting in <b>{sectorLabel}</b>. Businesses in this sector will be notified.</>}
       </p>
       <div className="col" style={{ gap: 12 }}>
         {schema.fields.map((f) => (

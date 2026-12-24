@@ -199,9 +199,21 @@ class RequirementSectorFieldsQueryDto {
   @IsIn(SECTORS) sector: Sector;
 }
 
+class UnderstandDto {
+  @IsString() @MaxLength(600) text: string;
+}
+class RespondDto {
+  @IsOptional() @IsString() @MaxLength(500) note?: string;
+}
 class CreateBusinessRequirementDto {
-  @IsIn(SECTORS) sector: Sector;
-  @IsObject() fields: Record<string, unknown>;
+  @IsOptional() @IsIn(SECTORS) sector?: Sector;
+  @IsOptional() @IsIn(INDUSTRY_IDS) industryId?: string;
+  @IsOptional() @IsString() @MaxLength(160) need?: string;
+  @IsOptional() @IsString() @MaxLength(80) speciality?: string;
+  @IsOptional() @IsString() @MaxLength(160) area?: string;
+  @IsOptional() @IsNumber() @Min(-90) @Max(90) lat?: number;
+  @IsOptional() @IsNumber() @Min(-180) @Max(180) lng?: number;
+  @IsOptional() @IsObject() fields?: Record<string, unknown>;
   @IsOptional() @IsString() @MaxLength(120) city?: string;
   @IsOptional() @IsInt() @Min(0) minBudgetInr?: number;
   @IsOptional() @IsInt() @Min(0) maxBudgetInr?: number;
@@ -276,7 +288,16 @@ export class BusinessController {
   @Get("requirements/mine") @ApiOperation({ summary: "My own posted requirements" })
   myRequirements(@CurrentUser() user: AuthUser) { return this.requirements.mine(user.id); }
 
-  @Post("requirements") @ApiOperation({ summary: "Post a buyer requirement - notifies the sector's own top businesses" })
+  @Post("requirements/understand") @ApiOperation({ summary: "Read a need typed in plain words into a type of business, place and timing (saves nothing)" })
+  understandRequirement(@CurrentUser() user: AuthUser, @Body() dto: UnderstandDto) { return this.requirements.understand(user.id, dto.text); }
+
+  @Get("requirements/:id") @ApiOperation({ summary: "One requirement, for its poster and the businesses told about it" })
+  getRequirement(@CurrentUser() user: AuthUser, @Param("id") id: string) { return this.requirements.get(user.id, id); }
+
+  @Post("requirements/:id/respond") @ApiOperation({ summary: "\"I can help\": start a chat with whoever posted it" })
+  respondRequirement(@CurrentUser() user: AuthUser, @Param("id") id: string, @Body() dto: RespondDto) { return this.requirements.respond(user.id, id, dto.note ?? ""); }
+
+  @Post("requirements") @ApiOperation({ summary: "Post a buyer requirement - tells businesses of that type nearby" })
   createRequirement(@CurrentUser() user: AuthUser, @Body() dto: CreateBusinessRequirementDto) { return this.requirements.create(user.id, dto); }
 
   @Patch("requirements/:id") @ApiOperation({ summary: "Edit, close or reopen one of my own requirements" })
@@ -318,7 +339,13 @@ export class BusinessController {
   }
 
   @Post() @ApiOperation({ summary: "Save a business profile" })
-  create(@CurrentUser() user: AuthUser, @Body() dto: CreateBusinessDto) { assertSeller(user, "create a business"); return this.svc.create(user.id, dto); }
+  async create(@CurrentUser() user: AuthUser, @Body() dto: CreateBusinessDto) {
+    assertSeller(user, "create a business");
+    const saved = await this.svc.create(user.id, dto);
+    // Anyone still waiting for this kind of business nearby hears about it.
+    void this.requirements.onBusinessSaved(saved.id).catch(() => null);
+    return saved;
+  }
 
   @Get()
   list(@CurrentUser() user: AuthUser) { return this.svc.list(user.id); }
@@ -340,8 +367,11 @@ export class BusinessController {
   get(@CurrentUser() user: AuthUser | undefined, @Param("id") id: string) { return this.svc.get(id, user?.id); }
 
   @Patch(":id") @ApiOperation({ summary: "Edit my business profile (only the fields sent)" })
-  update(@CurrentUser() user: AuthUser, @Param("id") id: string, @Body() dto: UpdateBusinessDto) {
-    assertSeller(user, "edit a business"); return this.svc.update(user.id, id, dto);
+  async update(@CurrentUser() user: AuthUser, @Param("id") id: string, @Body() dto: UpdateBusinessDto) {
+    assertSeller(user, "edit a business");
+    const saved = await this.svc.update(user.id, id, dto);
+    void this.requirements.onBusinessSaved(id).catch(() => null);
+    return saved;
   }
 
   @Post(":id/status") @ApiOperation({ summary: "Pause or reactivate my business - paused businesses leave public browsing" })

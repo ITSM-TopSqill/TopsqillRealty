@@ -86,7 +86,7 @@ describe("deleting a business that still has properties", () => {
 
 describe("editing and deleting a buyer's business requirement", () => {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const svc = (db: unknown) => new BusinessRequirementsService(db as any, db as any, {} as any);
+  const svc = (db: unknown) => new BusinessRequirementsService(db as any, db as any, {} as any, {} as any, {} as any);
   const mine = { id: "r1", userId: "u1", fieldGroup: "product", minBudgetInr: 1000, maxBudgetInr: 5000 };
 
   it("only the poster can edit or delete it", async () => {
