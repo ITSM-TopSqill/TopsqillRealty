@@ -16,6 +16,9 @@ export type ExistingBusiness = {
 };
 const asItem = (m: Media): UploadedItem => ({ mediaId: m.id, name: m.label ?? "file", progress: 100, status: "ready", media: m, category: m.kind === "document" ? "brochure" : undefined });
 
+/** Hidden for now; a PDF a business already has stays attached when it is saved. */
+const SHOW_BROCHURE_UPLOAD = false;
+
 type Industry = { id: string; label: string; sector: string };
 type Draft = {
   name: string; industryId: string; businessModel?: string; description?: string; products?: string;
@@ -250,11 +253,13 @@ export function NewBusiness({ business }: { business?: ExistingBusiness } = {}) 
                 <textarea id="biz-social" rows={2} value={socialLinksText} onChange={(e) => setSocialLinksText(e.target.value)} placeholder={"One per line, e.g.\nhttps://instagram.com/yourbusiness"} />
               </div>
             </div>
-            <div className="field">
-              <label>Brochure (PDF, optional)</label>
-              <MediaUploader items={brochure} onChange={setBrochure} max={1} accept="application/pdf" category="brochure" compact
-                icon="📄" title="Add a brochure" hint="A menu, catalogue or portfolio visitors can download." />
-            </div>
+            {SHOW_BROCHURE_UPLOAD ? (
+              <div className="field">
+                <label>Brochure (PDF, optional)</label>
+                <MediaUploader items={brochure} onChange={setBrochure} max={1} accept="application/pdf" category="brochure" compact
+                  icon="📄" title="Add a brochure" hint="A menu, catalogue or portfolio visitors can download." />
+              </div>
+            ) : null}
           </div>
         </section>
       </div>
