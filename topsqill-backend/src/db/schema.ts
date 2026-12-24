@@ -30,8 +30,6 @@ export const users = pgTable("users", {
   emailVerified: boolean("email_verified").notNull().default(false),
   name: varchar("name", { length: 120 }).notNull(),
   type: profileType("type").notNull().default("buyer"),
-  businessSector: varchar("business_sector", { length: 32 }),
-  businessType: varchar("business_type", { length: 80 }),
   status: userStatus("status").notNull().default("pending"),
   isAdmin: boolean("is_admin").notNull().default(false),
   kycVerified: boolean("kyc_verified").notNull().default(false),

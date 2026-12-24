@@ -6,7 +6,6 @@ import { users, connections, media, profileViews, listings, businessListings } f
 import { CacheService } from "../redis/redis.module";
 import { MediaService } from "../media/media.service";
 import { NotificationsService } from "../notifications/notifications.service";
-import { findBusinessType } from "../business/business-types";
 import { rankPeople } from "../feed/home-rank";
 import { assertNotBlocked, blockBetween } from "../account/blocks";
 
@@ -53,7 +52,6 @@ export class ProfilesService {
       const byId = new Map(pics.map((m) => [m.id, this.mediaSvc.publicView(m)]));
       return {
         id: u.id, name: u.name, type: u.type, status: u.status, isAdmin: u.isAdmin, headline: u.headline, about: u.about,
-        businessSector: u.businessSector, businessType: u.businessType,
         city: u.city, localities: u.localities, agency: u.agency, yearsExperience: u.yearsExperience,
         specialties: u.specialties ?? [], interests: u.interests ?? [],
         kycVerified: u.kycVerified, reraVerified: u.reraVerified, reraNumber: u.reraVerified ? u.reraNumber : null,
@@ -86,7 +84,7 @@ export class ProfilesService {
   }
 
   async updateMe(userId: string, patch: Partial<typeof users.$inferInsert>) {
-    const allowed = ["name", "type", "city", "localities", "specialties", "interests", "headline", "about", "agency", "yearsExperience", "reraNumber", "avatarMediaId", "coverMediaId", "email", "businessSector", "businessType"] as const;
+    const allowed = ["name", "type", "city", "localities", "specialties", "interests", "headline", "about", "agency", "yearsExperience", "reraNumber", "avatarMediaId", "coverMediaId", "email"] as const;
     const data: Record<string, unknown> = {};
     // `undefined` means "not sent". The validated DTO is a class instance, and
     // with ES2022+ class fields every declared property exists on it, so an
@@ -98,9 +96,6 @@ export class ProfilesService {
     // Short tag lists: trimmed, unique, at most 12 of 40 characters each.
     for (const k of ["localities", "specialties", "interests"] as const) {
       if (Array.isArray(data[k])) data[k] = [...new Set((data[k] as unknown[]).map((x) => String(x).trim().slice(0, 40)).filter(Boolean))].slice(0, 12);
-    }
-    if ((data.businessSector !== undefined || data.businessType !== undefined) && !findBusinessType(data.businessSector as string, data.businessType as string)) {
-      throw new BadRequestException("Choose your business sector and business type.");
     }
     // Buyer vs seller is chosen once. A seller can still say which kind (business/dealer/builder), and an
     // account that was never set up ("New member", created by signing in without signing up) picks freely.

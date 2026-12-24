@@ -19,8 +19,6 @@ class UpdateMeDto {
   @IsOptional() @IsString() avatarMediaId?: string;
   @IsOptional() @IsString() coverMediaId?: string;
   @IsOptional() @IsString() email?: string;
-  @IsOptional() @IsString() @MaxLength(32) businessSector?: string;
-  @IsOptional() @IsString() @MaxLength(80) businessType?: string;
 }
 
 @ApiTags("profiles")

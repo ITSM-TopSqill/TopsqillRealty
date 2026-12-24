@@ -18,7 +18,6 @@ import { MailerService } from "./mailer.service";
 
 /** 429: too many attempts. */
 class TooManyRequests extends HttpException { constructor(msg: string) { super(msg, HttpStatus.TOO_MANY_REQUESTS); } }
-import { findBusinessType } from "../business/business-types";
 
 export type Channel = "phone" | "email";
 /**
@@ -28,7 +27,7 @@ export type Channel = "phone" | "email";
  *           older app builds that call /otp/request and /otp/verify keep working.
  */
 export type Intent = "signin" | "signup" | "auto";
-export type SignupProfile = { name: string; type: "buyer" | "seller" | "dealer" | "builder"; city?: string; businessSector?: string; businessType?: string };
+export type SignupProfile = { name: string; type: "buyer" | "seller" | "dealer" | "builder"; city?: string };
 
 const OTP_TTL = 300;         // the code is valid for 5 minutes
 const OTP_MAX_TRIES = 5;
@@ -126,8 +125,6 @@ export class AuthService {
           name: p?.name.trim() || "New member",
           type: p?.type ?? "buyer",
           city: p?.city?.trim() || null,
-          businessSector: p && p.type !== "buyer" ? p.businessSector ?? null : null,
-          businessType: p && p.type !== "buyer" ? p.businessType ?? null : null,
           status: "active",
         }).returning();
       } catch (e) {
@@ -209,10 +206,6 @@ export class AuthService {
   private checkProfile(p?: SignupProfile) {
     if (!p?.name || p.name.trim().length < 2) throw new BadRequestException("Enter your full name.");
     if (!["buyer", "seller", "dealer", "builder"].includes(p.type)) throw new BadRequestException("Choose what describes you best.");
-    // Older clients send neither; when either is sent, the two must go together.
-    if (p.type !== "buyer" && (p.businessSector || p.businessType) && !findBusinessType(p.businessSector, p.businessType)) {
-      throw new BadRequestException("Choose your business sector and business type.");
-    }
   }
 
   /**
