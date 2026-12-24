@@ -125,7 +125,7 @@ export class BusinessService {
     const year = Number(data.foundedYear);
     return {
       name: str(data.name, 160) ?? fallback().name, industryId: industry.id,
-      businessModel: data.businessModel || undefined,
+      businessModel: str(data.businessModel, 120),
       description: site ? str(data.description, 2000) ?? fallback().description : text,
       products: str(data.products, 2000), targetSegments: str(data.targetSegments, 1000),
       geographicMarkets: str(data.geographicMarkets, 500), acquisitionGoals: str(data.acquisitionGoals, 1000),

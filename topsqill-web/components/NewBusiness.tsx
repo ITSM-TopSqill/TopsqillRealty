@@ -117,7 +117,8 @@ export function NewBusiness({ business }: { business?: ExistingBusiness } = {}) 
       const { industryGuess: _guess, ...rest } = form;
       const locations = places.filter((r) => !isBlank(r)).map(({ label, address, city, lat, lng }) => ({ label, address, city, lat: lat ?? null, lng: lng ?? null }));
       // The first location is the main one.
-      const fields = { ...rest, locations, address: locations[0]?.address ?? "", city: locations[0]?.city ?? "" };
+      // Not shown on the form, so it has to fit the limit by itself.
+      const fields = { ...rest, businessModel: rest.businessModel?.slice(0, 120), locations, address: locations[0]?.address ?? "", city: locations[0]?.city ?? "" };
       if (b) {
         await clientApi(`/v1/business/${b.id}`, { method: "PATCH", body: { ...fields, mediaIds, socialLinks } });
         router.push(`/my-business/${b.id}`);
