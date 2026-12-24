@@ -19,7 +19,7 @@ export const metadata = {
 };
 export const dynamic = "force-dynamic";
 
-type Need = PublicBusinessRequirement & { area?: string | null; private?: boolean; notified?: number };
+type Need = PublicBusinessRequirement & { area?: string | null; private?: boolean; notified?: number; industryId?: string | null };
 const sectorName = (id: string) => SECTORS.find((s) => s.id === id)?.label ?? id;
 const homeTitle = (r: Requirement) => `${r.bhk ? `${r.bhk} BHK ` : ""}${r.kind.toLowerCase()} to ${r.purpose === "rent" ? "rent" : "buy"} in ${r.city}`;
 const budget = (r: Need) => (r.maxBudgetInr ? (r.minBudgetInr ? `${inr(r.minBudgetInr)} – ${inr(r.maxBudgetInr)}` : `Up to ${inr(r.maxBudgetInr)}`) : "Budget open");
@@ -93,7 +93,7 @@ export default async function RequirementsPage({ searchParams }: { searchParams:
               <div style={{ minWidth: 0 }}>
                 <Link href={`/requirements/business/${need.id}`}><b>{need.summary || sectorName(need.sector)}</b></Link>
                 <div className="small muted">
-                  {[need.area, need.city, need.status === "closed" ? "closed" : need.notified === undefined ? "active" : need.notified ? `sent to ${need.notified} ${need.notified === 1 ? "business" : "businesses"}` : "no business nearby yet"].filter(Boolean).join(" · ")}
+                  {[need.area, need.city, need.status === "closed" ? "closed" : !need.industryId || need.notified === undefined ? "active" : need.notified ? `sent to ${need.notified} ${need.notified === 1 ? "business" : "businesses"}` : "no business nearby yet"].filter(Boolean).join(" · ")}
                   {need.private ? " · 🔒 private" : ""}
                 </div>
               </div>
