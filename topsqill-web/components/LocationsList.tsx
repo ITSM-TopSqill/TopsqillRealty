@@ -1,4 +1,5 @@
 import { LocationsMap } from "./LocationsMap";
+import { addressLine } from "@/lib/address";
 import type { BusinessLocation } from "./BusinessLocations";
 
 /** A business's locations on its public page: the list, a map of the pins and directions. */
@@ -10,7 +11,7 @@ export function LocationsList({ locations }: { locations: BusinessLocation[] }) 
       <h2 style={{ fontSize: 18, marginBottom: 12 }}>{locations.length > 1 ? `Our ${locations.length} locations` : "Where to find us"}</h2>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(220px,1fr))", gap: 10, marginBottom: pinned ? 12 : 0 }}>
         {locations.map((l, i) => {
-          const where = [l.address, l.city].filter(Boolean).join(", ");
+          const where = addressLine(l.address, l.city);
           return (
             <div key={i} className="small" style={{ display: "flex", gap: 8 }}>
               {l.lat != null ? <span className="loc-pin" aria-hidden>{i + 1}</span> : <span aria-hidden>📍</span>}

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { addressLine } from "@/lib/address";
 import { LocationsList } from "@/components/LocationsList";
 import type { BusinessLocation } from "@/components/BusinessLocations";
 import { notFound } from "next/navigation";
@@ -62,7 +63,7 @@ export default async function BusinessDetailPage({ params }: { params: Promise<{
   const r = business.recommendations;
   // A published brochure is the business's landing page: shown first, in place of the plain profile card.
   const landing = business.brochure?.published ? business.brochure : null;
-  const location = [business.address, business.city].filter(Boolean).join(", ");
+  const location = addressLine(business.address, business.city);
   const trustBadges = [
     business.foundedYear ? `Est. ${business.foundedYear}` : null,
     business.registrationNo ? `Reg. ${business.registrationNo}` : null,

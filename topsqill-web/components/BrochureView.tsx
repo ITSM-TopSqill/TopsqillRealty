@@ -1,4 +1,5 @@
 import { imageUrl } from "@/lib/format";
+import { addressLine } from "@/lib/address";
 import type { Media } from "@/lib/types";
 
 export type BrochureData = {
@@ -38,7 +39,7 @@ export function BrochureView({ b, biz, listings, enquireHref }: { b: BrochureDat
     return imageUrl(m, "card");
   };
   const strip = photos.slice(1, 7);
-  const place = [biz.address, biz.city].filter(Boolean).join(", ");
+  const place = addressLine(biz.address, biz.city);
   const host = biz.website ? biz.website.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "") : null;
 
   return (
