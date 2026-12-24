@@ -1,5 +1,6 @@
 "use client";
 
+import { WebsitePhotos } from "./WebsitePhotos";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { clientApi } from "@/lib/api";
@@ -41,6 +42,8 @@ export function NewBusiness({ business }: { business?: ExistingBusiness } = {}) 
   const [groups, setGroups] = useState<{ sector: string; industries: Industry[] }[]>([]);
   const [description, setDescription] = useState("");
   const [drafting, setDrafting] = useState(false);
+  const [sitePhotos, setSitePhotos] = useState<{ url: string; alt: string }[]>([]);
+  const [siteNote, setSiteNote] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [form, setForm] = useState<Draft>(b ? {
@@ -68,7 +71,12 @@ export function NewBusiness({ business }: { business?: ExistingBusiness } = {}) 
     if (!description.trim()) return;
     setError(""); setDrafting(true);
     try {
-      const d = await clientApi<Draft>("/v1/business/describe", { method: "POST", body: { description } });
+      const res = await clientApi<Draft & { websiteImages?: { url: string; alt: string }[]; note?: string; socialLinks?: string[] }>(
+        "/v1/business/describe", { method: "POST", body: { description } });
+      const { websiteImages, note, socialLinks, ...d } = res;
+      setSitePhotos(websiteImages ?? []);
+      setSiteNote(note ?? "");
+      if (socialLinks?.length) setSocialLinksText((cur) => (cur.trim() ? cur : socialLinks.join("\n")));
       // AI fills what it found; anything already typed and not mentioned stays.
       setForm((f) => {
         const next = { ...f } as Draft;
@@ -122,16 +130,19 @@ export function NewBusiness({ business }: { business?: ExistingBusiness } = {}) 
         {aiOpen ? (
           <div className="bf-ai">
             <div className="field">
-              <label htmlFor="description">Describe the business in a sentence or two</label>
+              <label htmlFor="description">Describe the business, or paste your website link</label>
               <textarea id="description" value={description} onChange={(e) => setDescription(e.target.value)} rows={3} maxLength={1500} autoFocus
-                placeholder="e.g. We manufacture premium modular furniture in Pune and want orders from homeowners, architects and interior designers." />
+                placeholder="e.g. www.yourbusiness.com — or: We manufacture premium modular furniture in Pune and want orders from homeowners and interior designers." />
+              <p className="small muted" style={{ margin: 0 }}>With a website link, AI reads the details and finds photos there for you to pick.</p>
             </div>
             <div className="row" style={{ gap: 8, marginTop: 10 }}>
-              <button type="button" className="btn btn-ai" disabled={drafting || !description.trim()} onClick={draft}>{drafting ? "Reading…" : "Fill the form"}</button>
+              <button type="button" className="btn btn-ai" disabled={drafting || !description.trim()} onClick={draft}>{drafting ? "Reading… (up to a minute)" : "Fill the form"}</button>
               <button type="button" className="btn btn-g" onClick={() => setAiOpen(false)}>Cancel</button>
             </div>
           </div>
         ) : null}
+
+        {siteNote ? <p className="bf-ai-note">{siteNote}</p> : null}
 
         {form.industryGuess.id ? (
           <p className="bf-ai-note">
@@ -143,6 +154,9 @@ export function NewBusiness({ business }: { business?: ExistingBusiness } = {}) 
           <div className="bf-sec-h"><span className="bf-num">1</span><div><h3>Photos &amp; videos</h3><p>The first photo is the cover at the top of your public page.</p></div></div>
           <MediaUploader items={gallery} onChange={setGallery} max={11} coverFirst accept="image/*,video/*" incoming={incoming}
             title="Add photos and videos" hint="Drag files here or click to choose. Up to 11." />
+          <WebsitePhotos photos={sitePhotos} present={gallery.map((m) => m.name)} room={11 - gallery.length}
+            onPick={(files) => setIncoming((x) => ({ id: (x?.id ?? 0) + 1, files }))}
+            onRemove={(file) => setGallery((g) => g.filter((m) => m.name !== file))} />
           <PhotoSuggestions name={form.name} industryId={form.industryId} industryLabel={industry?.label} sector={industry?.sector}
             products={form.products} about={form.description} ask={photoAsk} room={11 - gallery.length}
             onPick={(files) => setIncoming((x) => ({ id: (x?.id ?? 0) + 1, files }))}

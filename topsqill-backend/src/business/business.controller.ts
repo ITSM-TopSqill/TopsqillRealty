@@ -40,6 +40,7 @@ class SectorFieldsQueryDto {
 }
 
 class DescribeDto { @IsString() @MaxLength(1500) description: string; }
+class WebsiteImageDto { @IsString() @MaxLength(2000) url: string; }
 class AiImagesDto {
   @IsOptional() @IsString() @MaxLength(80) industryId?: string;
   @IsOptional() @IsString() @MaxLength(160) name?: string;
@@ -280,6 +281,13 @@ export class BusinessController {
 
   @Post("photo-ideas") @ApiOperation({ summary: "Stock photo suggestions for a business's page, matched to its type by AI (saves nothing)" })
   photoIdeas(@CurrentUser() user: AuthUser, @Body() dto: PhotoIdeasDto) { return this.svc.photoIdeas(user.id, dto); }
+
+  @Post("website-image") @ApiOperation({ summary: "One photo from the member's own website, as a JPEG (saves nothing)" })
+  async websiteImage(@CurrentUser() user: AuthUser, @Body() dto: WebsiteImageDto, @Res() reply: FastifyReply) {
+    assertSeller(user, "add website photos");
+    const jpeg = await this.svc.websiteImage(user.id, dto.url);
+    return reply.header("content-type", "image/jpeg").header("cache-control", "no-store").send(jpeg);
+  }
 
   @Get("ai-images/status") @ApiOperation({ summary: "Whether AI-made images are available, and how many this member has left today" })
   aiImagesStatus(@CurrentUser() user: AuthUser) { return this.svc.aiImagesStatus(user.id); }
