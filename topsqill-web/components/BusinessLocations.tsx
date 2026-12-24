@@ -19,7 +19,8 @@ const search = (q: string) => clientApi<{ items: Place[] }>(`/v1/geo/search?q=${
 async function findPin(l: BusinessLocation): Promise<{ lat: number; lng: number; approximate: boolean } | null> {
   const full = [l.address, l.city].filter(Boolean).join(", ");
   const exact = full ? await search(full) : undefined;
-  if (exact) return { lat: exact.lat, lng: exact.lng, approximate: false };
+  // With no street address, a match is only the city.
+  if (exact) return { lat: exact.lat, lng: exact.lng, approximate: !l.address?.trim() };
   const area = l.city && l.address ? await search(l.city) : undefined;
   return area ? { lat: area.lat, lng: area.lng, approximate: true } : null;
 }
