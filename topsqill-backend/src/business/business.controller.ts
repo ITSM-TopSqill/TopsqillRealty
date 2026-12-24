@@ -193,6 +193,7 @@ class PublicRequirementsQueryDto {
   @IsOptional() @IsIn(SECTORS) sector?: Sector;
   @IsOptional() @IsString() cursor?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(50) limit?: number;
+  @IsOptional() @IsString() @MaxLength(120) city?: string;
 }
 
 class RequirementSectorFieldsQueryDto {
@@ -287,6 +288,9 @@ export class BusinessController {
 
   @Get("requirements/mine") @ApiOperation({ summary: "My own posted requirements" })
   myRequirements(@CurrentUser() user: AuthUser) { return this.requirements.mine(user.id); }
+
+  @Get("requirements/for-me") @ApiOperation({ summary: "Open requirements my business was told about" })
+  requirementsForMe(@CurrentUser() user: AuthUser) { return this.requirements.forMe(user.id); }
 
   @Post("requirements/understand") @ApiOperation({ summary: "Read a need typed in plain words into a type of business, place and timing (saves nothing)" })
   understandRequirement(@CurrentUser() user: AuthUser, @Body() dto: UnderstandDto) { return this.requirements.understand(user.id, dto.text); }

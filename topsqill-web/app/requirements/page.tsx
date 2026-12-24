@@ -5,6 +5,7 @@ import { Shell } from "@/components/Shell";
 import { Avatar, TypePill, Empty } from "@/components/ui";
 import { MatchesButton } from "@/components/MatchesButton";
 import { RequirementActions } from "@/components/RequirementActions";
+import { RequirementComposer } from "@/components/RequirementComposer";
 import { DeleteButton } from "@/components/DeleteButton";
 import { StatusToggle } from "@/components/StatusToggle";
 import { HaveAMatch } from "@/components/HaveAMatch";
@@ -16,202 +17,175 @@ export const metadata = {
   title: "Requirements",
   description: "What buyers are looking for right now, across every industry - real estate included.",
 };
+export const dynamic = "force-dynamic";
 
-export default async function RequirementsPage({ searchParams }: { searchParams: Promise<{ sector?: string; city?: string }> }) {
-  const [{ sector, city }, user, token] = await Promise.all([searchParams, getUser(), getToken()]);
-  const chosen = SECTORS.find((s) => s.id === sector) ?? null;
-  const realty = chosen?.id === REALTY_SECTOR;
+type Need = PublicBusinessRequirement & { area?: string | null; private?: boolean; notified?: number };
+const sectorName = (id: string) => SECTORS.find((s) => s.id === id)?.label ?? id;
+const homeTitle = (r: Requirement) => `${r.bhk ? `${r.bhk} BHK ` : ""}${r.kind.toLowerCase()} to ${r.purpose === "rent" ? "rent" : "buy"} in ${r.city}`;
+const budget = (r: Need) => (r.maxBudgetInr ? (r.minBudgetInr ? `${inr(r.minBudgetInr)} – ${inr(r.maxBudgetInr)}` : `Up to ${inr(r.maxBudgetInr)}`) : "Budget open");
 
-  if (!chosen) {
-    return (
-      <Shell user={user} current="/requirements">
-        <div className="spread" style={{ marginBottom: 16 }}>
-          <div>
-            <h1 style={{ fontSize: 26 }}>Requirements - browse by industry</h1>
-            <p className="muted small">{SECTORS.length} industries</p>
-          </div>
-          <Link href="/requirements/new" className="btn btn-ai">+ Post a requirement</Link>
-        </div>
-        <div className="lgrid">
-          {SECTORS.map((s) => (
-            <Link key={s.id} href={`/requirements?sector=${s.id}`} className="card pad"
-              style={{ textDecoration: "none", display: "flex", alignItems: "center", justifyContent: "center", textAlign: "center", minHeight: 96, fontWeight: 700 }}>
-              {s.label}
-            </Link>
-          ))}
-        </div>
-      </Shell>
-    );
-  }
+/** One page for requirements: post one, see those sent to your business, manage your own, browse the open ones. */
+export default async function RequirementsPage({ searchParams }: { searchParams: Promise<{ sector?: string; city?: string; bc?: string; rc?: string }> }) {
+  const [{ sector, city, bc, rc }, user, token] = await Promise.all([searchParams, getUser(), getToken()]);
+  const chosen = SECTORS.find((s) => s.id === sector)?.id;
+  const town = city?.trim() ?? "";
 
-  if (realty) {
-    const list = await api<Paged<Requirement>>(`/v1/requirements?limit=30${city ? `&city=${encodeURIComponent(city)}` : ""}`)
-      .catch(() => ({ items: [], nextCursor: null }));
-    const mine = user
-      ? await api<{ items: Requirement[] }>("/v1/requirements/mine", { token }).catch(() => ({ items: [] as Requirement[] }))
-      : { items: [] as Requirement[] };
-    const cities = ["Gurgaon", "Noida", "Delhi", "Mumbai", "Pune", "Bengaluru", "Hyderabad"];
-    const link = (patch: Record<string, string | undefined>) => {
-      const next = new URLSearchParams({ sector: REALTY_SECTOR, ...(city ? { city } : {}), ...patch } as Record<string, string>);
-      for (const [k, v] of Object.entries(patch)) if (v === undefined) next.delete(k);
-      return `/requirements?${next}`;
-    };
+  const none = { items: [] as never[], nextCursor: null };
+  const query = (extra: Record<string, string | undefined>) => {
+    const q = new URLSearchParams();
+    for (const [k, v] of Object.entries(extra)) if (v) q.set(k, v);
+    return q.toString();
+  };
+  // Property requirements and every other kind live in two places; the page shows them as one list.
+  const [needs, homes, forMe, myNeeds, myHomes] = await Promise.all([
+    chosen === REALTY_SECTOR ? Promise.resolve(none as Paged<Need>)
+      : api<Paged<Need>>(`/v1/business/requirements?${query({ limit: "20", sector: chosen, city: town, cursor: bc })}`).catch(() => none as Paged<Need>),
+    chosen && chosen !== REALTY_SECTOR ? Promise.resolve(none as Paged<Requirement>)
+      : api<Paged<Requirement>>(`/v1/requirements?${query({ limit: "20", city: town, cursor: rc })}`).catch(() => none as Paged<Requirement>),
+    user ? api<{ items: Need[] }>("/v1/business/requirements/for-me", { token }).catch(() => none) : Promise.resolve(none),
+    user ? api<{ items: Need[] }>("/v1/business/requirements/mine", { token }).catch(() => none) : Promise.resolve(none),
+    user ? api<{ items: Requirement[] }>("/v1/requirements/mine", { token }).catch(() => none) : Promise.resolve(none),
+  ]);
 
-    return (
-      <Shell user={user} current="/requirements">
-        <Link href="/requirements" className="small muted">← All sectors</Link>
-        <div className="card pad" style={{ background: "linear-gradient(115deg,#2E9E90,#4A86D4)", color: "#fff", border: 0, margin: "10px 0 16px" }}>
-          <h1 style={{ fontSize: 26 }}>Real Estate requirements</h1>
-          <p style={{ maxWidth: "62ch", margin: "8px 0 14px", opacity: .95 }}>
-            Buyers and tenants post what they want. Topsqill.ai matches every requirement against verified listings,
-            so dealers can reply with something that actually fits.
-          </p>
-          <Link href="/requirements/new?sector=realty" className="btn" style={{ background: "#fff", color: "#1F1D33" }}>+ Post a requirement</Link>
-        </div>
-
-        {mine.items.length ? (
-          <section className="card pad" style={{ marginBottom: 16 }}>
-            <h2 style={{ fontSize: 18, marginBottom: 8 }}>Your requirements</h2>
-            <div className="col" style={{ gap: 0 }}>
-              {mine.items.map((r) => (
-                <div key={r.id} className="spread" style={{ padding: "10px 0", borderTop: "1px solid var(--line)", gap: 10, flexWrap: "wrap", opacity: r.status === "closed" ? 0.65 : 1 }}>
-                  <div style={{ minWidth: 0 }}>
-                    <b>{r.bhk ? `${r.bhk} BHK ` : ""}{r.kind.toLowerCase()} to {r.purpose === "rent" ? "rent" : "buy"} in {r.city}</b>
-                    <div className="small muted">
-                      {r.localities.join(", ")} · {inr(r.minPrice, r.purpose === "rent")} to {inr(r.maxPrice, r.purpose === "rent")}
-                      {r.status === "closed" ? " · closed" : ` · ${r.matchCount} matches`}
-                    </div>
-                  </div>
-                  <RequirementActions id={r.id} closed={r.status === "closed"} />
-                </div>
-              ))}
-            </div>
-          </section>
-        ) : null}
-
-        <div className="row" style={{ flexWrap: "wrap", gap: 6, marginBottom: 14 }}>
-          <Link href={link({ city: undefined })} className={`chip ${!city ? "on" : ""}`}>All cities</Link>
-          {cities.map((c) => (
-            <Link key={c} href={link({ city: c })} className={`chip ${city === c ? "on" : ""}`}>{c}</Link>
-          ))}
-        </div>
-
-        {list.items.length ? (
-          <div className="col">
-            {list.items.map((r) => (
-              <article key={r.id} className="card pad">
-                <div className="row" style={{ alignItems: "flex-start" }}>
-                  <Avatar person={{ id: r.userId!, name: r.userName ?? "Buyer", type: r.userType }} size={44} />
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
-                      <Link href={`/profile/${r.userId}`} style={{ fontWeight: 800 }}>{r.userName}</Link>
-                      <TypePill type={r.userType} />
-                      <span className="small muted">{timeAgo(r.createdAt)}</span>
-                    </div>
-                    <div className="small muted">{r.userHeadline}</div>
-                  </div>
-                </div>
-
-                <div style={{ marginTop: 12, padding: 14, borderRadius: 14, background: "var(--soft)" }}>
-                  <b style={{ fontSize: 17 }}>
-                    {r.bhk ? `${r.bhk} BHK ` : ""}{r.kind.toLowerCase()} to {r.purpose === "rent" ? "rent" : "buy"} in {r.city}
-                  </b>
-                  <div className="muted small" style={{ marginTop: 2 }}>
-                    Budget {inr(r.minPrice, r.purpose === "rent")} to {inr(r.maxPrice, r.purpose === "rent")}
-                    {r.timeline ? ` · moving ${r.timeline}` : ""}
-                    {r.needsLoan ? " · needs a home loan" : ""}
-                  </div>
-                  <div className="row" style={{ gap: 6, flexWrap: "wrap", margin: "10px 0" }}>
-                    {r.localities.map((l) => <span key={l} className="tag">📍 {l}</span>)}
-                  </div>
-                  <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
-                    <span className="small muted">{r.matchCount} matching listings</span>
-                    <span className="row" style={{ gap: 6 }}>
-                      {user && r.userId === user.id ? <RequirementActions id={r.id} /> : <HaveAMatch requirementId={r.id} signedIn={!!user} />}
-                      <MatchesButton requirementId={r.id} />
-                    </span>
-                  </div>
-                </div>
-              </article>
-            ))}
-          </div>
-        ) : (
-          <Empty title="No open requirements here yet" text="Post what you are looking for and dealers will reply with matching listings."
-            action={<Link href="/requirements/new?sector=realty" className="btn btn-ai">Post a requirement</Link>} />
-        )}
-      </Shell>
-    );
-  }
-
-  // Any other sector: a generic business requirement board - no listing-matching engine, the sector's
-  // businesses of the needed type nearby were told when each requirement was posted.
-  const list = await api<Paged<PublicBusinessRequirement>>(`/v1/business/requirements?sector=${chosen.id}&limit=30`)
-    .catch(() => ({ items: [], nextCursor: null }));
-  const mine = user
-    ? await api<{ items: PublicBusinessRequirement[] }>("/v1/business/requirements/mine", { token }).catch(() => ({ items: [] as PublicBusinessRequirement[] }))
-    : { items: [] as PublicBusinessRequirement[] };
-  const mineInSector = mine.items.filter((r) => r.sector === chosen.id);
+  const open = [
+    ...(needs.items as Need[]).map((r) => ({ at: r.createdAt, need: r, home: null as Requirement | null })),
+    ...(homes.items as Requirement[]).map((r) => ({ at: r.createdAt!, need: null as Need | null, home: r })),
+  ].sort((a, b) => +new Date(b.at) - +new Date(a.at));
+  const mine = [
+    ...(myNeeds.items as Need[]).map((r) => ({ at: r.createdAt, need: r, home: null as Requirement | null })),
+    ...(myHomes.items as Requirement[]).map((r) => ({ at: r.createdAt!, need: null as Need | null, home: r })),
+  ].sort((a, b) => +new Date(b.at) - +new Date(a.at));
+  const more = needs.nextCursor || homes.nextCursor;
 
   return (
     <Shell user={user} current="/requirements">
-      <Link href="/requirements" className="small muted">← All sectors</Link>
-      <div className="spread" style={{ margin: "10px 0 16px" }}>
-        <div>
-          <h1 style={{ fontSize: 26 }}>{chosen.label} requirements</h1>
-          <p className="muted small">{list.items.length}{list.nextCursor ? "+" : ""} open</p>
-        </div>
-        <Link href={`/requirements/new?sector=${chosen.id}`} className="btn btn-ai">+ Post a requirement</Link>
-      </div>
+      <h1 style={{ fontSize: 26, marginBottom: 14 }}>Requirements</h1>
 
-      {mineInSector.length ? (
-        <section className="card pad" style={{ marginBottom: 16 }}>
-          <h2 style={{ fontSize: 18, marginBottom: 8 }}>Your requirements</h2>
-          <div className="col" style={{ gap: 0 }}>
-            {mineInSector.map((r) => (
-              <div key={r.id} className="spread" style={{ padding: "10px 0", borderTop: "1px solid var(--line)", gap: 10, flexWrap: "wrap" }}>
-                <div style={{ opacity: r.status === "closed" ? 0.65 : 1 }}>
-                  <Link href={`/requirements/business/${r.id}`}><b>{r.summary || chosen.label}</b></Link>
-                  <div className="small muted">{r.city ? `${r.city} · ` : ""}{r.status === "closed" ? "closed" : "active"}</div>
+      {user ? <RequirementComposer defaultCity={user.city ?? undefined} /> : (
+        <div className="card pad spread" style={{ gap: 10, flexWrap: "wrap" }}>
+          <span>Need something? Say it in your own words and we tell the businesses near you.</span>
+          <Link href="/signin?next=/requirements" className="btn btn-ai sm">Sign in to post</Link>
+        </div>
+      )}
+
+      {forMe.items.length ? (
+        <section style={{ marginTop: 22 }}>
+          <h2 style={{ fontSize: 19, marginBottom: 10 }}>For your business <span className="small muted">· buyers looking for what you do</span></h2>
+          <div className="col">
+            {(forMe.items as Need[]).map((r) => (
+              <div key={r.id} className="card pad spread" style={{ gap: 10, flexWrap: "wrap", borderLeft: "4px solid var(--vio)" }}>
+                <div style={{ minWidth: 0 }}>
+                  <b>{r.summary || sectorName(r.sector)}</b>
+                  <div className="small muted">{[r.area, r.city, r.timeline, budget(r), timeAgo(r.createdAt)].filter(Boolean).join(" · ")}{r.private ? " · 🔒 private" : ""}</div>
                 </div>
-                <span className="row" style={{ gap: 6, flexWrap: "wrap" }}>
-                  <Link href={`/requirements/business/${r.id}/edit`} className="btn btn-o sm">✏️ Edit</Link>
-                  <StatusToggle path={`/v1/business/requirements/${r.id}`} method="PATCH" current={r.status} options={[
-                    { value: "closed", label: "Close", confirm: "Close this requirement? It leaves the board. You can reopen it later." },
-                    { value: "active", label: "Reopen" },
-                  ]} />
-                  <DeleteButton path={`/v1/business/requirements/${r.id}`} what="this requirement" warning="Its wall post goes too." />
-                </span>
+                <Link href={`/requirements/business/${r.id}`} className="btn btn-ai sm">I can help →</Link>
               </div>
             ))}
           </div>
         </section>
       ) : null}
 
-      {list.items.length ? (
-        <div className="col">
-          {list.items.map((r) => {
-            const budget = r.maxBudgetInr ? (r.minBudgetInr ? `${inr(r.minBudgetInr)} – ${inr(r.maxBudgetInr)}` : `Up to ${inr(r.maxBudgetInr)}`) : "Budget open";
-            return (
-              <article key={r.id} className="card pad">
-                <div style={{ padding: 14, borderRadius: 14, background: "var(--soft)" }}>
-                  <b style={{ fontSize: 17 }}>{r.summary || chosen.label}</b>
-                  <div className="muted small" style={{ marginTop: 2 }}>
-                    {budget}{r.city ? ` · ${r.city}` : ""}{r.timeline ? ` · ${r.timeline}` : ""}
+      {mine.length ? (
+        <section className="card pad" style={{ marginTop: 22 }}>
+          <h2 style={{ fontSize: 19, marginBottom: 6 }}>Your requirements</h2>
+          {mine.map(({ need, home }) => need ? (
+            <div key={need.id} className="spread" style={{ padding: "10px 0", borderTop: "1px solid var(--line)", gap: 10, flexWrap: "wrap", opacity: need.status === "closed" ? 0.65 : 1 }}>
+              <div style={{ minWidth: 0 }}>
+                <Link href={`/requirements/business/${need.id}`}><b>{need.summary || sectorName(need.sector)}</b></Link>
+                <div className="small muted">
+                  {[need.area, need.city, need.status === "closed" ? "closed" : need.notified === undefined ? "active" : need.notified ? `sent to ${need.notified} ${need.notified === 1 ? "business" : "businesses"}` : "no business nearby yet"].filter(Boolean).join(" · ")}
+                  {need.private ? " · 🔒 private" : ""}
+                </div>
+              </div>
+              <span className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+                <Link href={`/requirements/business/${need.id}/edit`} className="btn btn-o sm">✏️ Edit</Link>
+                <StatusToggle path={`/v1/business/requirements/${need.id}`} method="PATCH" current={need.status} options={[
+                  { value: "closed", label: "Close", confirm: "Close this requirement? It leaves the board. You can reopen it later." },
+                  { value: "active", label: "Reopen" },
+                ]} />
+                <DeleteButton path={`/v1/business/requirements/${need.id}`} what="this requirement" warning="Its wall post goes too." />
+              </span>
+            </div>
+          ) : (
+            <div key={home!.id} className="spread" style={{ padding: "10px 0", borderTop: "1px solid var(--line)", gap: 10, flexWrap: "wrap", opacity: home!.status === "closed" ? 0.65 : 1 }}>
+              <div style={{ minWidth: 0 }}>
+                <b>{homeTitle(home!)}</b>
+                <div className="small muted">{home!.localities.join(", ")} · {home!.status === "closed" ? "closed" : `${home!.matchCount} matches`}</div>
+              </div>
+              <span className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+                {home!.status !== "closed" ? <MatchesButton requirementId={home!.id} /> : null}
+                <RequirementActions id={home!.id} closed={home!.status === "closed"} />
+              </span>
+            </div>
+          ))}
+        </section>
+      ) : null}
+
+      <section style={{ marginTop: 22 }}>
+        <h2 style={{ fontSize: 19, marginBottom: 10 }}>Open requirements</h2>
+        <form action="/requirements" className="row" style={{ gap: 8, flexWrap: "wrap", marginBottom: 14 }}>
+          <select name="sector" defaultValue={chosen ?? ""} aria-label="Type" style={{ width: "auto", minWidth: 220 }}>
+            <option value="">All types</option>
+            {SECTORS.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+          </select>
+          <input name="city" defaultValue={town} placeholder="City, e.g. Pune" aria-label="City" style={{ flex: "0 1 220px" }} />
+          <button className="btn btn-o sm">Filter</button>
+          {chosen || town ? <Link href="/requirements" className="small muted" style={{ alignSelf: "center" }}>Clear</Link> : null}
+        </form>
+
+        {open.length ? (
+          <div className="col">
+            {open.map(({ need, home }) => need ? (
+              <article key={need.id} className="card pad">
+                <div className="spread" style={{ gap: 10, flexWrap: "wrap", alignItems: "flex-start" }}>
+                  <div style={{ minWidth: 0 }}>
+                    <span className="tag">{sectorName(need.sector)}</span>
+                    <div style={{ marginTop: 6 }}><Link href={`/requirements/business/${need.id}`}><b style={{ fontSize: 17 }}>{need.summary || sectorName(need.sector)}</b></Link></div>
+                    <div className="small muted">{[need.area, need.city, need.timeline, budget(need), timeAgo(need.createdAt)].filter(Boolean).join(" · ")}</div>
+                    {need.note ? <p className="small" style={{ marginTop: 6, whiteSpace: "pre-wrap" }}>{need.note}</p> : null}
                   </div>
-                  {r.note ? <p className="small" style={{ marginTop: 8, whiteSpace: "pre-wrap" }}>{r.note}</p> : null}
-                  <div className="spread" style={{ marginTop: 8, gap: 8 }}>
-                    <span className="small muted">Posted {timeAgo(r.createdAt)}</span>
-                    <Link href={`/requirements/business/${r.id}`} className="btn btn-o sm">View / reply</Link>
+                  <Link href={`/requirements/business/${need.id}`} className="btn btn-o sm">View / reply</Link>
+                </div>
+              </article>
+            ) : (
+              <article key={home!.id} className="card pad">
+                <div className="row" style={{ alignItems: "flex-start" }}>
+                  <Avatar person={{ id: home!.userId!, name: home!.userName ?? "Buyer", type: home!.userType }} size={44} />
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+                      <Link href={`/profile/${home!.userId}`} style={{ fontWeight: 800 }}>{home!.userName}</Link>
+                      <TypePill type={home!.userType} />
+                      <span className="small muted">{timeAgo(home!.createdAt!)}</span>
+                    </div>
+                    <div style={{ marginTop: 4 }}><b style={{ fontSize: 17 }}>{homeTitle(home!)}</b></div>
+                    <div className="small muted">
+                      Budget {inr(home!.minPrice, home!.purpose === "rent")} to {inr(home!.maxPrice, home!.purpose === "rent")}
+                      {home!.timeline ? ` · moving ${home!.timeline}` : ""}{home!.needsLoan ? " · needs a home loan" : ""}
+                    </div>
+                    <div className="row" style={{ gap: 6, flexWrap: "wrap", margin: "8px 0" }}>
+                      {home!.localities.map((l) => <span key={l} className="tag">📍 {l}</span>)}
+                    </div>
+                    <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+                      <span className="small muted">{home!.matchCount} matching listings</span>
+                      <span className="row" style={{ gap: 6 }}>
+                        {user && home!.userId === user.id ? <RequirementActions id={home!.id} /> : <HaveAMatch requirementId={home!.id} signedIn={!!user} />}
+                        <MatchesButton requirementId={home!.id} />
+                      </span>
+                    </div>
                   </div>
                 </div>
               </article>
-            );
-          })}
+            ))}
+          </div>
+        ) : (
+          <Empty title="No open requirements here" text={chosen || town ? "Try another type or city." : "Post what you're looking for and businesses near you will be told."} />
+        )}
+
+        <div className="row" style={{ gap: 8, marginTop: 14 }}>
+          {bc || rc ? <Link href={`/requirements?${query({ sector: chosen, city: town })}`} className="btn btn-o sm">← Newest</Link> : null}
+          {more ? <Link href={`/requirements?${query({ sector: chosen, city: town, bc: needs.nextCursor ?? undefined, rc: homes.nextCursor ?? undefined })}`} className="btn btn-o sm">Older →</Link> : null}
         </div>
-      ) : (
-        <Empty title="No open requirements here yet" text="Post what you're looking for - businesses of that type near you will be told."
-          action={<Link href={`/requirements/new?sector=${chosen.id}`} className="btn btn-ai">Post a requirement</Link>} />
-      )}
+      </section>
     </Shell>
   );
 }

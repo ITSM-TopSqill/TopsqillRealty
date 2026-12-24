@@ -2,7 +2,7 @@ import { Injectable, Inject, NotFoundException, BadRequestException } from "@nes
 import { and, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
 import { ClaudeService } from "../ai/claude.service";
 import { MessagingService } from "../messaging/messaging.service";
-import { pickBusinesses, PRIVATE_SECTORS, type Candidate } from "./requirement-matching";
+import { pickBusinesses, cityKey, PRIVATE_SECTORS, type Candidate } from "./requirement-matching";
 import { guessIndustries, understandPrompt } from "./requirement-understand";
 import { DB, DB_READ, type Database } from "../db/db.module";
 import { businessRequirements, businesses } from "../db/schema";
@@ -17,7 +17,7 @@ type CreateInput = {
   sector?: Sector; fields?: Record<string, unknown>; city?: string;
   industryId?: string; need?: string; speciality?: string; area?: string; lat?: number; lng?: number; minBudgetInr?: number; maxBudgetInr?: number; timeline?: string; note?: string;
 };
-type PublicListInput = { sector?: Sector; cursor?: string; limit?: number };
+type PublicListInput = { sector?: Sector; city?: string; cursor?: string; limit?: number };
 
 /** The one field each kind of requirement can't do without: what is needed. */
 const NEED_KEY: Record<string, string> = {
@@ -190,6 +190,11 @@ export class BusinessRequirementsService {
     const cursor = decodeCursor(input.cursor);
     const conditions = [eq(businessRequirements.status, "active"), eq(businessRequirements.private, false)];
     if (input.sector) conditions.push(eq(businessRequirements.sector, input.sector));
+    if (input.city?.trim()) {
+      // "Gurgaon" also finds "Gurugram", and the other renamed cities.
+      const names = [...new Set([input.city.trim().toLowerCase(), cityKey(input.city)])];
+      conditions.push(or(...names.map((n) => sql`lower(${businessRequirements.city}) = ${n}`))!);
+    }
     if (cursor) conditions.push(or(lt(businessRequirements.createdAt, new Date(cursor.t)), and(eq(businessRequirements.createdAt, new Date(cursor.t)), lt(businessRequirements.id, cursor.id)))!);
 
     const rows = await this.read.select().from(businessRequirements).where(and(...conditions))
@@ -203,7 +208,15 @@ export class BusinessRequirementsService {
 
   async mine(userId: string) {
     const rows = await this.read.select().from(businessRequirements).where(eq(businessRequirements.userId, userId)).orderBy(desc(businessRequirements.createdAt));
-    return { items: rows.map((r) => ({ ...r, summary: requirementSummaryFor(r) })) };
+    return { items: rows.map(({ notifiedUserIds, lat: _a, lng: _o, ...r }) => ({ ...r, notified: (notifiedUserIds ?? []).length, summary: requirementSummaryFor(r) })) };
+  }
+
+  /** Open requirements this member's business was told about, private ones included. */
+  async forMe(userId: string) {
+    const rows = await this.read.select().from(businessRequirements)
+      .where(and(eq(businessRequirements.status, "active"), sql`${businessRequirements.notifiedUserIds} @> ${JSON.stringify([userId])}::jsonb`))
+      .orderBy(desc(businessRequirements.createdAt)).limit(30);
+    return { items: rows.map(({ notifiedUserIds: _n, lat: _a, lng: _o, ...r }) => ({ ...r, summary: requirementSummaryFor(r) })) };
   }
 
   private async owned(userId: string, id: string) {

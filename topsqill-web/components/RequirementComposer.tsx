@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { clientApi } from "@/lib/api";
 import { CITIES } from "@/lib/options";
 
@@ -18,6 +19,7 @@ const TIMELINES = ["Immediately", "Within 1 month", "1 to 3 months", "3 to 6 mon
 const EXAMPLES = ["I need a dentist near Sector 56, Gurgaon", "Caterer for 200 guests in Pune next month", "Someone to fix a leaking tap in Andheri"];
 
 export function RequirementComposer({ defaultCity }: { defaultCity?: string }) {
+  const router = useRouter();
   const [text, setText] = useState("");
   const [u, setU] = useState<Understood | null>(null);
   const [industries, setIndustries] = useState<Industry[]>([]);
@@ -82,6 +84,7 @@ export function RequirementComposer({ defaultCity }: { defaultCity?: string }) {
         },
       });
       setDone(r);
+      router.refresh(); // the lists under the box pick it up
     } catch (e2) { setErr((e2 as Error).message); }
     finally { setBusy(""); }
   }
