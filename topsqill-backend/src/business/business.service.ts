@@ -40,6 +40,7 @@ type DraftProfile = ProfileInput & {
 
 const WEBSITE_READS_PER_DAY = 25;
 const WEBSITE_IMAGES_PER_DAY = 200;
+const WEBSITE_THUMBS_PER_DAY = 600;
 
 /**
  * Universal Multi-Industry Support, Section 3: the AI Business Discovery
@@ -135,14 +136,22 @@ export class BusinessService {
     };
   }
 
-  /** One photo from the member's website, shrunk to a JPEG, so the browser can add it like any upload. */
-  async websiteImage(userId: string, url: string): Promise<Buffer> {
-    this.countToday(userId, "website-image", WEBSITE_IMAGES_PER_DAY, "website photos");
+  /**
+   * One photo from the member's website as a JPEG: a small thumbnail for the
+   * picker, or full size to add. Served by us because many sites don't let
+   * other sites display their pictures. Icons and decorative strips are refused.
+   */
+  async websiteImage(userId: string, url: string, thumb = false): Promise<Buffer> {
+    if (thumb) this.countToday(userId, "website-thumb", WEBSITE_THUMBS_PER_DAY, "website previews");
+    else this.countToday(userId, "website-image", WEBSITE_IMAGES_PER_DAY, "website photos");
     try {
       const res = await safeFetch(url, { maxBytes: 12_000_000, timeoutMs: 15_000, accept: "image/*" });
-      return await sharp(res.body, { limitInputPixels: 50_000_000 }).rotate()
-        .resize({ width: 1600, height: 1600, fit: "inside", withoutEnlargement: true })
-        .flatten({ background: "#ffffff" }).jpeg({ quality: 86 }).toBuffer();
+      const img = sharp(res.body, { limitInputPixels: 50_000_000 });
+      const { width = 0, height = 0 } = await img.metadata();
+      if (width < 200 || height < 150) throw new Error("too small to be a photo");
+      const side = thumb ? 420 : 1600;
+      return await img.rotate().resize({ width: side, height: side, fit: "inside", withoutEnlargement: true })
+        .flatten({ background: "#ffffff" }).jpeg({ quality: thumb ? 72 : 86 }).toBuffer();
     } catch { throw new BadRequestException("That photo couldn't be read from your website. Pick another, or upload it from your device."); }
   }
 

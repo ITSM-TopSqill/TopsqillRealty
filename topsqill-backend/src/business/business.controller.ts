@@ -40,7 +40,7 @@ class SectorFieldsQueryDto {
 }
 
 class DescribeDto { @IsString() @MaxLength(1500) description: string; }
-class WebsiteImageDto { @IsString() @MaxLength(2000) url: string; }
+class WebsiteImageDto { @IsString() @MaxLength(2000) url: string; @IsOptional() @IsBoolean() thumb?: boolean; }
 class AiImagesDto {
   @IsOptional() @IsString() @MaxLength(80) industryId?: string;
   @IsOptional() @IsString() @MaxLength(160) name?: string;
@@ -285,7 +285,7 @@ export class BusinessController {
   @Post("website-image") @ApiOperation({ summary: "One photo from the member's own website, as a JPEG (saves nothing)" })
   async websiteImage(@CurrentUser() user: AuthUser, @Body() dto: WebsiteImageDto, @Res() reply: FastifyReply) {
     assertSeller(user, "add website photos");
-    const jpeg = await this.svc.websiteImage(user.id, dto.url);
+    const jpeg = await this.svc.websiteImage(user.id, dto.url, !!dto.thumb);
     return reply.header("content-type", "image/jpeg").header("cache-control", "no-store").send(jpeg);
   }
 
