@@ -38,6 +38,26 @@ export function pagesToRead(html: string, pageUrl: string): string[] {
   }).slice(0, MORE_PAGES);
 }
 
+/** The file name without what sites add when they make other sizes of the same picture. */
+function pictureName(url: string) {
+  const path = new URL(url).pathname;
+  let name = decodeURIComponent(path.slice(path.lastIndexOf("/") + 1)).toLowerCase();
+  name = name.replace(/(\.(jpe?g|png|webp|avif))+$/, "").replace(/(-scaled|-\d{2,4}x\d{2,4}|_\d{1,2}|@\dx)+$/, "");
+  // Addresses like /image?id=4 name the picture in the query, not the path.
+  return name.length > 4 ? name : url;
+}
+
+/** One of each picture, preferring the plain original to a resized copy. */
+export function uniquePictures(images: PageImage[]): PageImage[] {
+  const byName = new Map<string, PageImage>();
+  for (const i of images) {
+    const name = pictureName(i.url);
+    const have = byName.get(name);
+    if (!have || (have.url.includes("/styles/") && !i.url.includes("/styles/"))) byName.set(name, i);
+  }
+  return [...byName.values()];
+}
+
 async function page(url: string) {
   const res = await safeFetch(url, { maxBytes: 3_000_000, timeoutMs: 12_000 });
   if (!res.contentType.includes("html")) throw new Error("That link isn't a web page.");
@@ -50,8 +70,6 @@ export async function readWebsite(input: string): Promise<Website> {
   const more = (await Promise.allSettled(pagesToRead(home.html, home.url).map(page)))
     .flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
   const all = [home, ...more];
-  const images = new Map<string, PageImage>();
-  for (const p of all) for (const i of p.read.images) if (!images.has(i.url)) images.set(i.url, i);
   const social = new Map<string, string>();
   for (const p of all) for (const l of linksOf(p.html, p.url)) {
     const m = l.match(SOCIAL);
@@ -62,6 +80,6 @@ export async function readWebsite(input: string): Promise<Website> {
     url: home.url, title: home.read.title, description: home.read.description,
     // Every page gets a share, so a long home page can't crowd out the contact page.
     text: all.map((p, i) => p.read.text.slice(0, i ? 3000 : 6000)).join("\n\n"),
-    images: [...images.values()].slice(0, 24), socialLinks: [...social.values()].slice(0, 5),
+    images: uniquePictures(all.flatMap((p) => p.read.images)).slice(0, 24), socialLinks: [...social.values()].slice(0, 5),
   };
 }

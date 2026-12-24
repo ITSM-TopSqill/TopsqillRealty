@@ -147,9 +147,11 @@ export function PhotoSuggestions({ name, line: lineOverride, industryId, industr
 
   const line = lineOverride?.trim() || (industryLabel && industryId !== "other" ? industryLabel : products?.split(/[,.\n]/)[0]?.trim()) || "Now on Topsqill";
   const emoji = SECTOR_EMOJI[sector ?? "other"] ?? "✨";
-  const covers = useMemo(() => {
-    if (typeof document === "undefined") return [];
-    return COVER_STYLES.map((st) => ({ key: `cover-${st.name}`, name: st.name, url: drawCover(st, name.trim(), line, emoji).toDataURL("image/jpeg", 0.9) }));
+  // Drawn after the page loads: the server can't draw them, and rendering them straight away
+  // would not match what it sent.
+  const [covers, setCovers] = useState<{ key: string; name: string; url: string }[]>([]);
+  useEffect(() => {
+    setCovers(COVER_STYLES.map((st) => ({ key: `cover-${st.name}`, name: st.name, url: drawCover(st, name.trim(), line, emoji).toDataURL("image/jpeg", 0.9) })));
   }, [name, line, emoji]);
 
   async function find() {
