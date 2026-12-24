@@ -173,15 +173,16 @@ export function NewBusiness({ business }: { business?: ExistingBusiness } = {}) 
 
         <section className="bf-sec">
           <div className="bf-sec-h"><span className="bf-num">1</span><div><h3>Photos &amp; videos</h3><p>The first photo is the cover at the top of your public page.</p></div></div>
-          <MediaUploader items={gallery} onChange={setGallery} max={11} coverFirst accept="image/*,video/*" incoming={incoming}
-            title="Add photos and videos" hint="Drag files here or click to choose. Up to 11." />
-          <WebsitePhotos photos={sitePhotos} present={gallery.map((m) => m.name)} room={11 - gallery.length}
-            onPick={(files) => setIncoming((x) => ({ id: (x?.id ?? 0) + 1, files }))}
-            onRemove={(file) => setGallery((g) => g.filter((m) => m.name !== file))} />
           <PhotoSuggestions name={form.name} industryId={form.industryId} industryLabel={industry?.label} sector={industry?.sector}
             products={form.products} about={form.description} ask={photoAsk} room={11 - gallery.length}
             onPick={(files) => setIncoming((x) => ({ id: (x?.id ?? 0) + 1, files }))}
-            present={gallery.map((m) => m.name)} onRemove={(file) => setGallery((g) => g.filter((m) => m.name !== file))} />
+            present={gallery.map((m) => m.name)} onRemove={(file) => setGallery((g) => g.filter((m) => m.name !== file))}>
+            <MediaUploader items={gallery} onChange={setGallery} max={11} coverFirst accept="image/*,video/*" incoming={incoming}
+              title="Add photos and videos" hint="Drag files here or click to choose. Up to 11." />
+            <WebsitePhotos photos={sitePhotos} present={gallery.map((m) => m.name)} room={11 - gallery.length}
+              onPick={(files) => setIncoming((x) => ({ id: (x?.id ?? 0) + 1, files }))}
+              onRemove={(file) => setGallery((g) => g.filter((m) => m.name !== file))} />
+          </PhotoSuggestions>
         </section>
 
         <section className="bf-sec">

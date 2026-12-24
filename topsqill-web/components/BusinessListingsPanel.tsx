@@ -135,12 +135,13 @@ export function BusinessListingsPanel({ businessId }: { businessId: string }) {
 
             <section className="bf-sec">
               <div className="bf-sec-h"><span className="bf-num">1</span><div><h3>Photos &amp; video *</h3><p>At least one photo. The first is the cover, shown in search and on the wall.</p></div></div>
-              <MediaUploader items={media} onChange={setMedia} max={10} coverFirst accept="image/*,video/*" incoming={incoming}
-                title="Add photos and a video" hint="Drag files here or click to choose. Several angles work best. Up to 10." />
               <PhotoSuggestions name={name.trim() || biz?.name || ""} line={biz?.name} industryId={biz?.industryId ?? ""} industryLabel={biz?.label} sector={biz?.sector}
                 products={name.trim() || undefined} about={description || undefined} room={10 - media.length} max={10}
                 onPick={(files) => setIncoming((x) => ({ id: (x?.id ?? 0) + 1, files }))}
-                present={media.map((m) => m.name)} onRemove={(file) => setMedia((g) => g.filter((m) => m.name !== file))} />
+                present={media.map((m) => m.name)} onRemove={(file) => setMedia((g) => g.filter((m) => m.name !== file))}>
+                <MediaUploader items={media} onChange={setMedia} max={10} coverFirst accept="image/*,video/*" incoming={incoming}
+                  title="Add photos and a video" hint="Drag files here or click to choose. Several angles work best. Up to 10." />
+              </PhotoSuggestions>
             </section>
             <section className="bf-sec">
               <div className="bf-sec-h"><span className="bf-num">2</span><div><h3>Details</h3><p>What it is and how it&apos;s priced.</p></div></div>

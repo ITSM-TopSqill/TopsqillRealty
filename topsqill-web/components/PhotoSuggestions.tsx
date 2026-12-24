@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { clientApi } from "@/lib/api";
 
 /**
- * Photo suggestions under a photo uploader (business pages and business
+ * AI images and photo suggestions around a photo uploader (business pages and business
  * listings): designed covers drawn in the browser, stock photos matched by AI
  * (Pexels), AI-made images from a description, and Enhance my photo
  * (image-to-image). Clicking adds a photo through the uploader; clicking an
@@ -61,7 +61,9 @@ function drawCover(style: (typeof COVER_STYLES)[number], name: string, line: str
 
 type Stock = { id: number; thumb: string; alt: string; photographer: string; photographerUrl: string; pageUrl: string };
 
-export function PhotoSuggestions({ name, line: lineOverride, industryId, industryLabel, sector, products, about, ask = 0, room, max = 11, onPick, present, onRemove }: {
+export function PhotoSuggestions({ name, line: lineOverride, industryId, industryLabel, sector, products, about, ask = 0, room, max = 11, onPick, present, onRemove, children }: {
+  /** The photo uploader; AI images open above it from a button at its top right. */
+  children: ReactNode;
   /** The big text on designed covers (business or listing name). */
   name: string;
   /** The smaller line on designed covers; defaults to the industry. */
@@ -96,6 +98,7 @@ export function PhotoSuggestions({ name, line: lineOverride, industryId, industr
   const [ownPrompt, setOwnPrompt] = useState("");
   const [enhanceNote, setEnhanceNote] = useState("");
   const [enhanceSrc, setEnhanceSrc] = useState<{ url: string; w: number; h: number } | null>(null);
+  const [aiOpen, setAiOpen] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   useEffect(() => { clientApi<{ available: boolean; left: number; perDay: number }>("/v1/business/ai-images/status").then(setAi).catch(() => setAi(null)); }, []);
 
@@ -191,34 +194,16 @@ export function PhotoSuggestions({ name, line: lineOverride, industryId, industr
   const tick = (key: string) => <span className="bf-tick">{busy === key ? "…" : added.has(key) ? "✓" : "+"}</span>;
 
   return (
-    <div className="bf-sugg">
-      <div className="bf-sugg-h">
-        <span>✨ Suggested for your business <span style={{ fontWeight: 400, color: "var(--ink3)" }}>· click to add, click again to remove</span></span>
-        <button type="button" className="btn btn-g sm" disabled={loading} onClick={find}>{loading ? "Finding…" : stock ? "More photos" : "Find photos"}</button>
-      </div>
-      <div className="bf-tiles">
-        {covers.map((c) => (
-          <button key={c.key} type="button" className={`bf-tile${added.has(c.key) ? " on" : ""}`} onClick={() => pickCover(c)} title={`Designed cover (${c.name})`}>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={c.url} alt={`Designed cover, ${c.name} style`} />
-            {tick(c.key)}
-            <span className="bf-cap">Designed cover · {c.name}</span>
-          </button>
-        ))}
-        {stock?.photos.map((p) => {
-          const key = `stock-${p.id}`;
-          return (
-            <button key={key} type="button" className={`bf-tile${added.has(key) ? " on" : ""}`} onClick={() => pickStock(p)} title={p.alt}>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={p.thumb} alt={p.alt} loading="lazy" />
-              {tick(key)}
-              <span className="bf-cap">📷 {p.photographer}</span>
-            </button>
-          );
-        })}
-      </div>
+    <>
       {ai?.available ? (
-        <div style={{ marginTop: 14, paddingTop: 12, borderTop: "1px solid var(--line)" }}>
+        <div className="row" style={{ justifyContent: "flex-end", marginBottom: 8 }}>
+          <button type="button" className="btn btn-ai sm" aria-expanded={aiOpen} aria-controls="ai-images" onClick={() => setAiOpen((o) => !o)}>
+            {aiOpen ? "Close AI images" : "✨ Create images with AI"}
+          </button>
+        </div>
+      ) : null}
+      {ai?.available && aiOpen ? (
+        <div className="bf-sugg" id="ai-images" style={{ marginTop: 0, marginBottom: 12 }}>
           <div className="bf-sugg-h">
             <span>✨ AI images <span style={{ fontWeight: 400, color: "var(--ink3)" }}>· {ai.left} of {ai.perDay} left today</span></span>
             <div className="row" style={{ gap: 6 }}>
@@ -272,9 +257,38 @@ export function PhotoSuggestions({ name, line: lineOverride, industryId, industr
               ))}
             </div>
           ) : null}
+          {err ? <p className="error small" style={{ marginTop: 8 }}>{err}</p> : null}
+          {room <= 0 ? <p className="small muted" style={{ marginTop: 8 }}>You&apos;ve reached {max} photos. Remove one to add another.</p> : null}
           {aiImgs.length ? <p className="small" style={{ marginTop: 8, color: "var(--ink3)" }}>AI-generated, not photos of your business. Pick ones that honestly show what you offer.</p> : null}
         </div>
       ) : null}
+      {children}
+    <div className="bf-sugg">
+      <div className="bf-sugg-h">
+        <span>✨ Suggested for your business <span style={{ fontWeight: 400, color: "var(--ink3)" }}>· click to add, click again to remove</span></span>
+        <button type="button" className="btn btn-g sm" disabled={loading} onClick={find}>{loading ? "Finding…" : stock ? "More photos" : "Find photos"}</button>
+      </div>
+      <div className="bf-tiles">
+        {covers.map((c) => (
+          <button key={c.key} type="button" className={`bf-tile${added.has(c.key) ? " on" : ""}`} onClick={() => pickCover(c)} title={`Designed cover (${c.name})`}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={c.url} alt={`Designed cover, ${c.name} style`} />
+            {tick(c.key)}
+            <span className="bf-cap">Designed cover · {c.name}</span>
+          </button>
+        ))}
+        {stock?.photos.map((p) => {
+          const key = `stock-${p.id}`;
+          return (
+            <button key={key} type="button" className={`bf-tile${added.has(key) ? " on" : ""}`} onClick={() => pickStock(p)} title={p.alt}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={p.thumb} alt={p.alt} loading="lazy" />
+              {tick(key)}
+              <span className="bf-cap">📷 {p.photographer}</span>
+            </button>
+          );
+        })}
+      </div>
       {err ? <p className="error small" style={{ marginTop: 8 }}>{err}</p> : null}
       {room <= 0 ? <p className="small muted" style={{ marginTop: 8 }}>You&apos;ve reached {max} photos. Remove one to add another.</p> : null}
       {stock && !stock.configured ? (
@@ -288,5 +302,6 @@ export function PhotoSuggestions({ name, line: lineOverride, industryId, industr
         </p>
       ) : null}
     </div>
+    </>
   );
 }
