@@ -69,7 +69,7 @@ export class BusinessRequirementsService {
     const likely = industryId || choices[0] || "";
     const schema = requirementFieldsForIndustry(likely);
     if (schema && n <= UNDERSTAND_PER_DAY) {
-      const ask = schema.filter((f) => f.key !== "need").map((f) => `${f.key} (${f.label}${f.options ? `; one of: ${f.options.join(" | ")}` : f.type === "date" ? "; YYYY-MM-DD" : f.type === "number" ? "; a number" : ""})`).join("\n");
+      const ask = schema.filter((f) => f.key !== "need").map((f) => `${f.key} (${f.label}${f.options ? `; ${f.type === "multi" ? "every one that applies, comma separated, from" : "one of"}: ${f.options.join(" | ")}` : f.type === "date" ? "; YYYY-MM-DD" : f.type === "number" ? "; a number" : ""})`).join("\n");
       const got = await this.claude.json<Record<string, unknown>>(
         `Someone typed what they need:\n"""${typed.slice(0, 600)}"""\nToday is ${day}. Fill in only what they actually said; leave out everything else. Reply with JSON only, using these keys:\n${ask}`,
         () => ({}), { userId, feature: "business-discovery", effort: "low", maxTokens: 500 },
