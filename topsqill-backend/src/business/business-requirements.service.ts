@@ -65,14 +65,16 @@ export class BusinessRequirementsService {
     const budget = Number(data.maxBudgetInr);
     // Details already in their words ("200 guests", "braces") fill the form for that type.
     let fields: Record<string, unknown> = {};
-    const schema = requirementFieldsForIndustry(industryId);
+    // When the type isn't certain, fill in for the likeliest, so the details are there once they pick it.
+    const likely = industryId || choices[0] || "";
+    const schema = requirementFieldsForIndustry(likely);
     if (schema && n <= UNDERSTAND_PER_DAY) {
       const ask = schema.filter((f) => f.key !== "need").map((f) => `${f.key} (${f.label}${f.options ? `; one of: ${f.options.join(" | ")}` : f.type === "date" ? "; YYYY-MM-DD" : f.type === "number" ? "; a number" : ""})`).join("\n");
       const got = await this.claude.json<Record<string, unknown>>(
         `Someone typed what they need:\n"""${typed.slice(0, 600)}"""\nToday is ${day}. Fill in only what they actually said; leave out everything else. Reply with JSON only, using these keys:\n${ask}`,
         () => ({}), { userId, feature: "business-discovery", effort: "low", maxTokens: 500 },
       );
-      const { need: _n, ...kept } = cleanIndustryFields(industryId, { ...got.data, need: "x" }).clean;
+      const { need: _n, ...kept } = cleanIndustryFields(likely, { ...got.data, need: "x" }).clean;
       fields = kept;
     }
     return {
