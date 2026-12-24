@@ -144,7 +144,7 @@ export default async function RequirementsPage({ searchParams }: { searchParams:
                     <div className="small muted">{[need.area, need.city, need.timeline, budget(need), timeAgo(need.createdAt)].filter(Boolean).join(" · ")}</div>
                     {need.note ? <p className="small" style={{ marginTop: 6, whiteSpace: "pre-wrap" }}>{need.note}</p> : null}
                   </div>
-                  <Link href={`/requirements/business/${need.id}`} className="btn btn-o sm">View / reply</Link>
+                  <Link href={`/requirements/business/${need.id}`} className="btn btn-o sm">{(myNeeds.items as Need[]).some((m) => m.id === need.id) ? "View" : "View / reply"}</Link>
                 </div>
               </article>
             ) : (
