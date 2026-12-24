@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findWebsite, pagesToRead, uniquePictures } from "../src/business/website-reader";
+import { addressBlocks, findWebsite, pagesToRead, placePages, uniquePictures } from "../src/business/website-reader";
 
 describe("finding a website in what the member typed", () => {
   it("takes full links, www and bare domains", () => {
@@ -28,5 +28,22 @@ describe("one of each picture", () => {
       "https://a.com/files/shop-front-1024x768.jpg", "https://a.com/files/shop-front.jpg", "https://a.com/img?id=1", "https://a.com/img?id=2"];
     expect(uniquePictures(urls.map((url) => ({ url, alt: "" }))).map((i) => i.url))
       .toEqual(["https://a.com/files/team-photo.jpg", "https://a.com/files/shop-front-1024x768.jpg", "https://a.com/img?id=1", "https://a.com/img?id=2"]);
+  });
+});
+
+describe("finding addresses", () => {
+  it("follows office pages, Indian ones first", () => {
+    const html = '<a href="/en/about-us/locations">All</a><a href="/en/about-us/locations?country=India">India</a><a href="/blog">B</a><a href="https://other.com/offices">O</a>';
+    expect(placePages([{ html, url: "https://a.com/contact" }], new Set())).toEqual(["https://a.com/en/about-us/locations?country=India", "https://a.com/en/about-us/locations"]);
+  });
+
+  it("keeps the lines around pincodes and drops phone numbers", () => {
+    const text = ["Menu", "About", "x", "y", "z", "w", "v", "Bangalore", "E-City", "Tower 2, Electronic City", "Bangalore", "560100", "+91 80 6642 2222", "Footer", "More"].join("\n");
+    const out = addressBlocks(text);
+    expect(out).toContain("Tower 2, Electronic City");
+    expect(out).toContain("560100");
+    expect(out).not.toContain("6642");
+    expect(out).not.toContain("Menu");
+    expect(addressBlocks("Call +91 98765 43210 today")).toBe("");
   });
 });

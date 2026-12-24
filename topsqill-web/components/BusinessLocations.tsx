@@ -15,13 +15,18 @@ export const isBlank = (l: BusinessLocation) => !l.label?.trim() && !l.address?.
 type Place = { label: string; lat: number; lng: number; locality: string | null; city: string | null };
 const search = (q: string) => clientApi<{ items: Place[] }>(`/v1/geo/search?q=${encodeURIComponent(q)}`).then((r) => r.items[0]).catch(() => undefined);
 
-/** Where an address is: the full address first, then just its city (an approximate pin). */
+/** Where an address is: the full address first, then its pincode, then just its city (approximate pins). */
 async function findPin(l: BusinessLocation): Promise<{ lat: number; lng: number; approximate: boolean } | null> {
   const full = [l.address, l.city].filter(Boolean).join(", ");
   const exact = full ? await search(full) : undefined;
   // With no street address, a match is only the city.
   if (exact) return { lat: exact.lat, lng: exact.lng, approximate: !l.address?.trim() };
-  const area = l.city && l.address ? await search(l.city) : undefined;
+  // The map often doesn't know a building; its pincode still puts the pin in the right neighbourhood.
+  const pincode = l.address?.match(/\b[1-9]\d{2}\s?\d{3}\b/)?.[0].replace(/\s/, "");
+  const wait = () => new Promise((r) => setTimeout(r, 1100));
+  let area: Place | undefined;
+  if (l.address && pincode) { await wait(); area = await search(pincode); }
+  if (!area && l.address && l.city) { await wait(); area = await search(l.city); }
   return area ? { lat: area.lat, lng: area.lng, approximate: true } : null;
 }
 
@@ -92,7 +97,7 @@ export function BusinessLocations({ rows, onChange, pinAsk = 0 }: {
             <button type="button" className="btn btn-o sm" disabled={pinning || (!r.address?.trim() && !r.city?.trim())} onClick={() => pin([r])}>📍 {r.lat != null ? "Find again" : "Find on map"}</button>
             <span className="small muted">
               {r.lat == null ? (r.missed ? "Not found: click the map to place the pin." : "Not on the map yet.")
-                : r.approximate ? "Pinned at the city only: drag it to the exact spot." : "Pinned."}
+                : r.approximate ? "Pinned near here: drag it to the exact spot." : "Pinned."}
             </span>
             {r.lat != null ? <button type="button" className="linklike small" onClick={() => patch(r.id, { lat: null, lng: null, approximate: false })}>Remove pin</button> : null}
           </div>

@@ -67,11 +67,50 @@ async function page(url: string) {
   return { html, url: res.url, read: readPage(html, res.url) };
 }
 
+const PLACES = /(locations?|offices?|branch(es)?|our-stores?|store-locator|find-us|our-presence)(\/|$|\.)/i;
+
+/**
+ * Office and branch pages linked from pages already read, Indian ones first. Big sites keep the
+ * street addresses a click or two further on than the contact page.
+ */
+export function placePages(pages: { html: string; url: string }[], read: Set<string>): string[] {
+  const host = new URL(pages[0].url).hostname.replace(/^www\./, "");
+  const found = new Set<string>();
+  for (const p of pages) for (const l of linksOf(p.html, p.url)) {
+    const u = new URL(l);
+    if (u.hostname.replace(/^www\./, "") === host && PLACES.test(u.pathname) && !read.has(l)) found.add(l);
+  }
+  const indian = (l: string) => (/india|country=in\b|\/in\//i.test(l) ? 0 : 1);
+  return [...found].sort((a, b) => indian(a) - indian(b));
+}
+
+/** The lines around every Indian pincode: the addresses, however long the page around them is. */
+export function addressBlocks(text: string): string {
+  const lines = text.split("\n");
+  const keep = new Set<number>();
+  lines.forEach((l, i) => {
+    if (!/(?<![\d+\-.])(?<!\d\s)[1-9]\d{2}\s?\d{3}(?![\d\-])(?!\s\d)/.test(l) || l.length > 250) return;
+    for (let j = Math.max(0, i - 6); j <= Math.min(lines.length - 1, i + 1); j++) keep.add(j);
+  });
+  // Phone and fax lines only take up room.
+  return [...keep].sort((a, b) => a - b).map((i) => lines[i]).filter((l) => !/^\+?[\d\s()-]{8,}$|(telephone|fax) number/i.test(l)).join("\n");
+}
+
 export async function readWebsite(input: string): Promise<Website> {
   const home = await page(cleanUrl(input));
   const more = (await Promise.allSettled(pagesToRead(home.html, home.url).map(page)))
     .flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
   const all = [home, ...more];
+  const read = new Set(all.map((p) => p.url));
+  // Up to two more steps towards the addresses: locations page, then the Indian one linked from it.
+  for (let step = 0; step < 2; step++) {
+    const next = placePages(all, read)[0];
+    if (!next) break;
+    read.add(next);
+    const p = await page(next).catch(() => null);
+    if (p) { read.add(p.url); all.push(p); }
+  }
+  const addresses = [...new Set(all.map((p) => addressBlocks(p.read.text)).filter(Boolean))].join("\n").slice(0, 7000);
   const social = new Map<string, string>();
   for (const p of all) for (const l of linksOf(p.html, p.url)) {
     const m = l.match(SOCIAL);
@@ -80,8 +119,8 @@ export async function readWebsite(input: string): Promise<Website> {
   }
   return {
     url: home.url, title: home.read.title, description: home.read.description,
-    // Every page gets a share, so a long home page can't crowd out the contact page.
-    text: all.map((p, i) => p.read.text.slice(0, i ? (/(contact|location|office|branch|store|outlet)/i.test(p.url) ? 7000 : 3000) : 6000)).join("\n\n"),
+    // Addresses first, then a share of every page, so a long home page can't crowd out the rest.
+    text: [addresses && `Addresses on the site:\n${addresses}`, ...all.map((p, n) => p.read.text.slice(0, n ? 2500 : 6000))].filter(Boolean).join("\n\n"),
     images: uniquePictures(all.flatMap((p) => p.read.images)).slice(0, 24), socialLinks: [...social.values()].slice(0, 5),
   };
 }

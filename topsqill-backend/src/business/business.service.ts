@@ -116,7 +116,7 @@ export class BusinessService {
       `Reply with JSON only: {"name": "short business name", "industryId": "<id from the list>", "industryConfidence": "low"|"medium"|"high", "businessModel": "", "products": "", "targetSegments": "", "geographicMarkets": "", "acquisitionGoals": ""` +
       (site ? `, "description": "60-120 words about the business for its public page, in your own words", "locations": [{"label": "e.g. Head office, Pune branch", "address": "street and area", "city": ""}], "foundedYear": 0, "registrationNo": "GST or registration number"` : "") +
       `}. Every field except name and industryId/industryConfidence may be left as "" (or 0) if not stated. Never invent facts that aren't given.` +
-      (site ? ` In "locations" list every one of the business's own offices, shops or branches that the text gives a place for (at most 10, main one first), and none of its clients' or partners' places.` : ""),
+      (site ? ` In "locations" list every one of the business's own offices, shops or branches that the text gives a place for (at most 10, main one first; prefer those in India), each with its full street address and pincode in "address" whenever the text gives one, and none of its clients' or partners' places.` : ""),
       fallback, { userId, feature: "business-discovery", effort: "low", maxTokens: site ? 2200 : 500, timeoutMs: 60_000 },
     );
     const industry = industryById(data.industryId ?? "") ?? industryById("other")!;
