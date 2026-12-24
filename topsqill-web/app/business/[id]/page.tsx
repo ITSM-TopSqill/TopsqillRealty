@@ -11,7 +11,7 @@ import { Gallery } from "@/components/Gallery";
 import { PlansAndDocs } from "@/components/PlansAndDocs";
 import { SendEnquiry } from "@/components/SendEnquiry";
 import type { Media, PublicBusinessListing } from "@/lib/types";
-import { BrochureView, type BrochureData } from "@/components/BrochureView";
+import type { BrochureData } from "@/components/BrochureView";
 
 export const dynamic = "force-dynamic";
 
@@ -51,13 +51,11 @@ export default async function BusinessDetailPage({ params }: { params: Promise<{
   const mine = business.isOwner;
   // A real estate business lists properties; every other business lists its own products and services.
   const realty = business.recommendations.industry.sector === "realty";
-  // Names and covers for the brochure's offers and the enquiry form; the full list has its own page.
+  // Names for the enquiry form; the full list has its own page.
   const listings = realty ? { items: [] as PublicBusinessListing[] }
     : await api<{ items: PublicBusinessListing[] }>(`/v1/business/public-listings?businessId=${id}&limit=24`).catch(() => ({ items: [] as PublicBusinessListing[] }));
 
   const r = business.recommendations;
-  // A published brochure is the business's landing page: shown first, in place of the plain profile card.
-  const landing = business.brochure?.published ? business.brochure : null;
   const location = addressLine(business.address, business.city);
   const trustBadges = [
     business.foundedYear ? `Est. ${business.foundedYear}` : null,
@@ -76,23 +74,6 @@ export default async function BusinessDetailPage({ params }: { params: Promise<{
         </div>
       </div>
 
-      {landing ? (
-        <>
-          <div className="spread no-print" style={{ margin: "10px 0 12px", gap: 8, flexWrap: "wrap" }}>
-            <span className="small muted">{r.industry.label}{location ? ` · ${location}` : ""}</span>
-            <div className="bro-tools">
-              {mine ? <Link href={`/my-business/${business.id}?tab=brochure`} className="btn btn-o sm">Edit brochure</Link> : null}
-              <a href="#enquire" className="btn btn-o sm">✉️ Enquire</a>
-              <a href={`/business/${business.id}/brochure?print=1`} target="_blank" rel="noreferrer" className="btn btn-o sm">⬇ Brochure PDF</a>
-            </div>
-          </div>
-          <div style={{ marginBottom: 20 }}>
-            <BrochureView b={landing} enquireHref="#enquire"
-              biz={{ id: business.id, name: business.name, industryLabel: r.industry.label, city: business.city, address: business.address, website: business.website, foundedYear: business.foundedYear, media: business.media }}
-              listings={listings.items.map((l) => ({ id: l.id, name: l.name, summary: l.summary, cover: l.cover }))} />
-          </div>
-        </>
-      ) : (
       <div className="card pad" style={{ marginTop: 10, marginBottom: 20, overflow: "hidden" }}>
         {business.media.length ? (
           <div style={{ margin: "-20px -20px 16px" }}>
@@ -122,7 +103,6 @@ export default async function BusinessDetailPage({ params }: { params: Promise<{
           ) : null}
         </div>
       </div>
-      )}
 
       <LocationsList locations={business.locations ?? []} />
 
@@ -130,7 +110,7 @@ export default async function BusinessDetailPage({ params }: { params: Promise<{
 
       {mine ? (
         <div id="enquire" className="card pad spread" style={{ marginBottom: 16, gap: 10, flexWrap: "wrap", borderLeft: "4px solid var(--vio)", scrollMarginTop: 80 }}>
-          <span className="small">This is how buyers see your business{business.status === "paused" ? " - it's paused, so they can't right now" : ""}. Visitors get the enquiry form here; the brochure&apos;s buttons bring them to it.</span>
+          <span className="small">This is how buyers see your business{business.status === "paused" ? " - it's paused, so they can't right now" : ""}. Visitors get the enquiry form here.</span>
           <Link href={`/my-business/${business.id}`} className="btn btn-ai sm">Manage in My Business →</Link>
         </div>
       ) : (

@@ -57,7 +57,7 @@ export function BrochureTab({ businessId }: { businessId: string }) {
       <div className="card bf">
         <div className="bf-head"><div>
           <h2>Brochure &amp; landing page</h2>
-          <p>AI turns your overview, listings and photos into a polished one-page brochure. Share it as a landing page, download it as a PDF, and show it on your public business page.</p>
+          <p>AI turns your overview, listings and photos into a polished one-page brochure. Share it as a landing page, download it as a PDF, and offer it from a View Brochure button on your business page.</p>
         </div></div>
         <div className="bf-body">
           <div className="row" style={{ gap: 10, flexWrap: "wrap", marginBottom: 14 }}>
@@ -87,7 +87,7 @@ export function BrochureTab({ businessId }: { businessId: string }) {
           </div>
           <div className="bro-tools">
             <button type="button" className={`btn sm ${b.published ? "btn-o" : "btn-ai"}`} disabled={!!busy || !!d}
-              onClick={() => save({ published: !b.published }, "publish").then((r) => r && setNote(r.published ? "Published. Buyers now see it on your business page." : "Unpublished. Only you can see it."))}>
+              onClick={() => save({ published: !b.published }, "publish").then((r) => r && setNote(r.published ? "Published. Buyers can now open it with View Brochure on your business page." : "Unpublished. Only you can see it."))}>
               {busy === "publish" ? "…" : b.published ? "Unpublish" : "Publish"}
             </button>
             <Link href={`/business/${businessId}/brochure`} target="_blank" className="btn btn-o sm">Open landing page ↗</Link>
@@ -118,7 +118,7 @@ export function BrochureTab({ businessId }: { businessId: string }) {
         </div>
         {note ? <p className="small" style={{ marginTop: 10, color: "var(--grn)" }}>{note}</p> : null}
         {err ? <p className="error small" style={{ marginTop: 10 }}>{err}</p> : null}
-        {!b.published && !d ? <p className="small muted" style={{ marginTop: 10 }}>Not public yet. Publish it to show it on your business page.</p> : null}
+        {!b.published && !d ? <p className="small muted" style={{ marginTop: 10 }}>Not public yet. Publish it to add a View Brochure button to your business page.</p> : null}
       </div>
 
       {d ? (
