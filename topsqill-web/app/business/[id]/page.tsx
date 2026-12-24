@@ -68,7 +68,12 @@ export default async function BusinessDetailPage({ params }: { params: Promise<{
     <Shell user={user} current="/listings">
       <div className="spread no-print" style={{ gap: 8, flexWrap: "wrap" }}>
         <Link href="/listings" className="small muted">← Business</Link>
-        <Link href={`/business/${business.id}/listings`} className="btn btn-ai sm">View Listings</Link>
+        <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+          {business.brochure ? (
+            <Link href={`/business/${business.id}/brochure`} className="btn btn-o sm">📘 View Brochure{mine && !business.brochure.published ? " (draft)" : ""}</Link>
+          ) : null}
+          <Link href={`/business/${business.id}/listings`} className="btn btn-ai sm">View Listings</Link>
+        </div>
       </div>
 
       {landing ? (
@@ -118,21 +123,6 @@ export default async function BusinessDetailPage({ params }: { params: Promise<{
         </div>
       </div>
       )}
-
-      {business.brochure && !landing ? (
-        <div className="card pad" style={{ marginBottom: 16, display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap", background: "linear-gradient(135deg,rgba(106,63,224,.08),rgba(217,102,140,.08))" }}>
-          <div style={{ fontSize: 34 }}>📘</div>
-          <div style={{ flex: "1 1 260px" }}>
-            <div className="small muted" style={{ fontWeight: 700, textTransform: "uppercase", letterSpacing: ".08em" }}>Brochure{mine && !business.brochure.published ? " · draft, only you see this" : ""}</div>
-            <b style={{ fontSize: 18 }}>{business.brochure.headline}</b>
-            {business.brochure.tagline ? <p className="small muted" style={{ margin: "2px 0 0" }}>{business.brochure.tagline}</p> : null}
-          </div>
-          <div className="row" style={{ gap: 8 }}>
-            <Link href={`/business/${business.id}/brochure`} className="btn btn-ai sm">View brochure</Link>
-            <a href={`/business/${business.id}/brochure?print=1`} target="_blank" rel="noreferrer" className="btn btn-o sm">⬇ PDF</a>
-          </div>
-        </div>
-      ) : null}
 
       <LocationsList locations={business.locations ?? []} />
 
