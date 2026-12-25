@@ -221,7 +221,7 @@ export class BusinessService {
       ? await this.claude.json<{ prompts?: string[]; headline?: string; line?: string }>(
         `A business owner wants ${n} pictures and described what they are for like this:\n"""${own.slice(0, 1000)}"""\n` +
         (about ? `About the business:\n"""${about}"""\n` : "") +
-        `\nWrite ${n} prompts for a photorealistic image generator. Each describes only a scene that suits the message, varying the angle, framing or setting. ` +
+        `\nWrite ${n} prompts for a photorealistic image generator. Each describes only a scene that suits the message, varying the angle, framing or setting. Scenes are in India, with Indian people, buildings and skylines, unless the owner says otherwise. ` +
         `The generator cannot write, so never ask for any words, numbers, signs, logos or names in the picture, and don't include identifiable real people unless asked. ` +
         `Also write the words the app will type on top, in correct, simple English: "headline" (at most 60 characters) and "line" (at most 110 characters), with no phone numbers and nothing the owner didn't say. ` +
         `Reply with JSON only: {"prompts": ["...", "..."], "headline": "...", "line": "..."}.`,
