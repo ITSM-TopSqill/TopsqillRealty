@@ -6,7 +6,6 @@ import { clientApi } from "@/lib/api";
 import { inr } from "@/lib/format";
 import type { MyListing } from "@/lib/types";
 import { PlacesPicker, type PickedPlace } from "./PlacesPicker";
-import { AudienceSuggest } from "./AudienceSuggest";
 
 const GOALS = ["Qualified buyers", "Site visits", "Brand awareness", "Tenants"];
 const BUDGETS = [15000, 30000, 50000, 100000];
@@ -64,11 +63,6 @@ export function CampaignForm({ listings, preselect, plan }: { listings: MyListin
 
   return (
     <>
-      <AudienceSuggest listingId={listingId} onApply={(v) => {
-        setGoal((g) => GOALS.includes(v.goal) ? v.goal : g);
-        setBudget(v.budgetInr);
-        setExtraPlaces((prev) => [...prev, ...v.areas].slice(0, 8));
-      }} />
       <form className="card pad" onSubmit={build}>
       <div className="field"><label htmlFor="listing">Listing to promote</label>
         <select id="listing" value={listingId} onChange={(e) => setListingId(e.target.value)}>

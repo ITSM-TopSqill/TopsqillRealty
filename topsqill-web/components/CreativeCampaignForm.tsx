@@ -8,7 +8,6 @@ import { MediaUploader, type UploadedItem } from "./MediaUploader";
 import { MediaSources } from "./MediaSources";
 import { CreativeStudio } from "./CreativeStudio";
 import { PlacesPicker, type PickedPlace } from "./PlacesPicker";
-import { AudienceSuggest } from "./AudienceSuggest";
 
 const GOALS = ["Qualified buyers", "Site visits", "Brand awareness", "Tenants"];
 const BUDGETS = [15000, 30000, 50000, 100000];
@@ -67,12 +66,6 @@ export function CreativeCampaignForm({ kind, businessId, defaultCity }: { kind: 
 
   return (
     <>
-      <AudienceSuggest city={city || undefined} onApply={(v) => {
-        setGoal((g) => GOALS.includes(v.goal) ? v.goal : g);
-        setBudget(v.budgetInr);
-        setExtraPlaces((prev) => [...prev, ...v.areas].slice(0, 8));
-        setCity((c) => c.trim() || v.city);
-      }} />
       <form className="card pad" onSubmit={build}>
       <div className="field">
         <label>{kind === "video" ? "Video for the ad" : "Photos or a video for the ad"}</label>
