@@ -158,11 +158,14 @@ export function CreativeStudio({ businessId, headline, text, onAdd, onClose }: {
   async function generate() {
     setErr(""); setBusy("gen"); setOptions([]);
     try {
-      const r = await clientApi<{ images: { image: string }[]; left: number }>("/v1/business/ai-images", {
+      const r = await clientApi<{ images: { image: string }[]; left: number; overlay?: { headline: string; line: string; phone: string } | null }>("/v1/business/ai-images", {
         method: "POST",
         body: { prompt: (prompt.trim() || `${headline} ${text}`.trim() || undefined)?.slice(0, 1000), name: biz?.name, industryId: biz?.industryId, products: biz?.products?.slice(0, 2000), count: 3 },
       });
       setOptions(r.images.map((i) => i.image)); setAi((a) => (a ? { ...a, left: r.left } : a));
+      // The AI only draws; the words and number are typed on top, so they're spelt right.
+      const o = r.overlay;
+      if (o && prompt.trim()) setD((x) => ({ ...x, headline: o.headline || x.headline, line: o.line || x.line, button: o.phone ? `Call ${o.phone}` : x.button }));
     } catch (e) { setErr((e as Error).message || "Couldn't create images."); }
     finally { setBusy(null); }
   }
@@ -229,6 +232,7 @@ export function CreativeStudio({ businessId, headline, text, onAdd, onClose }: {
                   {busy === "gen" ? "Creating… (about 10 seconds)" : "Create 3 pictures"}
                 </button>
                 {ai && ai.left <= 0 ? <p className="small muted" role="status" style={{ marginTop: 6 }}>You've used all {ai.perDay} AI images for today. More are available from 5:30 am. Until then, choose “Use my photo”.</p> : null}
+                {options.length ? <p className="small muted" style={{ marginTop: 8 }}>Pick a picture. Your headline and number are added on top in the next step, where you can edit them.</p> : null}
                 {options.length ? (
                   <div className="cs-opts">
                     {options.map((u) => <button key={u.slice(-40)} type="button" onClick={() => choose(u)} title="Use this picture"><img src={u} alt="AI-made option" /><span>Use this</span></button>)}

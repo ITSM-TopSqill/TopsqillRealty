@@ -12,7 +12,7 @@ import { LeadsService } from "../leads/leads.service";
 import { ClaudeService } from "../ai/claude.service";
 import { MediaService } from "../media/media.service";
 import { searchStockPhotos, stockPhotosConfigured, type StockPhoto } from "./stock-photos";
-import { AiImageError, aiImagesConfigured, countImages, editImage, editSize, generateImage, imagesLeft, rulePrompts, AI_IMAGES_PER_DAY, ENHANCE_PROMPT } from "./ai-images";
+import { AiImageError, aiImagesConfigured, countImages, editImage, editSize, generateImage, imagesLeft, rulePrompts, findPhone, pictureOnly, sceneOnly, withoutPhone, AI_IMAGES_PER_DAY, ENHANCE_PROMPT } from "./ai-images";
 import { aiAllowed } from "../ai/ai-settings";
 import { brochurePrompt, cleanBrochure, ruleBrochure, type Brochure, type BrochureBusiness, type BrochureListing } from "./brochure";
 import { businessListingSummaryLine } from "./listing-fields";
@@ -211,31 +211,34 @@ export class BusinessService {
     if (n <= 0) throw new BadRequestException(`You've made ${AI_IMAGES_PER_DAY} AI images today. You can make more tomorrow.`);
 
     const industry = industryById(input.industryId ?? "");
-    const subject = [input.name, industry && industry.id !== "other" ? `(${industry.label})` : "", input.products ? `selling ${input.products.slice(0, 120)}` : ""]
+    // The business name is left out: the model would try to write it on the picture.
+    const subject = [industry && industry.id !== "other" ? `a ${industry.label} business` : "", input.products ? `selling ${input.products.slice(0, 120)}` : ""]
       .filter(Boolean).join(" ") || (input.description ?? "").slice(0, 160);
-    const about = [input.name && `Name: ${input.name}`, industry && `Industry: ${industry.label}`, input.products && `Sells: ${input.products}`, input.description && `About: ${input.description}`]
+    const about = [industry && `Industry: ${industry.label}`, input.products && `Sells: ${input.products}`, input.description && `About: ${input.description}`]
       .filter(Boolean).join("\n").slice(0, 1500);
     const own = input.prompt?.trim();
     const { data } = own
-      ? await this.claude.json<{ prompts?: string[] }>(
-        `A business owner wants ${n} images for their business page and described them like this:\n"""${own.slice(0, 1000)}"""\n` +
+      ? await this.claude.json<{ prompts?: string[]; headline?: string; line?: string }>(
+        `A business owner wants ${n} pictures and described what they are for like this:\n"""${own.slice(0, 1000)}"""\n` +
         (about ? `About the business:\n"""${about}"""\n` : "") +
-        `\nWrite ${n} prompts for a photorealistic image generator that each follow the owner's description faithfully, varying only the angle, framing or setting a little. ` +
-        `Keep anything they asked for; don't add text, logos, brand names or identifiable real people unless they asked. Reply with JSON only: {"prompts": ["...", "..."]}.`,
-        () => ({ prompts: Array.from({ length: n }, () => own) }), { userId, feature: "business.images", effort: "low", maxTokens: 500 },
+        `\nWrite ${n} prompts for a photorealistic image generator. Each describes only a scene that suits the message, varying the angle, framing or setting. ` +
+        `The generator cannot write, so never ask for any words, numbers, signs, logos or names in the picture, and don't include identifiable real people unless asked. ` +
+        `Also write the words the app will type on top, in correct, simple English: "headline" (at most 60 characters) and "line" (at most 110 characters), with no phone numbers and nothing the owner didn't say. ` +
+        `Reply with JSON only: {"prompts": ["...", "..."], "headline": "...", "line": "..."}.`,
+        () => ({ prompts: Array.from({ length: n }, () => sceneOnly(own) || rulePrompts(subject, 1)[0]) }), { userId, feature: "business.images", effort: "low", maxTokens: 600 },
       )
       : about
       ? await this.claude.json<{ prompts?: string[] }>(
         `A business is setting up its public page and wants ${n} attractive images. About it:\n"""${about}"""\n\n` +
         `Write ${n} different prompts for a photorealistic image generator, one each for: its products or services up close, its premises or workplace, and its customers or the result it delivers. ` +
         `Each prompt: one or two sentences, describe a realistic scene in India where it fits, good lighting and composition. ` +
-        `Never include text, signs, logos, brand names, watermarks, or identifiable real people. Reply with JSON only: {"prompts": ["...", "..."]}.`,
+        `The generator cannot write, so never include text, numbers, signs, logos, brand names, watermarks, or identifiable real people. Reply with JSON only: {"prompts": ["...", "..."]}.`,
         () => ({ prompts: rulePrompts(subject, n) }), { userId, feature: "business.images", effort: "low", maxTokens: 500 },
       )
       : { data: { prompts: rulePrompts(subject, n) } };
     const prompts = (data.prompts ?? []).map((p) => String(p).trim()).filter(Boolean).slice(0, n);
-    while (prompts.length < n) prompts.push(own || rulePrompts(subject, 3)[prompts.length]);
-    const finalPrompts = own ? prompts : prompts.map((p) => (/no text/i.test(p) ? p : `${p} No text, no logos, no watermarks.`));
+    while (prompts.length < n) prompts.push(rulePrompts(subject, 3)[prompts.length]);
+    const finalPrompts = prompts.map(pictureOnly);
 
     const settled = await Promise.allSettled(finalPrompts.map((p) => generateImage(p)));
     const images = settled.flatMap((r, i) => (r.status === "fulfilled" ? [{ image: `data:image/jpeg;base64,${r.value}`, prompt: finalPrompts[i] }] : []));
@@ -244,7 +247,11 @@ export class BusinessService {
       throw new BadRequestException(first?.reason instanceof AiImageError ? first.reason.message : "Couldn't make the images. Try again in a minute.");
     }
     countImages(userId, images.length);
-    return { images, left: Math.max(0, imagesLeft(userId)) };
+    // Words for the app to type over the picture. The number is copied from what they wrote, never from AI.
+    const words = data as { headline?: string; line?: string };
+    const clip = (v: unknown, max: number) => (typeof v === "string" ? withoutPhone(v).slice(0, max) : "");
+    const overlay = own ? { headline: clip(words.headline, 70), line: clip(words.line, 120), phone: findPhone(own) } : null;
+    return { images, left: Math.max(0, imagesLeft(userId)), overlay };
   }
 
   /**

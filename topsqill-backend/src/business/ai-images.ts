@@ -76,6 +76,21 @@ export function countImages(userId: string, n: number) {
   used.set(userId, { day: d, n: (u && u.day === d ? u.n : 0) + n });
 }
 
+/**
+ * Image models misspell every word and invent digits, so a picture is never
+ * asked for writing. Phone numbers, addresses of sites and quoted wording are
+ * taken out of what the model is told; the app types them on top instead.
+ */
+const PHONE = /\+?\d(?:[\s().-]{0,2}\d){7,14}/g;
+export const NO_WRITING = "Clean photograph only: no text, no letters, no numbers, no signs, no logos, no watermarks.";
+export const findPhone = (text: string) => text.match(PHONE)?.[0]?.trim() ?? "";
+export const withoutPhone = (text: string) => text.replace(PHONE, "").replace(/\s{2,}/g, " ").trim();
+export const sceneOnly = (text: string) => text
+  .replace(PHONE, " ").replace(/\S+@\S+|https?:\/\/\S+|www\.\S+/gi, " ").replace(/["“][^"”]*["”]/g, " ")
+  .replace(/[^.!?\n,]*\b(contact|call|whatsapp|phone|number|reach us)\b[^.!?\n]*/gi, " ")
+  .replace(/\s+([.,!?])/g, "$1").replace(/[\s,]+$/g, "").replace(/\s{2,}/g, " ").trim();
+export const pictureOnly = (prompt: string) => `${sceneOnly(prompt.replace(NO_WRITING, "")).replace(/[.\s]+$/, "")}. ${NO_WRITING}`;
+
 /** Rule-written prompts, when AI can't write them. */
 export function rulePrompts(subject: string, n: number): string[] {
   const s = subject.trim() || "a small local business";
@@ -84,5 +99,5 @@ export function rulePrompts(subject: string, n: number): string[] {
     `Bright, inviting interior of ${s} in India, clean and modern, wide angle, natural daylight, photorealistic`,
     `Happy customers being served at ${s} in India, candid, photorealistic, soft light`,
   ];
-  return styles.slice(0, n).map((p) => `${p}. No text, no logos, no watermarks.`);
+  return styles.slice(0, n).map((p) => `${p}. ${NO_WRITING}`);
 }
