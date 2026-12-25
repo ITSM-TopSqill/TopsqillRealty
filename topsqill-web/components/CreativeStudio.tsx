@@ -176,7 +176,7 @@ export function CreativeStudio({ businessId, headline, text, onAdd, onClose }: {
   }
 
   async function ownPhoto(file: File) {
-    setErr("");
+    setErr(""); setOptions([]);
     if (!file.type.startsWith("image/")) { setErr("Choose a photo (JPEG, PNG or WebP)."); return; }
     const bmp = await createImageBitmap(file).catch(() => null);
     if (!bmp) { setErr("Couldn't read that photo."); return; }
@@ -252,8 +252,22 @@ export function CreativeStudio({ businessId, headline, text, onAdd, onClose }: {
         <div className="cs-body">
           <div className="cs-preview">
             <canvas ref={canvas} />
+            {/* The other pictures stay one tap away; the text and design carry over. */}
+            {options.length > 1 ? (
+              <div className="row" style={{ gap: 8, marginTop: 8 }} role="group" aria-label="Other pictures">
+                {options.map((u, i) => {
+                  const on = history[0]?.url === u;
+                  return (
+                    <button key={u.slice(-40)} type="button" aria-pressed={on} aria-label={`Picture ${i + 1}`} disabled={!!busy} onClick={() => { if (!on) void choose(u); }}
+                      style={{ padding: 0, width: 64, height: 64, borderRadius: 10, overflow: "hidden", cursor: "pointer", border: on ? "3px solid var(--vio)" : "1px solid var(--line)" }}>
+                      <img src={u} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
             <div className="row" style={{ gap: 6, flexWrap: "wrap", marginTop: 8 }}>
-              <button type="button" className="btn btn-g sm" onClick={() => { setHistory([]); setOptions([]); }}>Change picture</button>
+              <button type="button" className="btn btn-g sm" onClick={() => setHistory([])}>Change picture</button>
               {history.length > 1 ? <button type="button" className="btn btn-g sm" onClick={() => setHistory((h) => h.slice(0, -1))}>↶ Undo AI change</button> : null}
             </div>
           </div>
