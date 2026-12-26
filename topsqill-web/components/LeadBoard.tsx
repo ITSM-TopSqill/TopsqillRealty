@@ -16,6 +16,31 @@ function isStale(lead: Lead) {
     && (!lead.lastActivityAt || new Date(lead.followupRemindedAt) >= new Date(lead.lastActivityAt));
 }
 
+const FORM_NOTE = "From the ad form:";
+
+/** The ad form's answers, one numbered question at a time, with the answer under it. */
+function FormAnswers({ note }: { note: string }) {
+  const rows = note.slice(FORM_NOTE.length).split("\n").map((line) => line.trim()).filter(Boolean).map((line) => {
+    // "Do you own a flat?: Yes" splits after the question mark; "City: Noida" at the colon.
+    const asked = line.indexOf("?: ");
+    const at = asked >= 0 ? asked + 1 : line.indexOf(": ");
+    return at > 0 ? { q: line.slice(0, at), a: line.slice(at + 2) } : { q: "", a: line };
+  });
+  return (
+    <div>
+      <h4 className="small" style={{ margin: "4px 0 8px" }}>Answers from the ad form</h4>
+      <ol style={{ margin: 0, paddingLeft: 20, display: "grid", gap: 8 }}>
+        {rows.map((r, i) => (
+          <li key={i}>
+            {r.q ? <div className="small muted">{r.q.charAt(0).toUpperCase() + r.q.slice(1)}</div> : null}
+            <b style={{ overflowWrap: "anywhere" }}>{r.a}</b>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
 /**
  * The CRM board. Moving a lead updates the API and the screen together. `kind` picks the stage set:
  * real estate keeps its six stages, a business's board shows five (New, Contacted, In progress, Converted, Lost).
@@ -243,8 +268,10 @@ function LeadDrawer({ lead: initialLead, kind, onClose, onMove, onChange }: {
             )}
             {lead.listingTitle ? <><dt className="muted">Interested in</dt><dd style={{ margin: 0 }}>{lead.listingTitle}</dd></> : null}
             {lead.budgetMax ? <><dt className="muted">Budget</dt><dd style={{ margin: 0 }}>{inr(lead.budgetMax)}</dd></> : null}
-            {lead.note ? <><dt className="muted">Note</dt><dd style={{ margin: 0 }}>{lead.note}</dd></> : null}
+            {lead.note && !lead.note.startsWith(FORM_NOTE) ? <><dt className="muted">Note</dt><dd style={{ margin: 0, whiteSpace: "pre-wrap" }}>{lead.note}</dd></> : null}
           </dl>
+
+          {lead.note?.startsWith(FORM_NOTE) ? <FormAnswers note={lead.note} /> : null}
 
           <div>
             <h4 className="small" style={{ margin: "4px 0 8px" }}>Move to</h4>
