@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { clientApi } from "@/lib/api";
+import { useChoice, useUses } from "./PlatformChoice";
 
 type Cr = { headlines?: string[]; primaryTexts?: string[]; cta?: string | null; googleAd?: { headlines: string[]; descriptions: string[] } };
 // Meta's own lead-form buttons, used until the campaign says which buttons fit its ads.
@@ -61,6 +62,12 @@ export function AdStudio({ campaignId, creatives, media = [], advertiser, instag
         : <input id={id} autoComplete="off" value={v} maxLength={max + 20} onChange={(e) => { set(e.target.value); dirty(); }} />}
     </div>
   );
+  // Only what the ticked platforms show.
+  const meta = useUses("meta"), linkedin = useUses("linkedin"), google = useUses("google"), youtube = useUses("youtube");
+  const choice = useChoice()?.choice;
+  const feed = meta || linkedin;
+  const ytId = /(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/|live\/)|youtu\.be\/)([\w-]{11})/.exec(choice?.youtubeLink?.trim() ?? "")?.[1];
+  const ytSrc = choice?.youtubeVideo ?? (ytId ? null : video?.url ?? null);
   const host = link.replace(/^https?:\/\//, "").split("/")[0];
 
   return (
@@ -75,22 +82,29 @@ export function AdStudio({ campaignId, creatives, media = [], advertiser, instag
       {error ? <p className="small error">{error}</p> : null}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(280px,1fr))", gap: 18, marginTop: 10, alignItems: "start" }}>
         <div>
-          <b className="small">Instagram and Facebook</b>
+          {feed || youtube ? <>
+          <b className="small">{[meta && "Instagram and Facebook", linkedin && "LinkedIn", youtube && "YouTube"].filter(Boolean).join(" · ")}</b>
           {field("ad-h1", "Headline", h1, setH1, 40)}
-          {field("ad-h2", "Second line", h2, setH2, 40)}
-          {field("ad-text", "Primary text", text, setText, 280, 4)}
+          {feed ? field("ad-h2", "Second line", h2, setH2, 40) : null}
+          {field("ad-text", feed ? "Primary text" : "Description", text, setText, 280, 4)}
+          </> : null}
+          {meta ? <>
           <div className="field" style={{ marginTop: 8 }}><label htmlFor="ad-cta">Button</label>
             {/* autoComplete off: a reload must not let the browser put an old choice back in the box while the preview shows the saved one. */}
             <select id="ad-cta" autoComplete="off" value={cta} onChange={(e) => { setCta(e.target.value); dirty(); }}>{CTAS.map((c) => <option key={c}>{c}</option>)}</select>
             <p className="muted small" style={{ marginTop: 4 }}>Meta's own buttons for this kind of ad, shown exactly as people will see them.</p>
           </div>
+          </> : null}
+          {google ? <>
           <b className="small" style={{ display: "block", marginTop: 14 }}>Google search</b>
           {gh.map((g, i) => field(`ad-gh${i}`, `Headline ${i + 1}`, g, (v) => setGh((xs) => xs.map((x, j) => (j === i ? v : x))), 30))}
           {field("ad-gd", "Description", gd, setGd, 90, 2)}
+          </> : null}
         </div>
 
         <div className="col" style={{ gap: 14 }}>
           {/* Feed ad, as on Instagram / Facebook */}
+          {feed ? (
           <div style={{ border: "1px solid var(--line)", borderRadius: 14, overflow: "hidden", background: "var(--card)", maxWidth: 380 }} aria-label="Instagram and Facebook preview">
             <div className="row" style={{ gap: 8, padding: "10px 12px" }}>
               <span style={{ width: 30, height: 30, borderRadius: "50%", background: "linear-gradient(135deg,#7B3DFF,#E5487A)", color: "#fff", display: "grid", placeItems: "center", fontSize: 13, fontWeight: 800 }}>{advertiser[0]}</span>
@@ -120,14 +134,30 @@ export function AdStudio({ campaignId, creatives, media = [], advertiser, instag
             </div>
             <p className="small" style={{ margin: 0, padding: "10px 12px", whiteSpace: "pre-wrap" }}><b>{advertiser}</b> {text || h1 || "Your primary text appears here."}</p>
           </div>
+          ) : null}
 
           {/* Google search ad */}
+          {google ? (
           <div style={{ border: "1px solid var(--line)", borderRadius: 14, padding: 14, background: "var(--card)", maxWidth: 520 }} aria-label="Google search preview">
             <div className="small" style={{ fontWeight: 700 }}>Sponsored</div>
             <div className="small muted">{host}</div>
             <div style={{ color: "#1A0DAB", fontSize: 18, margin: "2px 0", lineHeight: 1.3 }}>{gh.filter(Boolean).join(" | ") || "Your Google headlines"}</div>
             <div className="small" style={{ color: "#4D5156" }}>{gd || "Your description appears here."}</div>
           </div>
+          ) : null}
+
+          {youtube ? (
+            <div style={{ border: "1px solid var(--line)", borderRadius: 14, overflow: "hidden", background: "var(--card)", maxWidth: 380 }} aria-label="YouTube preview">
+              {ytSrc ? <video src={ytSrc} controls muted playsInline preload="metadata" style={{ width: "100%", maxHeight: 420, background: "#000", display: "block" }} />
+                : ytId ? <img src={`https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`} alt="The YouTube video" style={{ width: "100%", display: "block" }} />
+                : <div className="small" style={{ aspectRatio: "16/9", display: "grid", placeItems: "center", background: "#0f0f0f", color: "#fff", padding: 12, textAlign: "center" }}>Choose the video in “Run these ads” above</div>}
+              <div style={{ padding: "10px 12px" }}>
+                <b style={{ display: "block", lineHeight: 1.3 }}>{h1 || "Your headline"}</b>
+                <div className="small muted" style={{ margin: "2px 0" }}>{text}</div>
+                <div className="small"><b>Sponsored</b> · {advertiser} · {host}</div>
+              </div>
+            </div>
+          ) : null}
         </div>
       </div>
     </section>

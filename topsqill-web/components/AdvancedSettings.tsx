@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { clientApi } from "@/lib/api";
 import { formAdvice } from "@/lib/form-advice";
 import { AudiencePicker } from "./AudiencePicker";
+import { ForPlatforms } from "./PlatformChoice";
 
 export type Advanced = {
   objective?: "leads" | "traffic" | "awareness";
@@ -292,6 +293,7 @@ export function AdvancedSettings({ campaignId, initial, editable, property, text
       </fieldset>
       {actions(false)}
     </details>
+    <ForPlatforms any={["meta"]}>
     <details className="card pad" style={{ marginBottom: 16 }} open={!!initial && Object.keys(initial).length > 0 && editable}>
       <summary style={{ cursor: "pointer", fontWeight: 800, fontSize: 16 }}>
         Advanced settings <span className="muted small" style={{ fontWeight: 400 }}>· optional, for Facebook and Instagram</span>
@@ -525,6 +527,7 @@ export function AdvancedSettings({ campaignId, initial, editable, property, text
 
       {actions(true)}
     </details>
+    </ForPlatforms>
     </>
   );
 }

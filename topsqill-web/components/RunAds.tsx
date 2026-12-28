@@ -9,6 +9,7 @@ import { MediaUploader, type UploadedItem } from "./MediaUploader";
 import { LinkedInAudience } from "./LinkedInAudience";
 import { CreativeStudio } from "./CreativeStudio";
 import { MediaSources } from "./MediaSources";
+import { useChoice } from "./PlatformChoice";
 
 type Info = {
   status: string; enabled: boolean; platforms: { meta: boolean; google: boolean; youtube?: boolean; linkedin?: boolean }; chosen: string[]; mediaIds: string[];
@@ -95,6 +96,15 @@ export function RunAds({ campaignId, budgetInr, days, listingId, listingMediaIds
   const [addDays, setAddDays] = useState(0);
   const [attaching, setAttaching] = useState(false);
   const listingMediaRef = useRef(listingMediaIds);
+  // Tell the rest of the page which platforms these ads are for (once sent, the ones they were sent with).
+  const shared = useChoice();
+  useEffect(() => {
+    if (!info) return;
+    const draft = info.status === "draft" || info.status === "rejected";
+    const video = info.photos.find((p) => p.id === ytVideo && p.kind === "video")?.url ?? null;
+    shared?.set({ platforms: draft ? platforms : info.chosen, youtubeVideo: video, youtubeLink: ytUrl });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [info, platforms, ytVideo, ytUrl]);
   const attached = useRef(new Set<string>());
 
   function apply(i: Info) {
