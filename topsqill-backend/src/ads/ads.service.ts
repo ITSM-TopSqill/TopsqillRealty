@@ -231,6 +231,7 @@ export class AdsService {
       platforms: { meta: ready.meta, google: ready.google, youtube: ready.google, linkedin: ready.linkedin },
       /** Topsqill can put a member's own video on its YouTube channel, so no YouTube link is needed. */
       youtubeAuto: ready.google && !!(await adsSecret("youtube-oauth")),
+      youtubeMediaId: (c.creatives?.youtubeMediaId ?? null) as string | null,
       youtubeUpload: (c.creatives?.youtubeUpload ?? null) as { status: string; videoId?: string; error?: string } | null,
       /** The YouTube video the YouTube ads would play: the one chosen, else the listing's own YouTube video. */
       youtubeUrl: c.youtube_video_id ? `https://www.youtube.com/watch?v=${c.youtube_video_id}` : (youtubeIdFrom(l?.video_url) ? `https://www.youtube.com/watch?v=${youtubeIdFrom(l?.video_url)}` : null),
@@ -480,7 +481,7 @@ export class AdsService {
   }
 
   /** The member sends the campaign for review; the budget plus fee is set aside from the wallet. */
-  async submit(userId: string, id: string, input: { platforms: string[]; budgetInr: number; days: number; mediaIds: string[]; youtubeUrl?: string }) {
+  async submit(userId: string, id: string, input: { platforms: string[]; budgetInr: number; days: number; mediaIds: string[]; youtubeUrl?: string; youtubeMediaId?: string }) {
     const c = await this.campaign(userId, id);
     if (c.status !== "draft" && c.status !== "rejected") throw new BadRequestException("This campaign has already been sent.");
     const info = await this.adsInfo(userId, id);
@@ -489,8 +490,12 @@ export class AdsService {
     if (!platforms.length) throw new BadRequestException("Choose where to run the ads.");
     // YouTube ads play a video that's on YouTube: the link given now, else the one already known.
     // No link: Topsqill puts one of the member's picked videos on its own YouTube channel instead.
-    const youtubeVideoId = platforms.includes("youtube") ? youtubeIdFrom(input.youtubeUrl) ?? youtubeIdFrom(info.youtubeUrl) : null;
-    if (platforms.includes("youtube") && !youtubeVideoId) {
+    // A video chosen for YouTube wins over any link, including one saved from an earlier try.
+    const ownVideo = platforms.includes("youtube") && input.youtubeMediaId ? input.youtubeMediaId : null;
+    if (ownVideo && !info.photos.some((p) => p.id === ownVideo && p.kind === "video")) throw new BadRequestException("Pick one of this campaign's videos for YouTube.");
+    if (ownVideo && !info.youtubeAuto) throw new BadRequestException("Topsqill can't upload to YouTube yet: paste the video's YouTube link instead.");
+    const youtubeVideoId = platforms.includes("youtube") && !ownVideo ? youtubeIdFrom(input.youtubeUrl) ?? youtubeIdFrom(info.youtubeUrl) : null;
+    if (platforms.includes("youtube") && !youtubeVideoId && !ownVideo) {
       if (input.youtubeUrl?.trim()) throw new BadRequestException("That isn't a YouTube video link. Paste the link from YouTube's Share button.");
       if (!info.youtubeAuto) throw new BadRequestException("Add the YouTube link of your video to run YouTube ads.");
       if (!(await pickedVideo(this.q, input.mediaIds))) throw new BadRequestException("Pick one of your videos for the YouTube ads (Topsqill puts it on YouTube for you), or paste a YouTube link.");
@@ -509,7 +514,8 @@ export class AdsService {
       if (perDay < YT_MIN_DAILY_PAISE / 100) throw new BadRequestException(`YouTube's share would be ${rupees(perDay * 100)} a day; Google needs at least ${rupees(YT_MIN_DAILY_PAISE)}. Add budget, run fewer days, or leave YouTube out.`);
     }
     const allowed = new Set(info.photos.map((p) => p.id));
-    const mediaIds = input.mediaIds.filter((m) => allowed.has(m)).slice(0, 6);
+    // On YouTube alone, the chosen video is all the campaign needs.
+    const mediaIds = (ownVideo && platforms.length === 1 ? [ownVideo] : input.mediaIds).filter((m) => allowed.has(m)).slice(0, 6);
     if (platforms.includes("linkedin") && !info.photos.some((p) => p.kind === "image" && mediaIds.includes(p.id))) throw new BadRequestException("LinkedIn ads need a photo: pick at least one.");
     // A video on its own is enough: Meta uses a frame from it as the cover.
     if (!mediaIds.length) throw new BadRequestException("Pick at least one photo or a video for the ads.");
@@ -524,8 +530,10 @@ export class AdsService {
         await ledger.hold(q, userId, id, hold, `hold:${id}:${Date.now()}`);
         await q(`update campaigns set status = 'review', platforms = $2, media_ids = $3, budget_inr = $4, days = $5, hold_paise = $6, charged_paise = 0,
                    fee_pct = $7, submitted_at = now(), review_note = null, reviewed_at = null, ends_at = null, end_reason = null,
-                   youtube_video_id = coalesce($8, youtube_video_id), updated_at = now() where id = $1`,
-          [id, JSON.stringify(platforms), JSON.stringify(mediaIds), budget, days, hold, s.feePct, youtubeVideoId]);
+                   youtube_video_id = case when $9::text is null then coalesce($8, youtube_video_id) end,
+                   creatives = (coalesce(creatives, '{}'::jsonb) - 'youtubeMediaId') || jsonb_strip_nulls(jsonb_build_object('youtubeMediaId', $9::text)),
+                   updated_at = now() where id = $1`,
+          [id, JSON.stringify(platforms), JSON.stringify(mediaIds), budget, days, hold, s.feePct, youtubeVideoId, ownVideo]);
       });
     } catch (e) {
       if (e instanceof InsufficientFunds) throw new BadRequestException(`You need ${rupees(hold)} in your wallet (you have ${rupees(e.havePaise)}). Add ${rupees(hold - e.havePaise)} to continue.`);

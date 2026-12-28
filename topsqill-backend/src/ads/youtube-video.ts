@@ -30,7 +30,8 @@ export async function ensureCampaignVideo(q: Q, campaignId: string): Promise<str
     "select id, name, city, youtube_video_id, media_ids, creatives from campaigns where id = $1", [campaignId]);
   if (!c) throw new Error("Campaign not found.");
   if (c.youtube_video_id) return c.youtube_video_id;
-  const v = await pickedVideo(q, c.media_ids ?? []);
+  // The video chosen for YouTube first; else the first video picked for the ads.
+  const v = await pickedVideo(q, [c.creatives?.youtubeMediaId, ...(c.media_ids ?? [])].filter(Boolean));
   if (!v) throw new Error("Add the YouTube link of your video, or pick one of your videos for Topsqill to put on YouTube.");
   const done = async (videoId: string) => {
     await q("update campaigns set youtube_video_id = $2 where id = $1 and youtube_video_id is null", [campaignId, videoId]);

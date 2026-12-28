@@ -39,6 +39,8 @@ class SubmitDto {
   @IsArray() @ArrayMaxSize(4) @IsIn(["meta", "google", "youtube", "linkedin"], { each: true }) platforms: string[];
   /** The video's YouTube link, for YouTube ads (a listing's own YouTube video is used when this is left out). */
   @IsOptional() @IsString() @MaxLength(300) youtubeUrl?: string;
+  /** The member's own video chosen for YouTube; it wins over any link. */
+  @IsOptional() @IsString() @MaxLength(64) youtubeMediaId?: string;
   @IsInt() @Min(500) @Max(10_000_000) budgetInr: number;
   @IsInt() @Min(3) @Max(90) days: number;
   @IsArray() @ArrayMaxSize(10) @IsString({ each: true }) mediaIds: string[];

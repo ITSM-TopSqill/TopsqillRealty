@@ -97,7 +97,7 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
 
       {ran ? <MetaCheck campaignId={c.id} /> : null}
 
-      <RunAds campaignId={c.id} budgetInr={c.budgetInr} days={c.days} listingId={c.listingId} listingMediaIds={(listing?.media ?? []).map((m) => m.id)} />
+      <RunAds businessId={c.businessId ?? undefined} campaignId={c.id} budgetInr={c.budgetInr} days={c.days} listingId={c.listingId} listingMediaIds={(listing?.media ?? []).map((m) => m.id)} />
 
       {p ? (
         <div className="g2" style={{ gridTemplateColumns: "minmax(0,1fr) minmax(0,1fr)", gap: 16, alignItems: "start" }}>

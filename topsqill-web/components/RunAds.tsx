@@ -7,6 +7,7 @@ import { clientApi } from "@/lib/api";
 import { compact, timeAgo } from "@/lib/format";
 import { MediaUploader, type UploadedItem } from "./MediaUploader";
 import { LinkedInAudience } from "./LinkedInAudience";
+import { CreativeStudio } from "./CreativeStudio";
 
 type Info = {
   status: string; enabled: boolean; platforms: { meta: boolean; google: boolean; youtube?: boolean; linkedin?: boolean }; chosen: string[]; mediaIds: string[];
@@ -14,6 +15,8 @@ type Info = {
   youtubeUrl?: string | null;
   /** Topsqill can put the member's own video on its YouTube channel, so a link is optional. */
   youtubeAuto?: boolean;
+  /** The video chosen for YouTube before. */
+  youtubeMediaId?: string | null;
   youtubeUpload?: { status: "uploading" | "uploaded" | "failed"; videoId?: string; error?: string } | null;
   feePct: number; minBudgetInr: number; wallet: { balancePaise: number; heldPaise: number }; holdPaise: number; chargedPaise: number;
   advanced?: { startDate?: string } | null;
@@ -25,7 +28,7 @@ type Info = {
   objective?: "leads" | "traffic" | "awareness";
   viewerIsAdmin?: boolean;
   deliveries: { platform: string; status: string; error?: string | null; stats?: Record<string, number> & { meta?: { name: string; status: string; issues: string[]; blocked?: { code: string; text: string }[]; account?: { limitPaise: number; usedPaise: number } }[] }; spendPaise: number; budgetInr: number; syncedAt?: string | null }[];
-  photos: { id: string; kind: string; thumb: string | null }[]; hasMapPin: boolean; problems: string[]; errors?: string[];
+  photos: { id: string; kind: string; thumb: string | null; url?: string | null }[]; hasMapPin: boolean; problems: string[]; errors?: string[];
   versions?: { n: number; headline: string | null; primaryText: string | null; on: boolean }[];
 };
 const PLATFORM = { meta: { name: "Facebook and Instagram", icon: "📘", note: "Lead form ads: people send their name and number without leaving the app." },
@@ -69,13 +72,17 @@ const rs = (paise: number) => `₹${Math.round(paise / 100).toLocaleString("en-I
  * where and how much, see what's set aside from the wallet, send for review;
  * then live results with pause, resume and end.
  */
-export function RunAds({ campaignId, budgetInr, days, listingId, listingMediaIds = [] }: { campaignId: string; budgetInr: number; days: number; listingId?: string | null; listingMediaIds?: string[] }) {
+export function RunAds({ campaignId, budgetInr, days, listingId, listingMediaIds = [], businessId }: { campaignId: string; budgetInr: number; days: number; listingId?: string | null; listingMediaIds?: string[]; businessId?: string }) {
   const router = useRouter();
   const [info, setInfo] = useState<Info | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [platforms, setPlatforms] = useState<string[]>([]);
   const [ytUrl, setYtUrl] = useState("");
+  // The member's own video for YouTube ("" = none: a link is used instead).
+  const [ytVideo, setYtVideo] = useState<string | null>(null);
+  const [ytUploads, setYtUploads] = useState<UploadedItem[]>([]);
+  const [ytAdd, setYtAdd] = useState<"upload" | "create" | null>(null);
   const [budget, setBudget] = useState(budgetInr);
   const [nDays, setDays] = useState(days);
   const [picked, setPicked] = useState<string[]>([]);
@@ -93,6 +100,8 @@ export function RunAds({ campaignId, budgetInr, days, listingId, listingMediaIds
     setInfo(i);
     setPlatforms((p) => (p.length ? p : i.chosen.length ? i.chosen : (["meta", "google"] as const).filter((k) => i.platforms[k])));
     setYtUrl((u) => u || i.youtubeUrl || "");
+    const videos = i.photos.filter((x) => x.kind === "video");
+    setYtVideo((v) => v ?? i.youtubeMediaId ?? (i.youtubeAuto && !i.youtubeUrl && videos.length === 1 ? videos[0].id : null));
     setPicked((p) => (p.length ? p : i.mediaIds.length ? i.mediaIds : i.photos.filter((x) => x.kind === "image").slice(0, 4).map((x) => x.id)));
   }
   useEffect(() => { clientApi<Info>(`/v1/campaigns/${campaignId}/ads`).then(apply).catch((e) => setError((e as Error).message)); }, [campaignId]);
@@ -102,7 +111,8 @@ export function RunAds({ campaignId, budgetInr, days, listingId, listingMediaIds
   // or, for a listing-less campaign, straight onto the campaign itself -
   // then picked for these ads automatically.
   useEffect(() => {
-    const ready = uploads.filter((u) => u.status === "ready" && !attached.current.has(u.mediaId));
+    const ready = [...uploads, ...ytUploads].filter((u) => u.status === "ready" && !attached.current.has(u.mediaId));
+    const forYouTube = new Set(ytUploads.map((u) => u.mediaId));
     if (!ready.length) return;
     setAttaching(true);
     (async () => {
@@ -117,12 +127,15 @@ export function RunAds({ campaignId, budgetInr, days, listingId, listingMediaIds
         }
         const i = await clientApi<Info>(`/v1/campaigns/${campaignId}/ads`);
         apply(i);
-        setPicked((p) => [...new Set([...p, ...ready.map((u) => u.mediaId)])].slice(0, 6));
+        // A video added for YouTube is chosen there, and leaves the other platforms' pictures alone.
+        const mine = ready.find((u) => forYouTube.has(u.mediaId));
+        if (mine) { setYtVideo(mine.mediaId); setYtUrl(""); setYtAdd(null); setYtUploads([]); }
+        setPicked((p) => [...new Set([...p, ...ready.filter((u) => !forYouTube.has(u.mediaId)).map((u) => u.mediaId)])].slice(0, 6));
       } catch (e) { setError((e as Error).message); }
       finally { setAttaching(false); }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [uploads]);
+  }, [uploads, ytUploads]);
 
   async function act(path: string, body?: unknown, confirmText?: string) {
     if (confirmText && !confirm(confirmText)) return;
@@ -151,18 +164,24 @@ export function RunAds({ campaignId, budgetInr, days, listingId, listingMediaIds
   const s = info.status;
   const holdPaise = Math.round(budget * 100 * (1 + info.feePct / 100));
   const short = Math.max(holdPaise - info.wallet.balancePaise, 0);
+  const videos = info.photos.filter((x) => x.kind === "video");
+  const onYouTube = platforms.includes("youtube");
+  const youTubeOnly = onYouTube && platforms.length === 1;
+  const ownVideo = onYouTube && info.youtubeAuto && videos.some((v) => v.id === ytVideo) ? ytVideo : null;
+  // What the ads will show: YouTube alone needs only its video.
+  const sending = youTubeOnly && ownVideo ? [ownVideo] : picked;
   // Every reason "Send for review" is greyed out, said next to the button.
   const blockers = [
     ...info.problems,
     ...(!platforms.length ? ["Choose where to run the ads."] : []),
-    ...(platforms.includes("youtube") && !youtubeId(ytUrl) && !(info.youtubeAuto && info.photos.some((p) => p.kind === "video" && picked.includes(p.id)))
-      ? [info.youtubeAuto ? "For YouTube, pick one of your videos below or paste a YouTube link (or untick YouTube)." : "Paste the YouTube link of your video (or untick YouTube)."] : []),
+    ...(onYouTube && !ownVideo && !youtubeId(ytUrl)
+      ? [info.youtubeAuto ? "Choose a video for YouTube, or paste a YouTube link (or untick YouTube)." : "Paste the YouTube link of your video (or untick YouTube)."] : []),
     ...(platforms.includes("youtube") && Math.floor((budget * shareOf(platforms, "youtube")) / Math.max(nDays, 1)) < YT_MIN_DAILY_INR
       ? [`YouTube needs at least ₹${YT_MIN_DAILY_INR} a day of its own: raise the budget, run fewer days, or untick YouTube.`] : []),
     ...(platforms.includes("linkedin") && Math.floor((budget * shareOf(platforms, "linkedin")) / Math.max(nDays, 1)) < LI_MIN_DAILY_INR
       ? [`LinkedIn needs at least ₹${LI_MIN_DAILY_INR.toLocaleString("en-IN")} a day of its own: raise the budget, run fewer days, or untick LinkedIn.`] : []),
     ...(platforms.includes("linkedin") && !info.photos.some((p) => p.kind === "image" && picked.includes(p.id)) ? ["LinkedIn ads need a photo: pick at least one."] : []),
-    ...(!picked.length ? ["Pick at least one photo or a video."] : []),
+    ...(!sending.length ? ["Pick at least one photo or a video."] : []),
     ...(short > 0 ? [`Add ${rs(short)} to your wallet.`] : []),
     ...(!agree ? ["Tick the confirmation box."] : []),
   ];
@@ -424,16 +443,48 @@ export function RunAds({ campaignId, budgetInr, days, listingId, listingMediaIds
             </label>
           ))}
         </div>
-        {platforms.includes("youtube") ? (
-          <div className="field" style={{ marginTop: 8 }}>
-            <label htmlFor="yt-url" className="small"><b>Your video&apos;s YouTube link</b>{info.youtubeAuto ? <span className="muted"> (optional)</span> : null}</label>
-            <input id="yt-url" type="url" inputMode="url" placeholder="https://youtu.be/…" value={ytUrl} onChange={(e) => setYtUrl(e.target.value)} />
-            <span className="small muted">
-              {info.youtubeAuto
-                ? "No YouTube channel needed: leave this empty and pick one of your videos below, and Topsqill puts it on YouTube for you (unlisted, only shown in the ads). Or paste a link if it's already on YouTube. Upright videos also show in Shorts."
-                : "YouTube ads play a video that's already on YouTube (public or unlisted). Upload it on YouTube, then paste the link from its Share button. Upright videos also show in Shorts."}
-            </span>
-            {ytUrl && !youtubeId(ytUrl) ? <span className="small error">That doesn&apos;t look like a YouTube video link.</span> : null}
+        {onYouTube ? (
+          <div style={{ marginTop: 8, background: "var(--soft)", borderRadius: 12, padding: "10px 12px" }}>
+            <b className="small">▶️ Video for YouTube</b>
+            {info.youtubeAuto ? (
+              <>
+                <p className="small muted" style={{ margin: "2px 0 8px" }}>Choose one video. Topsqill puts it on YouTube for you, shown only in the ads. Upright videos also show in Shorts.</p>
+                {videos.length ? (
+                  <div className="row" style={{ gap: 10, flexWrap: "wrap", alignItems: "flex-start" }} role="radiogroup" aria-label="Video for YouTube">
+                    {videos.map((v, i) => (
+                      <div key={v.id} style={{ width: 150, borderRadius: 10, padding: 6, background: "var(--card)", border: ytVideo === v.id ? "3px solid var(--vio)" : "1px solid var(--line)" }}>
+                        {v.url ? <video src={v.url} controls muted playsInline preload="metadata" style={{ width: "100%", height: 150, borderRadius: 6, background: "#000" }} /> : <div style={{ height: 150, display: "grid", placeItems: "center" }}>🎬</div>}
+                        <label className="row small" style={{ gap: 6, marginTop: 4, cursor: "pointer" }}>
+                          <input type="radio" name="yt-video" checked={ytVideo === v.id} onChange={() => { setYtVideo(v.id); setYtUrl(""); }} />
+                          Use video {i + 1}
+                        </label>
+                      </div>
+                    ))}
+                  </div>
+                ) : <p className="small muted" style={{ margin: 0 }}>No video yet. Add one below.</p>}
+                <div className="row" style={{ gap: 8, marginTop: 8, flexWrap: "wrap" }}>
+                  <button type="button" className="btn btn-o sm" aria-expanded={ytAdd === "upload"} onClick={() => setYtAdd((x) => (x === "upload" ? null : "upload"))}>⬆ Upload my video</button>
+                  <button type="button" className="btn btn-o sm" aria-expanded={ytAdd === "create"} onClick={() => setYtAdd((x) => (x === "create" ? null : "create"))}>🎬 Create from pictures</button>
+                </div>
+                {ytAdd === "upload" ? (
+                  <div style={{ marginTop: 8 }}>
+                    <MediaUploader items={ytUploads} onChange={setYtUploads} max={1} accept="video/*" category="video" title="Upload your video" hint="Drag it here, or tap to choose" />
+                  </div>
+                ) : null}
+                {ytAdd === "create" ? (
+                  <div style={{ marginTop: 8 }}>
+                    <CreativeStudio businessId={businessId} headline="" text="" videoOnly onAdd={() => {}} onClose={() => setYtAdd(null)}
+                      onVideo={(item) => { setYtUploads([item]); }} />
+                  </div>
+                ) : null}
+              </>
+            ) : null}
+            <div className="field" style={{ marginTop: 8 }}>
+              <label htmlFor="yt-url" className="small">{info.youtubeAuto ? "Or paste a link, if it's already on YouTube" : <b>Your video&apos;s YouTube link</b>}</label>
+              <input id="yt-url" type="url" inputMode="url" placeholder="https://youtu.be/…" value={ownVideo ? "" : ytUrl} onChange={(e) => { setYtUrl(e.target.value); setYtVideo(""); }} />
+              {!info.youtubeAuto ? <span className="small muted">Upload it on YouTube as public or unlisted, then paste the link from its Share button.</span> : null}
+              {!ownVideo && ytUrl && !youtubeId(ytUrl) ? <span className="small error">That doesn&apos;t look like a YouTube video link.</span> : null}
+            </div>
           </div>
         ) : null}
         {platforms.includes("linkedin") ? <LinkedInAudience campaignId={campaignId} /> : null}
@@ -456,7 +507,7 @@ export function RunAds({ campaignId, budgetInr, days, listingId, listingMediaIds
         </div>
       </fieldset>
 
-      <fieldset style={{ border: 0, padding: 0, margin: "0 0 12px" }}>
+      {youTubeOnly && ownVideo ? null : <fieldset style={{ border: 0, padding: 0, margin: "0 0 12px" }}>
         <legend className="small" style={{ fontWeight: 800, marginBottom: 6 }}>3. Photos for the ads <span className="muted" style={{ fontWeight: 400 }}>(2 or more make a swipeable carousel)</span></legend>
         {info.photos.length ? (
           <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
@@ -482,7 +533,7 @@ export function RunAds({ campaignId, budgetInr, days, listingId, listingMediaIds
         ) : (
           <button type="button" className="btn btn-g sm" style={{ marginTop: 8 }} onClick={() => setShowUploader(true)}>+ Add photos</button>
         )}
-      </fieldset>
+      </fieldset>}
 
       <div style={{ background: "var(--soft)", borderRadius: 12, padding: "10px 12px", marginBottom: 10 }}>
         <div className="spread small"><span>Ad budget</span><b>{rs(budget * 100)}</b></div>
@@ -501,8 +552,8 @@ export function RunAds({ campaignId, budgetInr, days, listingId, listingMediaIds
         <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} style={{ marginTop: 3 }} />
         <span>I confirm {listingId ? "the listing's details are true, I may advertise this property" : "this ad's details are true"}, and {rs(holdPaise)} can be set aside from my wallet for these ads.</span>
       </label>
-      <button className="btn btn-ai" disabled={!!busy || !agree || short > 0 || !platforms.length || !picked.length || info.problems.length > 0}
-        onClick={() => act("submit", { platforms, budgetInr: budget, days: nDays, mediaIds: picked, ...(platforms.includes("youtube") ? { youtubeUrl: ytUrl.trim() } : {}) })}>
+      <button className="btn btn-ai" disabled={!!busy || !agree || short > 0 || !platforms.length || !sending.length || info.problems.length > 0}
+        onClick={() => act("submit", { platforms, budgetInr: budget, days: nDays, mediaIds: sending, ...(ownVideo ? { youtubeMediaId: ownVideo } : onYouTube ? { youtubeUrl: ytUrl.trim() } : {}) })}>
         {busy === "submit" ? "Sending…" : s === "rejected" ? "Send for review again" : "Send for review"}
       </button>
       {!busy && (blockers.length) ? (
