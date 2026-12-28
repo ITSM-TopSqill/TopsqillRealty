@@ -23,7 +23,7 @@ type Info = {
   results: { spendInr: number; clicks: number; impressions: number; leads: number; qualifiedLeads: number; costPerQualifiedLeadInr: number | null };
   /** What the Facebook/Instagram ads do: the results that matter follow it. */
   objective?: "leads" | "traffic" | "awareness";
-  deliveries: { platform: string; status: string; error?: string | null; stats?: Record<string, number> & { meta?: { name: string; status: string; issues: string[] }[] }; spendPaise: number; budgetInr: number; syncedAt?: string | null }[];
+  deliveries: { platform: string; status: string; error?: string | null; stats?: Record<string, number> & { meta?: { name: string; status: string; issues: string[]; blocked?: string[] }[] }; spendPaise: number; budgetInr: number; syncedAt?: string | null }[];
   photos: { id: string; kind: string; thumb: string | null }[]; hasMapPin: boolean; problems: string[]; errors?: string[];
   versions?: { n: number; headline: string | null; primaryText: string | null; on: boolean }[];
 };
@@ -171,11 +171,19 @@ export function RunAds({ campaignId, budgetInr, days, listingId, listingMediaIds
   if (["active", "paused", "completed"].includes(s)) {
     const left = info.endsAt ? Math.max(Math.ceil((new Date(info.endsAt).getTime() - Date.now()) / 86_400_000), 0) : null;
     const cpl = info.results.leads ? Math.round(info.chargedPaise / info.results.leads) : null;
+    // What Meta says is stopping the ads, so "live" is never shown over ads nobody can see.
+    const states = info.deliveries.filter((d) => d.status === "live").flatMap((d) => d.stats?.meta ?? []);
+    const metaAds = states.filter((m) => m.name.startsWith("Ad:"));
+    const blocked = s === "active" ? [...new Set(states.flatMap((m) => m.blocked ?? []))] : [];
+    const rejected = s === "active" && metaAds.length > 0 && metaAds.every((m) => m.status === "DISAPPROVED");
+    const stopped = [...blocked, ...(rejected ? ["Meta has turned down the ad. Its reason is shown below."] : [])];
+    // Another platform may still be showing ads even when Facebook and Instagram aren't.
+    const allStopped = stopped.length > 0 && info.deliveries.filter((d) => d.status === "live").every((d) => d.platform === "meta");
     return (
-      <section className="card pad" style={{ marginBottom: 16, borderLeft: `4px solid ${s === "active" ? "#12B76A" : s === "paused" ? "#E08A00" : "#6A3FE0"}` }}>
+      <section className="card pad" style={{ marginBottom: 16, borderLeft: `4px solid ${allStopped ? "#c0392b" : s === "active" ? "#12B76A" : s === "paused" ? "#E08A00" : "#6A3FE0"}` }}>
         <div className="spread" style={{ flexWrap: "wrap", gap: 8 }}>
           <div>
-            <h2 style={{ fontSize: 18 }}>{s === "active" ? "🟢 Your ads are live" : s === "paused" ? "⏸ Ads paused" : `✓ Campaign finished${info.endReason ? `: ${info.endReason.toLowerCase()}` : ""}`}</h2>
+            <h2 style={{ fontSize: 18 }}>{allStopped ? "🔴 Your ads are not showing" : s === "active" ? "🟢 Your ads are live" : s === "paused" ? "⏸ Ads paused" : `✓ Campaign finished${info.endReason ? `: ${info.endReason.toLowerCase()}` : ""}`}</h2>
             <p className="small muted" style={{ margin: "2px 0 0" }}>
               {info.launchedAt ? `Started ${timeAgo(info.launchedAt)}` : ""}{left != null && s !== "completed" ? ` · ${left} day${left === 1 ? "" : "s"} left` : ""}
               {s !== "completed" ? ` · ${rs(Math.max(info.holdPaise - info.chargedPaise, 0))} of ${rs(info.holdPaise)} left` : ""}
@@ -206,6 +214,12 @@ export function RunAds({ campaignId, budgetInr, days, listingId, listingMediaIds
             </div>
           ))}
         </div>
+        {stopped.length ? (
+          <div role="alert" className="small" style={{ marginTop: 12, padding: "10px 14px", borderRadius: 12, border: "1px solid #c0392b", color: "#c0392b" }}>
+            <b>{stopped.length > 1 ? `${stopped.length} things are stopping your Facebook and Instagram ads:` : "Why your Facebook and Instagram ads are not showing:"}</b>
+            <ol style={{ margin: "4px 0 0", paddingLeft: 18 }}>{stopped.map((x) => <li key={x}>{x}</li>)}</ol>
+          </div>
+        ) : null}
         <div className="col" style={{ gap: 6, marginTop: 12 }}>
           {info.deliveries.map((d) => (
             <div key={d.platform + d.status} className="row small" style={{ gap: 8, flexWrap: "wrap" }}>
@@ -218,7 +232,7 @@ export function RunAds({ campaignId, budgetInr, days, listingId, listingMediaIds
                   {d.stats.meta.map((m, i) => (
                     <span key={i}>
                       <span className="muted">On Meta, {m.name.split(":")[0].toLowerCase()}:</span>{" "}
-                      <b style={{ color: META_BAD.has(m.status) ? "var(--red, #c0392b)" : undefined }}>{META_STATUS[m.status] ?? m.status.toLowerCase().replace(/_/g, " ")}</b>
+                      <b style={{ color: META_BAD.has(m.status) ? "var(--red, #c0392b)" : undefined }}>{m.status === "ACTIVE" && stopped.length ? "switched on, but not showing" : META_STATUS[m.status] ?? m.status.toLowerCase().replace(/_/g, " ")}</b>
                       {m.issues.length ? <span className="error"> · {m.issues.join(" · ")}</span> : null}
                     </span>
                   ))}

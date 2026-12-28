@@ -413,6 +413,19 @@ describe("Meta's own state of the ads", () => {
   });
 });
 
+describe("why Meta isn't showing an ad", () => {
+  it("reports a failed delivery check, such as the account's spending limit", async () => {
+    vi.stubGlobal("fetch", async (url: string | URL) => String(url).includes("/c1/ads?")
+      ? new Response(JSON.stringify({ data: [{ name: "ad", effective_status: "ACTIVE", failed_delivery_checks: [
+          { check_name: "spending_limit_reached", summary: "Spending limit reached." },
+          { check_name: "something_else", summary: "Audience too small." }] }] }))
+      : new Response(JSON.stringify({ data: [] })));
+    const [state] = await metaAdStates(ctx, "c1");
+    expect(state.blocked?.[0]).toContain("spending limit");
+    expect(state.blocked?.[1]).toBe("Audience too small.");
+  });
+});
+
 describe("ad text never shows Topsqill's campaign-name suffixes", () => {
   it("drops (copy) and the goal suffix", () => {
     expect(adName("Your family next home is here (copy)")).toBe("Your family next home is here");
