@@ -8,6 +8,7 @@ import { compact, timeAgo } from "@/lib/format";
 import { MediaUploader, type UploadedItem } from "./MediaUploader";
 import { LinkedInAudience } from "./LinkedInAudience";
 import { CreativeStudio } from "./CreativeStudio";
+import { MediaSources } from "./MediaSources";
 
 type Info = {
   status: string; enabled: boolean; platforms: { meta: boolean; google: boolean; youtube?: boolean; linkedin?: boolean }; chosen: string[]; mediaIds: string[];
@@ -468,6 +469,7 @@ export function RunAds({ campaignId, budgetInr, days, listingId, listingMediaIds
                 </div>
                 {ytAdd === "upload" ? (
                   <div style={{ marginTop: 8 }}>
+                    <MediaSources social={false} room={1} have={videos.map((v) => v.id)} uploads={["video"]} onAdd={(added) => setYtUploads(added.slice(0, 1))} />
                     <MediaUploader items={ytUploads} onChange={setYtUploads} max={1} accept="video/*" category="video" title="Upload your video" hint="Drag it here, or tap to choose" />
                   </div>
                 ) : null}
@@ -490,7 +492,7 @@ export function RunAds({ campaignId, budgetInr, days, listingId, listingMediaIds
         {platforms.includes("linkedin") ? <LinkedInAudience campaignId={campaignId} /> : null}
         {platforms.length > 1 ? (
           <p className="small muted" style={{ margin: "6px 0 0" }}>
-            The budget is split {platforms.map((p) => `${Math.round(shareOf(platforms, p as PlatformKey) * 100)}% ${PLATFORM[p as PlatformKey]?.name ?? p}`).join(", ")}: Meta brings most property leads.
+            The budget is split {platforms.map((p) => `${Math.round(shareOf(platforms, p as PlatformKey) * 100)}% ${PLATFORM[p as PlatformKey]?.name ?? p}`).join(", ")}{platforms.includes("meta") ? ": Meta brings most property leads" : ""}.
           </p>
         ) : null}
         {listingId && !info.hasMapPin ? <p className="small muted" style={{ margin: "6px 0 0" }}>Tip: <Link href={`/listings/${listingId}/edit`}>add a map pin to the listing</Link> so the ads reach people around the property, not the whole city.</p> : null}
