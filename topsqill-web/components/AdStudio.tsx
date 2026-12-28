@@ -57,8 +57,8 @@ export function AdStudio({ campaignId, creatives, media = [], advertiser, instag
     <div key={id} className="field" style={{ marginTop: 8 }}>
       <label htmlFor={id} className="spread"><span>{label}</span>{count(v, max)}</label>
       {rows > 1
-        ? <textarea id={id} rows={rows} value={v} maxLength={max + 40} onChange={(e) => { set(e.target.value); dirty(); }} />
-        : <input id={id} value={v} maxLength={max + 20} onChange={(e) => { set(e.target.value); dirty(); }} />}
+        ? <textarea id={id} autoComplete="off" rows={rows} value={v} maxLength={max + 40} onChange={(e) => { set(e.target.value); dirty(); }} />
+        : <input id={id} autoComplete="off" value={v} maxLength={max + 20} onChange={(e) => { set(e.target.value); dirty(); }} />}
     </div>
   );
   const host = link.replace(/^https?:\/\//, "").split("/")[0];
@@ -80,7 +80,8 @@ export function AdStudio({ campaignId, creatives, media = [], advertiser, instag
           {field("ad-h2", "Second line", h2, setH2, 40)}
           {field("ad-text", "Primary text", text, setText, 280, 4)}
           <div className="field" style={{ marginTop: 8 }}><label htmlFor="ad-cta">Button</label>
-            <select id="ad-cta" value={cta} onChange={(e) => { setCta(e.target.value); dirty(); }}>{CTAS.map((c) => <option key={c}>{c}</option>)}</select>
+            {/* autoComplete off: a reload must not let the browser put an old choice back in the box while the preview shows the saved one. */}
+            <select id="ad-cta" autoComplete="off" value={cta} onChange={(e) => { setCta(e.target.value); dirty(); }}>{CTAS.map((c) => <option key={c}>{c}</option>)}</select>
             <p className="muted small" style={{ marginTop: 4 }}>Meta's own buttons for this kind of ad, shown exactly as people will see them.</p>
           </div>
           <b className="small" style={{ display: "block", marginTop: 14 }}>Google search</b>
