@@ -303,6 +303,22 @@ Buyer description: ${description}`;
     return row;
   }
 
+  /** Takes a file off a campaign that hasn't been sent. The file itself stays in the member's uploads. */
+  async removeMedia(userId: string, id: string, mediaId: string) {
+    const c = await this.get(userId, id);
+    if (c.status !== "draft" && c.status !== "rejected") throw new BadRequestException("You can only remove media before sending the campaign for review.");
+    const [m] = await this.read.select({ youtube: media.youtubeVideoId }).from(media).where(and(eq(media.id, mediaId), eq(media.ownerId, userId))).limit(1);
+    const creatives = { ...((c.creatives as Record<string, unknown> | null) ?? {}) };
+    if (creatives.youtubeMediaId === mediaId) delete creatives.youtubeMediaId;
+    const [row] = await this.db.update(campaigns).set({
+      mediaIds: (c.mediaIds ?? []).filter((x) => x !== mediaId), creatives,
+      // A YouTube link that came from uploading this video goes with it.
+      ...(m?.youtube && c.youtubeVideoId === m.youtube ? { youtubeVideoId: null } : {}),
+      updatedAt: new Date(),
+    }).where(eq(campaigns.id, id)).returning();
+    return row;
+  }
+
   /** Real demand on Topsqill.ai, used to choose target areas rather than guessing. */
   private async demandFor(city: string, locality: string, purpose: "sale" | "rent") {
     const here = await this.read.select({ n: sql<number>`count(*)::int` }).from(requirements)

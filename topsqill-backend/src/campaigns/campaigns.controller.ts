@@ -142,6 +142,9 @@ export class CampaignsController {
   @Delete(":id") @ApiOperation({ summary: "Delete a draft or rejected campaign" })
   remove(@CurrentUser() user: AuthUser, @Param("id") id: string) { return this.svc.remove(user.id, id); }
 
+  @Delete(":id/media/:mediaId") @ApiOperation({ summary: "Take a photo or video off a campaign that hasn't been sent" })
+  removeMedia(@CurrentUser() user: AuthUser, @Param("id") id: string, @Param("mediaId") mediaId: string) { return this.svc.removeMedia(user.id, id, mediaId); }
+
   @Post(":id/podcast") @ApiOperation({ summary: "Make (or remake) the campaign's audio podcast ad" })
   podcast(@CurrentUser() user: AuthUser, @Param("id") id: string, @Query("regenerate") regenerate?: string) { return this.svc.podcast(user.id, id, regenerate === "1"); }
 

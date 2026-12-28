@@ -148,6 +148,22 @@ export function RunAds({ campaignId, budgetInr, days, listingId, listingMediaIds
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [uploads, ytUploads]);
 
+  // Takes a video off this campaign (it stays in "Your uploads"). A listing's own video is only unticked.
+  async function removeVideo(mediaId: string) {
+    setError("");
+    try {
+      if (!listingId) await clientApi(`/v1/campaigns/${campaignId}/media/${mediaId}`, { method: "DELETE" });
+      setYtVideo(""); setYtUrl("");
+      setPicked((p) => p.filter((x) => x !== mediaId));
+      setUploads((u) => u.filter((x) => x.mediaId !== mediaId));
+      if (!listingId) {
+        const i = await clientApi<Info>(`/v1/campaigns/${campaignId}/ads`);
+        setInfo(i); setYtUrl(i.youtubeUrl ?? "");
+        router.refresh();
+      }
+    } catch (e) { setError((e as Error).message); }
+  }
+
   async function act(path: string, body?: unknown, confirmText?: string) {
     if (confirmText && !confirm(confirmText)) return;
     setBusy(path); setError("");
@@ -469,6 +485,11 @@ export function RunAds({ campaignId, budgetInr, days, listingId, listingMediaIds
                           <input type="radio" name="yt-video" checked={ytVideo === v.id} onChange={() => { setYtVideo(v.id); setYtUrl(""); }} />
                           Use video {i + 1}
                         </label>
+                        {!listingId || ytVideo === v.id ? (
+                          <button type="button" className="btn btn-g sm" style={{ width: "100%", marginTop: 4 }} onClick={() => void removeVideo(v.id)}>
+                            {listingId ? "Don't use" : "✕ Remove"}
+                          </button>
+                        ) : null}
                       </div>
                     ))}
                   </div>
