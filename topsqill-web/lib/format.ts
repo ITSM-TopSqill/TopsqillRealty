@@ -38,7 +38,8 @@ export function imageUrl(
     const url = media.urls[`${s}_${format}`];
     if (url) return url;
   }
-  return Object.values(media.urls)[0] ?? null;
+  // Never a video file: an <img> can't show one.
+  return Object.values(media.urls).find((u) => !/\.(mp4|mov|webm|m3u8)(\?|$)/i.test(u)) ?? null;
 }
 
 /** A label worth showing buyers: never a file name ("IMG_2034.jpg", "WhatsApp Image 2026-…"). */
