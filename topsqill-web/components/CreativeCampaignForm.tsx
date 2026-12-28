@@ -71,10 +71,16 @@ export function CreativeCampaignForm({ kind, businessId, defaultCity }: { kind: 
         <label>{kind === "video" ? "Video for the ad" : "Photos or a video for the ad"}</label>
         <MediaSources social={kind === "video"} room={max - uploads.length} have={uploads.map((u) => u.mediaId)} uploads={kind === "video" ? ["video"] : ["image", "video"]}
           onAdd={(added) => setUploads((prev) => [...prev, ...added.filter((a) => !prev.some((x) => x.mediaId === a.mediaId))].slice(0, max))} />
-        {kind === "creative" ? (
+        {(
           studio ? (
             <div style={{ margin: "8px 0 10px" }}>
-              <CreativeStudio businessId={businessId} headline={headline} text={text} onClose={() => { setStudio(false); setAdded(""); }}
+              <CreativeStudio businessId={businessId} headline={headline} text={text} videoOnly={kind === "video"} onClose={() => { setStudio(false); setAdded(""); }}
+                onVideo={(item) => {
+                  if (uploads.some((u) => u.media?.kind === "video" || /\.(mp4|mov|webm)$/i.test(u.name))) return "The ad already has a video. Remove it first.";
+                  if (uploads.length >= max) return "The ad is full. Remove a photo first.";
+                  setUploads((prev) => [...prev, item]);
+                  setAdded("Video added to the ad below.");
+                }}
                 onAdd={(file) => {
                   if (uploads.length >= max) { setAdded(`The ad already has ${max} photos. Remove one first.`); return; }
                   setIncoming((x) => ({ id: (x?.id ?? 0) + 1, files: [file] }));
@@ -84,12 +90,12 @@ export function CreativeCampaignForm({ kind, businessId, defaultCity }: { kind: 
             </div>
           ) : (
             <button type="button" className="cs-open" onClick={() => setStudio(true)}>
-              <span>🎨</span>
-              <span><b>Create a creative</b><small>Make the picture with AI or use your photo, then add your headline, colours and button. Edit it with AI anytime.</small></span>
+              <span>{kind === "video" ? "🎬" : "🎨"}</span>
+              <span><b>{kind === "video" ? "Create a video" : "Create a creative"}</b><small>{kind === "video" ? "No video yet? Make one from AI pictures or your photo, with your headline and number." : "Make the picture with AI or use your photo, then add your headline, colours and button. Make a video from it too."}</small></span>
               <span className="cs-go">Start →</span>
             </button>
           )
-        ) : null}
+        )}
         <MediaUploader items={uploads} onChange={setUploads} max={max} incoming={incoming}
           accept={kind === "video" ? "video/*" : "image/*,video/*"}
           category={kind === "video" ? "video" : undefined}

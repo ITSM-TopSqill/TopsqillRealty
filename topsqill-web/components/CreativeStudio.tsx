@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { clientApi } from "@/lib/api";
+import type { UploadedItem } from "./MediaUploader";
+import type { Media } from "@/lib/types";
 
 /**
  * Create a creative: a ready-to-run ad image. Pick the picture (made by AI
@@ -53,7 +55,9 @@ function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
   ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
 }
 
-type Design = { fmt: Fmt; layout: Lay; style: Sty; headline: string; line: string; button: string; brand: string; focus: number };
+type Design = { fmt: Fmt; layout: Lay; style: Sty; headline: string; line: string; button: string; brand: string; focus: number;
+  /** How far the bottom band sits above the edge, as a share of the height (Shorts and Reels cover the bottom). */
+  lift?: number };
 
 function draw(canvas: HTMLCanvasElement, img: HTMLImageElement, d: Design, font: string) {
   const f = FORMATS.find((x) => x.id === d.fmt)!;
@@ -91,11 +95,11 @@ function draw(canvas: HTMLCanvasElement, img: HTMLImageElement, d: Design, font:
   } else {
     const bandH = block + pad * 1.6;
     const top = d.layout === "top";
-    const by = top ? 0 : H - bandH;
+    const by = top ? 0 : H - bandH - H * (d.lift ?? 0);
     const g = ctx.createLinearGradient(0, top ? bandH : by, 0, top ? 0 : H);
     const solid = st.id === "light" ? "rgba(255,255,255,.96)" : st.id === "dark" ? "rgba(14,11,34,.92)" : "rgba(106,63,224,.93)";
     g.addColorStop(0, solid.replace(/[\d.]+\)$/, "0)")); g.addColorStop(0.28, solid); g.addColorStop(1, st.id === "brand" ? "rgba(217,102,140,.95)" : solid);
-    ctx.fillStyle = g; ctx.fillRect(0, top ? 0 : by - pad * 0.6, W, bandH + pad * 0.6);
+    ctx.fillStyle = g; ctx.fillRect(0, top ? 0 : by - pad * 0.6, W, top ? bandH + pad * 0.6 : H - (by - pad * 0.6));
     y = top ? pad * 0.8 : by + pad * 0.6;
   }
   ctx.textAlign = align;
@@ -121,10 +125,14 @@ function draw(canvas: HTMLCanvasElement, img: HTMLImageElement, d: Design, font:
   }
 }
 
-export function CreativeStudio({ businessId, headline, text, onAdd, onClose }: {
+export function CreativeStudio({ businessId, headline, text, onAdd, onVideo, videoOnly = false, onClose }: {
   businessId?: string; headline: string; text: string;
   onAdd: (file: File) => void; onClose: () => void;
+  /** Offers "Make a video"; returns why the video couldn't be added, or nothing when it was. */
+  onVideo?: (item: UploadedItem) => string | void;
+  videoOnly?: boolean;
 }) {
+  const [video, setVideo] = useState<{ id: string; url: string; media: Media } | null>(null);
   const [biz, setBiz] = useState<{ name: string; industryId: string; products?: string } | null>(null);
   const [ai, setAi] = useState<{ available: boolean; left: number; perDay: number } | null>(null);
   const [src, setSrc] = useState<"ai" | "photo">("ai");
@@ -221,11 +229,47 @@ export function CreativeStudio({ businessId, headline, text, onAdd, onClose }: {
     }, "image/jpeg", 0.92);
   }
 
+  // The pictures or words changed: the video on screen no longer matches them.
+  useEffect(() => { setVideo(null); }, [pic, d]);
+
+  /** Three slides (headline, then the line, then the call button) over the pictures, turned into an MP4. */
+  async function makeVideo() {
+    if (!pic) return;
+    setErr(""); setBusy("video"); setVideo(null);
+    try {
+      const format = d.fmt === "story" ? "story" : "square";
+      const layout: Lay = d.layout === "photo" ? "bottom" : d.layout;
+      const pics = [pic.url, ...options.filter((u) => u !== pic.url && u !== history[0]?.url)].slice(0, 3);
+      const words: Partial<Design>[] = [{ line: "", button: "" }, { button: "" }, {}];
+      const slides = await Promise.all(words.map(async (w, i) => {
+        const c = document.createElement("canvas");
+        draw(c, await loadImg(pics[i % pics.length]), { ...d, ...w, fmt: format, layout, lift: format === "story" ? 0.18 : 0 }, font);
+        return c.toDataURL("image/jpeg", 0.82);
+      }));
+      const made = await clientApi<{ mediaId: string }>("/v1/media/slideshow", { method: "POST", body: { slides, format } });
+      // The new video is prepared in the background; wait until it can be played.
+      for (let i = 0; i < 90; i++) {
+        const m = await clientApi<Media>(`/v1/media/${made.mediaId}`);
+        if (m.status === "failed") break;
+        if (m.status === "ready" && m.urls?.mp4) { setVideo({ id: made.mediaId, url: m.urls.mp4, media: m }); return; }
+        await new Promise((r) => setTimeout(r, 2000));
+      }
+      setErr("The video is taking too long. Look for it under “Your uploads” in a few minutes.");
+    } catch (e) { setErr((e as Error).message || "Couldn't make the video."); }
+    finally { setBusy(null); }
+  }
+
+  function addVideo() {
+    if (!video) return;
+    const why = onVideo?.({ mediaId: video.id, name: "Your ad video", progress: 100, status: "ready", media: video.media });
+    setErr(why || "");
+  }
+
   const aiOff = ai && !ai.available;
   return (
     <div className="cs card" style={{ boxShadow: "none" }}>
       <div className="cs-head">
-        <div><b>🎨 Create a creative</b><span className="small muted"> · picture, design and text, ready to run{ai?.available ? ` · ${ai.left} of ${ai.perDay} AI images left today` : ""}</span></div>
+        <div><b>{videoOnly ? "🎬 Create a video" : "🎨 Create a creative"}</b><span className="small muted"> · picture, design and text, ready to run{ai?.available ? ` · ${ai.left} of ${ai.perDay} AI images left today` : ""}</span></div>
         <button type="button" className="btn btn-g sm" onClick={onClose}>Close</button>
       </div>
 
@@ -318,7 +362,21 @@ export function CreativeStudio({ businessId, headline, text, onAdd, onClose }: {
               </div>
             ) : null}
 
-            <button type="button" className="btn btn-ai" onClick={addToAd}>Add to ad</button>
+            {videoOnly ? null : <button type="button" className="btn btn-ai" onClick={addToAd}>Add to ad</button>}
+
+            {onVideo ? (
+              <div className="cs-ai">
+                <b className="small">🎬 Video</b>
+                <p className="small muted" style={{ margin: "4px 0 6px" }}>About 11 seconds, no voice: your headline, then the line, then the button. {d.fmt === "story" ? "Full-screen, for Shorts, Reels and Stories." : "Square. Choose “Story 9:16” above for Shorts and Reels."}</p>
+                <button type="button" className={`btn sm ${videoOnly ? "btn-ai" : "btn-o"}`} disabled={!!busy} onClick={makeVideo}>{busy === "video" ? "Making your video… (about 30 seconds)" : video ? "Make it again" : "Make a video"}</button>
+                {video ? (
+                  <>
+                    <video src={video.url} controls autoPlay muted loop playsInline style={{ width: "100%", maxHeight: 420, marginTop: 8, borderRadius: 10, background: "#000" }} />
+                    <button type="button" className="btn btn-ai sm" style={{ marginTop: 6 }} onClick={addVideo}>Add video to ad</button>
+                  </>
+                ) : null}
+              </div>
+            ) : null}
           </div>
         </div>
       )}

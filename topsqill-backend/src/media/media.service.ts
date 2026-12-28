@@ -6,6 +6,7 @@ import { QueueService, QUEUES } from "../queue/queue.module";
 import { newId } from "../common/ids";
 import { uploadUrl, publicBase, checkSignature, saveLocalUpload, saveLocalUploadPart, localUploadSize, isLocalStorage, privateReadUrl, writeUpload } from "./storage";
 import { CacheService } from "../redis/redis.module";
+import { makeSlideshow, type SlideFormat } from "./slideshow";
 
 /** The real type of an image from its first bytes; a server's content-type header isn't trusted. */
 export function sniffImage(b: Buffer): { mime: string; ext: string } | null {
@@ -59,7 +60,7 @@ export class MediaService {
    * WhatsApp number, or picked from their own Instagram) and processes it like
    * an upload. Nothing is ever taken from other sites.
    */
-  async storeOwn(userId: string, body: Buffer, mimeHint: string, source: "whatsapp" | "instagram" | "facebook") {
+  async storeOwn(userId: string, body: Buffer, mimeHint: string, source: "whatsapp" | "instagram" | "facebook" | "upload") {
     const img = sniffImage(body);
     const isVideo = !img && /^video\//.test(mimeHint);
     if (!img && !isVideo) throw new BadRequestException("Only photos and videos can be added.");
@@ -76,6 +77,24 @@ export class MediaService {
     await this.queue.add(QUEUES.media, `process:${kind}`, { mediaId: id, kind, objectPath, mimeType: mime }, `media-${id}`);
     return { mediaId: id, kind, status: "processing" as const };
   }
+
+  /** A short ad video from slides drawn in the browser; it lands in the member's uploads. */
+  async slideshow(userId: string, slides: string[], format: SlideFormat) {
+    const pics = slides.map((s) => {
+      const b = Buffer.from(/^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(s)?.[1] ?? "", "base64");
+      if (sniffImage(b)?.ext !== "jpg") throw new BadRequestException("A slide couldn't be read. Please try again.");
+      return b;
+    });
+    // One video at a time: making one keeps two processor cores busy.
+    if (this.rendering) throw new BadRequestException("Another video is being made right now. Try again in a minute.");
+    this.rendering = true;
+    try {
+      const video = await makeSlideshow(pics, format).catch(() => { throw new BadRequestException("Couldn't make the video. Please try again."); });
+      return await this.storeOwn(userId, video, "video/mp4", "upload");
+    } finally { this.rendering = false; }
+  }
+
+  private rendering = false;
 
   /** My recent photos and videos from one source (WhatsApp or Instagram), newest first, for picking into a listing. */
   async mine(userId: string, source: "whatsapp" | "instagram" | "facebook" | "upload") {
