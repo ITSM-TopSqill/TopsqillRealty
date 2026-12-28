@@ -1,5 +1,6 @@
 import { Body, Controller, ForbiddenException, Get, Header, Param, ParseIntPipe, Patch, Post, Query, Req, UseGuards, type RawBodyRequest } from "@nestjs/common";
 import { ApiTags, ApiOperation } from "@nestjs/swagger";
+import { Throttle } from "@nestjs/throttler";
 import { Type } from "class-transformer";
 import { IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, Max, MaxLength, Min, ArrayMaxSize, ValidateNested } from "class-validator";
 import { AdsService } from "./ads.service";
@@ -22,6 +23,13 @@ class ConfirmDto {
   @IsString() @MaxLength(64) orderId: string;
   @IsString() @MaxLength(64) paymentId: string;
   @IsString() @MaxLength(200) signature: string;
+}
+class AdEnquiryDto {
+  @IsString() @MaxLength(80) name: string;
+  @IsString() @MaxLength(20) phone: string;
+  @IsOptional() @IsString() @MaxLength(500) message?: string;
+  @IsOptional() @IsString() @MaxLength(12) adSource?: string;
+  @IsOptional() @IsString() @MaxLength(200) website?: string;
 }
 class AdvancedDto { @IsObject() advanced: Record<string, unknown>; }
 class LinkedInAudienceDto { @IsObject() audience: Record<string, unknown>; }
@@ -141,6 +149,13 @@ export class AdsWebhooksController {
 
   @Public() @Get("company") @Header("cache-control", "public, max-age=300") @ApiOperation({ summary: "Topsqill's public company details and ad prices, for the contact, pricing and refund pages" })
   company() { return this.ads.publicInfo(); }
+
+  @Public() @Get("ads/landing/:id") @Header("cache-control", "no-store") @ApiOperation({ summary: "The public page behind an ad's link" })
+  landing(@Param("id") id: string) { return this.ads.landing(id); }
+
+  @Public() @Post("ads/landing/:id/enquiry") @Throttle({ default: { limit: 10, ttl: 60_000 } }) @Header("cache-control", "no-store")
+  @ApiOperation({ summary: "An enquiry from the ad page, without signing in" })
+  landingEnquiry(@Param("id") id: string, @Body() dto: AdEnquiryDto) { return this.ads.landingEnquiry(id, dto); }
 
   @Public() @Post("payments/razorpay/webhook") @Header("cache-control", "no-store")
   razorpay(@Body() body: Record<string, unknown>, @Req() req: RawBodyRequest<{ headers: Record<string, string | string[] | undefined> }>) {

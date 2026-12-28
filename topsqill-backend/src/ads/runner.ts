@@ -129,7 +129,10 @@ export async function launchCampaign(pool: Pool, campaignId: string) {
       : c.business_listing_id
         // Built at launch, so it always follows the site's current address.
         ? `${webUrl()}/business-listings/${c.business_listing_id}?ad=${campaignId}&utm_source=${platform}&utm_medium=paid&utm_campaign=tsq_${campaignId}`
-        : `${siteLink(c.link) || webUrl()}${c.link?.includes("?") ? "&" : "?"}ad=${campaignId}&utm_source=${platform}&utm_medium=paid&utm_campaign=tsq_${campaignId}`;
+        : siteLink(c.link)
+          ? `${siteLink(c.link)}${c.link?.includes("?") ? "&" : "?"}ad=${campaignId}&utm_source=${platform}&utm_medium=paid&utm_campaign=tsq_${campaignId}`
+          // No page of its own: the ad page, which anyone can open and enquire from without signing in.
+          : `${webUrl()}/ad/${campaignId}?ad=${campaignId}&utm_source=${platform}&utm_medium=paid&utm_campaign=tsq_${campaignId}`;
     try {
       if (platform === "meta") {
         const ctx = await metaCtx(s);
@@ -215,7 +218,9 @@ export async function launchCampaign(pool: Pool, campaignId: string) {
           name: c.name, finalUrl: link, dailyBudgetPaise: daily, place: { ...place, radiusKm: s.google.radiusKm }, extraPlaces, excludePlaces,
           headlines: l
             ? [...(g.headlines ?? []), `${bhk} in ${l.locality}`, rent ? `${bhk} for Rent ${l.locality}` : `${bhk} Flat for Sale`, `Verified Listing, ${l.city}`, "Book a Site Visit Today", l.possession ?? ""]
-            : [...(g.headlines ?? []), c.name, `See it in ${c.city || "your city"}`, "Learn More Today"],
+            : isSellerAd(c)
+              ? [...(g.headlines ?? []), c.name, `Sell Your Flat in ${c.city || "Your City"}`, "Get a Free Callback"]
+              : [...(g.headlines ?? []), c.name, `See it in ${c.city || "your city"}`, "Learn More Today"],
           descriptions: l
             ? [...(g.descriptions ?? []), `${bhk} ${l.kind} in ${l.locality}, ${l.city}. See photos, price and location now.`, "Talk to the owner or agent directly. Free site visit."]
             : [...(g.descriptions ?? []), cr.primaryTexts?.[0] ?? c.name, "Get in touch today."],
@@ -268,11 +273,21 @@ export function siteLink(link?: string | null) {
   } catch { return link; }
 }
 
-function keywordsForCreative(c: CampaignRow, property = true) {
+/** A property ad looking for owners who want to sell, not for buyers: its searches are different. */
+export function isSellerAd(c: CampaignRow) {
+  const cr = c.creatives ?? {};
+  return /\b(sell|seller|sellers|selling|resale)\b/i.test([c.name, ...(cr.headlines ?? []), ...(cr.primaryTexts ?? [])].join(" "));
+}
+
+export function keywordsForCreative(c: CampaignRow, property = true) {
   const city = String(c.city ?? "").toLowerCase();
   const goal = String(c.goal ?? "").toLowerCase();
   // A business listing's name ("Black Forest Celebration Cake (1.5 kg)") minus sizes and brackets.
   const what = String(c.name ?? "").split("|")[0].replace(/\(.*?\)/g, "").toLowerCase().trim();
+  if (property && isSellerAd(c)) {
+    return [`sell flat in ${city}`, `sell my flat ${city}`, `sell property in ${city}`, `sell apartment ${city}`, `flat resale ${city}`]
+      .map((k) => k.replace(/\s+/g, " ").trim());
+  }
   const words = property
     ? [`property in ${city}`, `real estate ${city}`, `homes in ${city}`, goal]
     : [`${what} ${city}`, `${what} near me`, `best ${what} in ${city}`, what];

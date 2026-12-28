@@ -17,6 +17,13 @@ const RENEW_WITHIN_SECONDS = 60;
  */
 export async function proxy(request: NextRequest) {
   const refresh = request.cookies.get(REFRESH)?.value;
+  // Ads that link to the home page (?ad=<campaign>) open that ad's own page, never the sign-in wall.
+  const ad = request.nextUrl.pathname === "/" ? request.nextUrl.searchParams.get("ad") : null;
+  if (ad && /^[0-9a-f-]{36}$/i.test(ad)) {
+    const to = new URL(`/ad/${ad}`, request.url);
+    to.search = request.nextUrl.search;
+    return NextResponse.redirect(to, 307);
+  }
   // Signed-out visitors to the home page go straight to sign-in, before the
   // page starts rendering. (The page itself also redirects when a session
   // turns out to be expired.)
