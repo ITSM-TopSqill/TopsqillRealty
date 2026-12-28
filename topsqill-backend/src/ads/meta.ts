@@ -10,11 +10,11 @@ import { createHash } from "node:crypto";
 import { metaFields, creativeFeatures, type Advanced } from "../campaigns/advanced";
 
 /** testLaunch: build everything on Meta (so Meta checks it) but never switch anything on: no spend, no public ad. */
-/** The "when" question, worded for who the ad is after. Used by Meta's form and the ad page. */
-export function timelineQuestion(ad: { property?: boolean; purpose?: string; seller?: boolean }) {
+/** The "when" question. A property ad may be after buyers or owners selling, so its default covers both. Used by Meta's form and the ad page. */
+export function timelineQuestion(ad: { property?: boolean; purpose?: string }) {
   const options = (now: string, soon: string) => [{ key: "now", value: now }, { key: "3m", value: soon }, { key: "later", value: "Later, just exploring" }];
   if (ad.property === false) return { label: "When do you need it?", options: options("This week", "This month") };
-  return { label: ad.seller ? "When are you planning to sell?" : ad.purpose === "rent" ? "When do you want to move in?" : "When are you planning to buy?", options: options("Within a month", "In 1 to 3 months") };
+  return { label: ad.purpose === "rent" ? "When do you want to move in?" : "When are you planning to sell/buy?", options: options("Within a month", "In 1 to 3 months") };
 }
 
 export type MetaCtx = { token: string; version: string; adAccountId: string; pageId: string; instagramUserId?: string; housing: boolean; testLaunch?: boolean; crmDatasetId?: string };
@@ -179,8 +179,6 @@ export type MetaAd = {
   /** False for any business other than real estate: no housing category, no buying-timeline question. */
   property?: boolean;
   businessName?: string;
-  /** A property ad looking for owners who want to sell. */
-  seller?: boolean;
   ctaLabel?: string;                // the button text chosen in Ad studio, e.g. "Call now"
 };
 

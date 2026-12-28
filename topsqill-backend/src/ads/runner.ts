@@ -139,7 +139,7 @@ export async function launchCampaign(pool: Pool, campaignId: string) {
         const audienceIds = await AudiencesService.forCampaign(q, c.owner_id, c.advanced?.audiences, s.meta.housingCategory && property);
         if (!ctx) throw new Error("Meta isn't set up (Admin → Ads).");
         const ids = await metaLaunch(ctx, {
-          name: c.name, link, privacyUrl: `${webUrl()}/privacy`, purpose: l?.purpose ?? "sale", property, seller: !l && property && isSellerAd(c), businessName: biz?.name ?? undefined,
+          name: c.name, link, privacyUrl: `${webUrl()}/privacy`, purpose: l?.purpose ?? "sale", property, businessName: biz?.name ?? undefined,
           // Campaign names are internal ("… (copy)", "… | Store visits"), so the ad never shows one: an
           // empty text falls back to the headline (or the listing's title).
           headline: (cr.headlines?.find((x: string) => x?.trim()) ?? (l ? `${bhk} in ${l.locality}` : adName(c.name))).slice(0, 60),

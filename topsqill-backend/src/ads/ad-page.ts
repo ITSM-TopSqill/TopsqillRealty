@@ -3,7 +3,6 @@
  * Google or any other ad answers the same things. Name and mobile number are always asked.
  */
 import { timelineQuestion } from "./meta";
-import { isSellerAd } from "./runner";
 
 export type AdField = { key: string; label: string; options?: string[] };
 
@@ -14,7 +13,7 @@ export function adPageFields(c: Record<string, any>): AdField[] {
   const property = !c.business_id || String(c.industry_id ?? "").startsWith("real_estate_");
   const fields: AdField[] = [];
   if (f.askTimeline !== false) {
-    const t = timelineQuestion({ property, seller: property && isSellerAd(c) });
+    const t = timelineQuestion({ property });
     fields.push({ key: "timeline", label: t.label, options: t.options.map((o) => o.value) });
   }
   for (const x of (f.extraFields ?? []) as string[]) if (EXTRA_LABELS[x]) fields.push({ key: x.toLowerCase(), label: EXTRA_LABELS[x] });

@@ -19,8 +19,8 @@ describe("Google keywords for a creative campaign", () => {
 describe("the ad page's form", () => {
   const c = { name: "Sell your flat in Noida", creatives: {}, business_id: "b", industry_id: "real_estate_broker",
     advanced: { form: { extraFields: ["CITY"], questions: [{ label: "Registered flat?", options: ["Yes", "No"] }] } } };
-  it("asks what the campaign's form asks, worded for sellers", () => {
-    expect(adPageFields(c).map((f) => f.label)).toEqual(["When are you planning to sell?", "City", "Registered flat?"]);
+  it("asks what the campaign's form asks, with the default when question", () => {
+    expect(adPageFields(c).map((f) => f.label)).toEqual(["When are you planning to sell/buy?", "City", "Registered flat?"]);
   });
   it("keeps only asked questions and offered choices", () => {
     expect(adPageAnswers(adPageFields(c), { q1: "Maybe", city: "Noida", other: "x" })).toEqual({ city: "Noida" });
