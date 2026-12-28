@@ -27,6 +27,13 @@ const STYLES = [
   { id: "light", label: "Light", a: "#FFFFFF", b: "#F3F0FA", ink: "#1F1D33", btnBg: "#6A3FE0", btnInk: "#FFFFFF" },
 ] as const;
 
+/** The most pictures one video shows (the server takes no more). */
+const MAX_SLIDES = 5;
+/** At least three, so the words have time to build up. */
+const slideCount = (pictures: number) => Math.min(Math.max(pictures, 3), MAX_SLIDES);
+/** Four seconds each, overlapping by the fade, as the server makes it. */
+const videoLength = (pictures: number) => Math.round(slideCount(pictures) * 3.4 + 0.6);
+
 type Fmt = (typeof FORMATS)[number]["id"];
 type Lay = (typeof LAYOUTS)[number]["id"];
 type Sty = (typeof STYLES)[number]["id"];
@@ -195,16 +202,25 @@ export function CreativeStudio({ businessId, headline, text, onAdd, onVideo, vid
     setHistory([{ url, w: img.width, h: img.height }]);
   }
 
-  async function ownPhoto(file: File) {
-    setErr(""); setOptions([]);
-    if (!file.type.startsWith("image/")) { setErr("Choose a photo (JPEG, PNG or WebP)."); return; }
-    const bmp = await createImageBitmap(file).catch(() => null);
-    if (!bmp) { setErr("Couldn't read that photo."); return; }
-    const scale = Math.min(1, 1024 / Math.max(bmp.width, bmp.height));
-    const c = document.createElement("canvas");
-    c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
-    c.getContext("2d")!.drawImage(bmp, 0, 0, c.width, c.height);
-    setHistory([{ url: c.toDataURL("image/jpeg", 0.88), w: c.width, h: c.height }]);
+  /** One or several of the member's own photos: the first is designed on, and a video shows them all. */
+  async function ownPhotos(files: File[]) {
+    setErr("");
+    const images = files.filter((f) => f.type.startsWith("image/"));
+    if (!images.length) { setErr("Choose photos (JPEG, PNG or WebP)."); return; }
+    const pics: Pic[] = [];
+    for (const file of images.slice(0, MAX_SLIDES)) {
+      const bmp = await createImageBitmap(file).catch(() => null);
+      if (!bmp) continue;
+      const scale = Math.min(1, 1024 / Math.max(bmp.width, bmp.height));
+      const c = document.createElement("canvas");
+      c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
+      c.getContext("2d")!.drawImage(bmp, 0, 0, c.width, c.height);
+      pics.push({ url: c.toDataURL("image/jpeg", 0.88), w: c.width, h: c.height });
+    }
+    if (!pics.length) { setErr("Couldn't read that photo."); return; }
+    setOptions(pics.map((x) => x.url));
+    setHistory([pics[0]]);
+    if (images.length > MAX_SLIDES) setErr(`Used the first ${MAX_SLIDES} photos.`);
   }
 
   async function aiChange(mode: "enhance" | "edit") {
@@ -232,16 +248,18 @@ export function CreativeStudio({ businessId, headline, text, onAdd, onVideo, vid
   // The pictures or words changed: the video on screen no longer matches them.
   useEffect(() => { setVideo(null); }, [pic, d]);
 
-  /** Three slides (headline, then the line, then the call button) over the pictures, turned into an MP4. */
+  /** Every picture in turn (the headline first, then the line, the call button last), turned into an MP4. */
   async function makeVideo() {
     if (!pic) return;
     setErr(""); setBusy("video"); setVideo(null);
     try {
       const format = d.fmt === "story" ? "story" : "square";
       const layout: Lay = d.layout === "photo" ? "bottom" : d.layout;
-      const pics = [pic.url, ...options.filter((u) => u !== pic.url && u !== history[0]?.url)].slice(0, 3);
-      const words: Partial<Design>[] = [{ line: "", button: "" }, { button: "" }, {}];
-      const slides = await Promise.all(words.map(async (w, i) => {
+      // In the order chosen, with the one on screen as it looks now (it may have been edited).
+      const pics = options.length ? options.map((u) => (u === history[0]?.url ? pic.url : u)) : [pic.url];
+      const n = slideCount(pics.length);
+      const slides = await Promise.all(Array.from({ length: n }, async (_, i) => {
+        const w: Partial<Design> = i === 0 ? { line: "", button: "" } : i < n - 1 ? { button: "" } : {};
         const c = document.createElement("canvas");
         draw(c, await loadImg(pics[i % pics.length]), { ...d, ...w, fmt: format, layout, lift: format === "story" ? 0.18 : 0 }, font);
         return c.toDataURL("image/jpeg", 0.82);
@@ -298,9 +316,9 @@ export function CreativeStudio({ businessId, headline, text, onAdd, onVideo, vid
             )
           ) : (
             <>
-              <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void ownPhoto(f); e.target.value = ""; }} />
-              <button type="button" className="btn btn-o sm" onClick={() => fileRef.current?.click()}>Choose a photo</button>
-              <p className="small muted" style={{ marginTop: 6 }}>You can enhance it or change it with AI in the next step.</p>
+              <input ref={fileRef} type="file" accept="image/*" multiple={!!onVideo} hidden onChange={(e) => { const f = Array.from(e.target.files ?? []); e.target.value = ""; if (f.length) void ownPhotos(f); }} />
+              <button type="button" className="btn btn-o sm" onClick={() => fileRef.current?.click()}>{onVideo ? "Choose photos" : "Choose a photo"}</button>
+              <p className="small muted" style={{ marginTop: 6 }}>{onVideo ? `Pick up to ${MAX_SLIDES} at once: the video shows each of them. ` : ""}You can enhance or change them with AI in the next step.</p>
             </>
           )}
         </div>
@@ -367,7 +385,7 @@ export function CreativeStudio({ businessId, headline, text, onAdd, onVideo, vid
             {onVideo ? (
               <div className="cs-ai">
                 <b className="small">🎬 Video</b>
-                <p className="small muted" style={{ margin: "4px 0 6px" }}>About 11 seconds, no voice: your headline, then the line, then the button. {d.fmt === "story" ? "Full-screen, for Shorts, Reels and Stories." : "Square. Choose “Story 9:16” above for Shorts and Reels."}</p>
+                <p className="small muted" style={{ margin: "4px 0 6px" }}>About {videoLength(options.length)} seconds, no voice, showing {options.length > 1 ? `your ${Math.min(options.length, MAX_SLIDES)} pictures` : "your picture"}: the headline first, the button at the end. {d.fmt === "story" ? "Full-screen, for Shorts, Reels and Stories." : "Square. Choose “Story 9:16” above for Shorts and Reels."}</p>
                 <button type="button" className={`btn sm ${videoOnly ? "btn-ai" : "btn-o"}`} disabled={!!busy} onClick={makeVideo}>{busy === "video" ? "Making your video… (about 30 seconds)" : video ? "Make it again" : "Make a video"}</button>
                 {video ? (
                   <>
