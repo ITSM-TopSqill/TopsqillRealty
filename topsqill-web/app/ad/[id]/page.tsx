@@ -1,12 +1,12 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { API_URL } from "@/lib/api";
-import { AdEnquiryForm } from "@/components/AdEnquiryForm";
+import { AdEnquiryForm, type AdForm } from "@/components/AdEnquiryForm";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Enquire", robots: { index: false, follow: false } };
 
-type Landing = { headline: string; text: string; businessName: string | null; city: string | null; image: string | null; phone: string | null };
+type Landing = { headline: string; text: string; businessName: string | null; city: string | null; image: string | null; phone: string | null; form?: AdForm };
 
 /** The page an ad's click opens when the campaign has no listing or website of its own. Public. */
 export default async function AdPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ utm_source?: string }> }) {
@@ -28,7 +28,7 @@ export default async function AdPage({ params, searchParams }: { params: Promise
           {ad.phone ? <a className="btn btn-ai" href={`tel:${ad.phone}`} style={{ textAlign: "center" }}>📞 Call {ad.phone}</a> : null}
         </div>
       </section>
-      <AdEnquiryForm campaignId={id} adSource={source} />
+      <AdEnquiryForm campaignId={id} adSource={source} form={ad.form} />
     </div>
   );
 }

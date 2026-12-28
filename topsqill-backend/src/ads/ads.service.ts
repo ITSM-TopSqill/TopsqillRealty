@@ -8,6 +8,7 @@ import { randomUUID } from "node:crypto";
 import { NotificationsService } from "../notifications/notifications.service";
 import { LeadsService } from "../leads/leads.service";
 import { adPlatformOf } from "./attribution";
+import { adPageFields, adPageAnswers } from "./ad-page";
 import { normalisePhone } from "../auth/phone";
 import { WhatsAppService } from "../integrations/whatsapp.service";
 import { inTx, queryOn, type Q } from "./db";
@@ -379,7 +380,7 @@ export class AdsService {
   /** A campaign that has been sent out, for its public ad page. Drafts and rejected ones stay private. */
   private async published(id: string) {
     if (!/^[0-9a-f-]{36}$/i.test(id)) throw new NotFoundException("That ad could not be found.");
-    const [c] = await this.q(`select c.*, b.name as business_name from campaigns c left join businesses b on b.id = c.business_id
+    const [c] = await this.q(`select c.*, b.name as business_name, b.industry_id from campaigns c left join businesses b on b.id = c.business_id
                                where c.id = $1 and c.status in ('scheduled','active','paused','completed')`, [id]);
     if (!c) throw new NotFoundException("That ad could not be found.");
     return c;
@@ -399,20 +400,28 @@ export class AdsService {
       businessName: (c.business_name as string | null) ?? null, city: (c.city as string | null) ?? null,
       image: file ? (file.startsWith("http") ? file : `${publicBase()}/${file}`) : null,
       phone: normalisePhone(String(c.advanced?.form?.phone ?? "")),
+      form: {
+        introTitle: (c.advanced?.form?.introTitle as string | undefined) ?? null, introText: (c.advanced?.form?.introText as string | undefined) ?? null,
+        fields: adPageFields(c),
+        thanksTitle: (c.advanced?.form?.thanksTitle as string | undefined) ?? null, thanksBody: (c.advanced?.form?.thanksBody as string | undefined) ?? null,
+      },
     };
   }
 
   /** The ad page's form: a lead on the advertiser's board, counted toward the campaign. No sign-in. */
-  async landingEnquiry(id: string, input: { name: string; phone: string; message?: string; adSource?: string; website?: string }) {
+  async landingEnquiry(id: string, input: { name: string; phone: string; email?: string; message?: string; answers?: Record<string, unknown>; adSource?: string; website?: string }) {
     if (input.website?.trim()) return { ok: true };   // a hidden field only bots fill in
     const c = await this.published(id);
     const name = input.name?.trim().slice(0, 80);
     const phone = normalisePhone(input.phone ?? "");
     if (!name) throw new BadRequestException("Enter your name.");
     if (!phone) throw new BadRequestException("Enter a valid mobile number.");
+    const { timeline, ...answers } = adPageAnswers(adPageFields(c), input.answers);
+    const note = [formAnswersNote(answers, c.advanced), input.message?.trim() ? `Message: ${input.message.trim().slice(0, 500)}` : ""].filter(Boolean).join("\n");
+    const email = input.email?.trim();
     const { lead, duplicate } = await this.leads.capture(c.owner_id, {
-      name, phone, city: c.city ?? undefined, source: "topsqill", sourceDetail: "Ad page enquiry",
-      note: input.message?.trim().slice(0, 500) || undefined, businessId: c.business_id ?? undefined,
+      name, phone, email: email && /^\S+@\S+\.\S+$/.test(email) ? email : undefined, city: answers.city || c.city || undefined,
+      source: "topsqill", sourceDetail: "Ad page enquiry", timeline, note: note || undefined, businessId: c.business_id ?? undefined,
     });
     if (!duplicate) {
       await this.q("update leads set campaign_id = $2, ad_platform = $3 where id = $1 and campaign_id is null", [lead.id, c.id, adPlatformOf(input.adSource, c.platforms)]);

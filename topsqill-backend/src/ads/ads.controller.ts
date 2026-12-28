@@ -28,6 +28,8 @@ class AdEnquiryDto {
   @IsString() @MaxLength(80) name: string;
   @IsString() @MaxLength(20) phone: string;
   @IsOptional() @IsString() @MaxLength(500) message?: string;
+  @IsOptional() @IsString() @MaxLength(160) email?: string;
+  @IsOptional() @IsObject() answers?: Record<string, unknown>;
   @IsOptional() @IsString() @MaxLength(12) adSource?: string;
   @IsOptional() @IsString() @MaxLength(200) website?: string;
 }

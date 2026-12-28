@@ -125,8 +125,7 @@ function LeadFormEditor({ form, onChange }: { form: Form; onChange: (f: Form) =>
   const setQ = (i: number, p: Partial<{ label: string; options?: string[] }>) => up({ questions: qs.map((q, j) => (j === i ? { ...q, ...p } : q)) });
   return (
     <div>
-      <h3 style={{ fontSize: 14, marginBottom: 8 }}>Enquiry form</h3>
-      <p className="muted small" style={{ marginBottom: 8 }}>Name, phone and email are always asked (Facebook fills them in). Everything else is up to you.</p>
+            <p className="muted small" style={{ marginBottom: 8 }}>These are the questions on your Facebook and Instagram form, and on the page that clicks from Google and other ads open. Name, phone and email are always there.</p>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: 12 }}>
         <div className="field" style={{ margin: 0 }}>
           <label htmlFor="introTitle">Intro heading (optional)</label>
@@ -274,7 +273,25 @@ export function AdvancedSettings({ campaignId, initial, editable, property, text
   };
 
   const off = !editable;
+  const actions = (defaults: boolean) => editable ? (
+    <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 16 }}>
+      <button type="button" className="btn btn-ai" disabled={busy} onClick={() => save(a)}>{busy ? "Saving…" : defaults ? "Save settings" : "Save form"}</button>
+      {defaults ? <button type="button" className="btn btn-o" disabled={busy} onClick={() => save({})}>Use recommended defaults</button> : null}
+      {msg ? <span className={msg.ok ? "small" : "error"} role="status">{msg.text}</span> : null}
+    </div>
+  ) : null;
   return (
+    <>
+    <details className="card pad" style={{ marginBottom: 16 }} open={editable}>
+      <summary style={{ cursor: "pointer", fontWeight: 800, fontSize: 16 }}>
+        Enquiry form <span className="muted small" style={{ fontWeight: 400 }}>· the questions people fill in</span>
+      </summary>
+      {!editable ? <p className="muted small" style={{ marginTop: 8 }}>This was locked in when the campaign was sent for review.</p> : null}
+      <fieldset disabled={off || busy} style={{ border: 0, padding: 0, margin: 0, marginTop: 12 }}>
+        <LeadFormEditor form={a.form ?? {}} onChange={(form) => set({ form })} />
+      </fieldset>
+      {actions(false)}
+    </details>
     <details className="card pad" style={{ marginBottom: 16 }} open={!!initial && Object.keys(initial).length > 0 && editable}>
       <summary style={{ cursor: "pointer", fontWeight: 800, fontSize: 16 }}>
         Advanced settings <span className="muted small" style={{ fontWeight: 400 }}>· optional, for Facebook and Instagram</span>
@@ -462,8 +479,6 @@ export function AdvancedSettings({ campaignId, initial, editable, property, text
           </div>
         </div>
 
-        {objective === "leads" ? <LeadFormEditor form={a.form ?? {}} onChange={(form) => set({ form })} /> : null}
-
         <div>
           <h3 style={{ fontSize: 14, marginBottom: 8 }}>Budget and schedule</h3>
           <Choice name="budgetType" value={a.budgetType ?? "daily"} onChange={(v) => set({ budgetType: v, ...(v === "daily" ? { schedule: undefined } : {}) })} options={[
@@ -508,13 +523,8 @@ export function AdvancedSettings({ campaignId, initial, editable, property, text
         </div>
       </fieldset>
 
-      {editable ? (
-        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 16 }}>
-          <button className="btn btn-ai" disabled={busy} onClick={() => save(a)}>{busy ? "Saving…" : "Save settings"}</button>
-          <button className="btn btn-o" disabled={busy} onClick={() => save({})}>Use recommended defaults</button>
-          {msg ? <span className={msg.ok ? "small" : "error"} role="status">{msg.text}</span> : null}
-        </div>
-      ) : null}
+      {actions(true)}
     </details>
+    </>
   );
 }
