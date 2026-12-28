@@ -419,10 +419,10 @@ describe("why Meta isn't showing an ad", () => {
       ? new Response(JSON.stringify({ data: [{ name: "ad", effective_status: "ACTIVE", failed_delivery_checks: [
           { check_name: "spending_limit_reached", summary: "Spending limit reached." },
           { check_name: "something_else", summary: "Audience too small." }] }] }))
-      : new Response(JSON.stringify({ data: [] })));
+      : new Response(JSON.stringify(String(url).includes("/act_") ? { spend_cap: "1186716", amount_spent: "1186716" } : { data: [] })));
     const [state] = await metaAdStates(ctx, "c1");
-    expect(state.blocked?.[0]).toContain("spending limit");
-    expect(state.blocked?.[1]).toBe("Audience too small.");
+    expect(state.blocked).toEqual([{ code: "spending_limit_reached", text: "Spending limit reached." }, { code: "something_else", text: "Audience too small." }]);
+    expect(state.account).toEqual({ limitPaise: 1186716, usedPaise: 1186716 });
   });
 });
 

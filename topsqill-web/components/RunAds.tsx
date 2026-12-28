@@ -23,7 +23,8 @@ type Info = {
   results: { spendInr: number; clicks: number; impressions: number; leads: number; qualifiedLeads: number; costPerQualifiedLeadInr: number | null };
   /** What the Facebook/Instagram ads do: the results that matter follow it. */
   objective?: "leads" | "traffic" | "awareness";
-  deliveries: { platform: string; status: string; error?: string | null; stats?: Record<string, number> & { meta?: { name: string; status: string; issues: string[]; blocked?: string[] }[] }; spendPaise: number; budgetInr: number; syncedAt?: string | null }[];
+  viewerIsAdmin?: boolean;
+  deliveries: { platform: string; status: string; error?: string | null; stats?: Record<string, number> & { meta?: { name: string; status: string; issues: string[]; blocked?: { code: string; text: string }[]; account?: { limitPaise: number; usedPaise: number } }[] }; spendPaise: number; budgetInr: number; syncedAt?: string | null }[];
   photos: { id: string; kind: string; thumb: string | null }[]; hasMapPin: boolean; problems: string[]; errors?: string[];
   versions?: { n: number; headline: string | null; primaryText: string | null; on: boolean }[];
 };
@@ -174,9 +175,25 @@ export function RunAds({ campaignId, budgetInr, days, listingId, listingMediaIds
     // What Meta says is stopping the ads, so "live" is never shown over ads nobody can see.
     const states = info.deliveries.filter((d) => d.status === "live").flatMap((d) => d.stats?.meta ?? []);
     const metaAds = states.filter((m) => m.name.startsWith("Ad:"));
-    const blocked = s === "active" ? [...new Set(states.flatMap((m) => m.blocked ?? []))] : [];
-    const rejected = s === "active" && metaAds.length > 0 && metaAds.every((m) => m.status === "DISAPPROVED");
-    const stopped = [...blocked, ...(rejected ? ["Meta has turned down the ad. Its reason is shown below."] : [])];
+    const checks = s === "active" ? [...new Map(states.flatMap((m) => m.blocked ?? []).map((c) => [c.code + c.text, c])).values()] : [];
+    const account = states.find((m) => m.account)?.account;
+    const rejectedAds = s === "active" && metaAds.length > 0 && metaAds.every((m) => m.status === "DISAPPROVED") ? metaAds : [];
+    const words = [...new Set(rejectedAds.flatMap((m) => m.issues.map((x) => x.trim())))];
+    // Meta's catch-all wording names no policy and no part of the ad, so say that plainly.
+    const vague = !words.length || words.every((x) => x.includes("content that is not allowed"));
+    const stopped: { title: string; detail: string; fix: string; quote?: string }[] = [
+      ...checks.map((c) => c.code === "spending_limit_reached" ? {
+        title: "The Meta ad account has reached its spending limit",
+        detail: `${account ? `Limit ${rs(account.limitPaise)}, used ${rs(account.usedPaise)}. ` : ""}This limit is for Topsqill's whole ad account, not your campaign budget: ${rs(Math.max(info.holdPaise - info.chargedPaise, 0))} of your campaign is still unspent.`,
+        fix: info.viewerIsAdmin ? "In Meta Ads Manager, open Billing & payments → Account spending limit, then raise or reset it." : "Topsqill has to raise the limit. You don't need to add money.",
+      } : { title: "Meta can't deliver the ad", detail: c.text, fix: info.viewerIsAdmin ? "Open the ad in Meta Ads Manager to resolve this." : "Contact Topsqill to resolve this." }),
+      ...(rejectedAds.length ? [{
+        title: "Meta rejected the ad",
+        detail: vague ? "Meta did not say which policy, or whether the problem is the text, the picture or the form." : "Meta's reason is below.",
+        fix: info.viewerIsAdmin ? "In Meta, open Business Support Home, select this ad and request a review. It may show the policy there." : "Contact Topsqill to ask Meta for a review.",
+        quote: words.join(" "),
+      }] : []),
+    ];
     // Another platform may still be showing ads even when Facebook and Instagram aren't.
     const allStopped = stopped.length > 0 && info.deliveries.filter((d) => d.status === "live").every((d) => d.platform === "meta");
     return (
@@ -217,7 +234,16 @@ export function RunAds({ campaignId, budgetInr, days, listingId, listingMediaIds
         {stopped.length ? (
           <div role="alert" className="small" style={{ marginTop: 12, padding: "10px 14px", borderRadius: 12, border: "1px solid #c0392b", color: "#c0392b" }}>
             <b>{stopped.length > 1 ? `${stopped.length} things are stopping your Facebook and Instagram ads:` : "Why your Facebook and Instagram ads are not showing:"}</b>
-            <ol style={{ margin: "4px 0 0", paddingLeft: 18 }}>{stopped.map((x) => <li key={x}>{x}</li>)}</ol>
+            <ol style={{ margin: "6px 0 0", paddingLeft: 18, display: "grid", gap: 8 }}>
+              {stopped.map((x) => (
+                <li key={x.title + x.detail}>
+                  <b>{x.title}</b>
+                  <div style={{ color: "var(--ink)" }}>{x.detail}</div>
+                  <div style={{ color: "var(--ink)" }}><b>What to do:</b> {x.fix}</div>
+                  {x.quote ? <details><summary className="muted">Meta&apos;s exact words</summary><div className="muted">{x.quote}</div></details> : null}
+                </li>
+              ))}
+            </ol>
           </div>
         ) : null}
         <div className="col" style={{ gap: 6, marginTop: 12 }}>
@@ -233,7 +259,7 @@ export function RunAds({ campaignId, budgetInr, days, listingId, listingMediaIds
                     <span key={i}>
                       <span className="muted">On Meta, {m.name.split(":")[0].toLowerCase()}:</span>{" "}
                       <b style={{ color: META_BAD.has(m.status) ? "var(--red, #c0392b)" : undefined }}>{m.status === "ACTIVE" && stopped.length ? "switched on, but not showing" : META_STATUS[m.status] ?? m.status.toLowerCase().replace(/_/g, " ")}</b>
-                      {m.issues.length ? <span className="error"> · {m.issues.join(" · ")}</span> : null}
+                      {m.issues.length && !(rejectedAds.length && m.status === "DISAPPROVED") ? <span className="error"> · {m.issues.join(" · ")}</span> : null}
                     </span>
                   ))}
                 </div>

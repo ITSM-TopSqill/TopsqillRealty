@@ -486,26 +486,32 @@ export async function metaStats(ctx: Pick<MetaCtx, "token" | "version">, campaig
  * What Meta is actually doing with the campaign's ads: in review, active, rejected, or stuck on an issue
  * (e.g. billing). A campaign can be "on" in Ads Manager while none of its ads deliver; this says why.
  */
-export type MetaAdState = { name: string; status: string; issues: string[]; blocked?: string[] };
-
-/**
- * Why Meta isn't showing an ad that may otherwise be fine (its "delivery checks"), e.g. the ad account's
- * spending limit. Meta words these for the account owner; members can't open the account, so say who acts.
- */
+export type MetaAdState = {
+  name: string; status: string; issues: string[];
+  /** Meta's delivery checks that are stopping the ad, e.g. the account's spending limit. */
+  blocked?: { code: string; text: string }[];
+  /** The ad account's limit and use, when that limit is what stops it. Shown to admins only. */
+  account?: { limitPaise: number; usedPaise: number };
+};
 type DeliveryCheck = { check_name?: string; summary?: string; description?: string };
-function deliveryProblem(c: DeliveryCheck) {
-  if (c.check_name === "spending_limit_reached")
-    return "Topsqill's Meta ad account has reached its spending limit. Ads start again once Topsqill raises the limit in Meta billing; nothing is spent meanwhile.";
-  return (c.summary || c.description || "").slice(0, 300);
-}
-export async function metaAdStates(ctx: Pick<MetaCtx, "token" | "version">, campaignId: string): Promise<MetaAdState[]> {
+
+export async function metaAdStates(ctx: Pick<MetaCtx, "token" | "version" | "adAccountId">, campaignId: string): Promise<MetaAdState[]> {
   type Row = { name?: string; effective_status?: string; issues_info?: { error_summary?: string; error_message?: string }[]; ad_review_feedback?: { global?: Record<string, string> }; failed_delivery_checks?: DeliveryCheck[] };
   const [sets, ads] = await Promise.all([
     graph<{ data?: Row[] }>(ctx, `${campaignId}/adsets`, { query: { fields: "name,effective_status,issues_info", limit: "10" } }),
     graph<{ data?: Row[] }>(ctx, `${campaignId}/ads`, { query: { fields: "name,effective_status,issues_info,ad_review_feedback,failed_delivery_checks", limit: "25" } }),
   ]);
+  // The limit's amounts make that message exact; without them it still says what happened.
+  const limited = (ads.data ?? []).some((r) => r.failed_delivery_checks?.some((c) => c.check_name === "spending_limit_reached"));
+  const acc = limited
+    ? await graph<{ spend_cap?: string; amount_spent?: string }>(ctx, `act_${ctx.adAccountId}`, { query: { fields: "spend_cap,amount_spent" } }).catch(() => null)
+    : null;
+  const account = Number(acc?.spend_cap) ? { limitPaise: Number(acc!.spend_cap), usedPaise: Number(acc!.amount_spent) || 0 } : undefined;
   const one = (r: Row, kind: string): MetaAdState => ({
-    ...(r.failed_delivery_checks?.length ? { blocked: r.failed_delivery_checks.map(deliveryProblem).filter(Boolean) } : {}),
+    ...(r.failed_delivery_checks?.length ? {
+      blocked: r.failed_delivery_checks.map((c) => ({ code: c.check_name ?? "", text: (c.summary || c.description || "").slice(0, 300) })),
+      ...(account && r.failed_delivery_checks.some((c) => c.check_name === "spending_limit_reached") ? { account } : {}),
+    } : {}),
     name: `${kind}: ${r.name ?? ""}`.slice(0, 120), status: r.effective_status ?? "UNKNOWN",
     issues: [...(r.issues_info ?? []).map((i) => i.error_summary || i.error_message || ""), ...Object.values(r.ad_review_feedback?.global ?? {})].filter(Boolean).map((x) => x.slice(0, 300)),
   });

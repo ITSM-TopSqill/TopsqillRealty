@@ -209,6 +209,9 @@ export class AdsService {
       ? await this.q(`select m.id, m.kind, m.variants from listing_media lm join media m on m.id = lm.media_id where lm.listing_id = $1 and m.status = 'ready' and m.kind in ('image','video') order by lm.position`, [l.id])
       : (c.media_ids?.length ? await this.q(`select id, kind, variants from media where id = any($1) and status = 'ready' and kind in ('image','video')`, [c.media_ids]) : []);
     const deliveries = await this.q(`select platform, status, error, stats, spend_paise as "spendPaise", budget_inr as "budgetInr", synced_at as "syncedAt" from campaign_deliveries where campaign_id = $1 order by created_at`, [id]);
+    // The ad account is Topsqill's: its totals are for admins, not for whoever owns the campaign.
+    const [viewer] = await this.q<{ is_admin: boolean }>("select is_admin from users where id = $1", [userId]);
+    if (!viewer?.is_admin) for (const d of deliveries) for (const m of ((d as { stats?: { meta?: { account?: unknown }[] } }).stats?.meta ?? [])) delete m.account;
     const { publicBase } = await import("../media/storage");
     const base = publicBase();
     const problems: string[] = [];
@@ -245,6 +248,7 @@ export class AdsService {
         leads: Number(c.leads_count), qualifiedLeads: Number(c.qualified_count),
         costPerQualifiedLeadInr: Number(c.qualified_count) ? Math.round(Number(c.spend_inr) / Number(c.qualified_count)) : null,
       },
+      viewerIsAdmin: !!viewer?.is_admin,
       deliveries: currentDeliveries(deliveries).map((d) => ({ ...d, spendPaise: Number(d.spendPaise) })),
       photos: photos.map((m) => {
         const abs = (v: string | null | undefined) => (v ? (v.startsWith("http") ? v : `${base}/${v}`) : null);
