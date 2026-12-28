@@ -25,6 +25,9 @@ class SlideshowDto {
   /** JPEG data URLs, in the order they play. */
   @IsArray() @ArrayMinSize(2) @ArrayMaxSize(5) @IsString({ each: true }) @MaxLength(2_000_000, { each: true }) slides: string[];
   @IsIn(["story", "square"]) format: "story" | "square";
+  /** Words to be spoken over the video; left out for a silent one. */
+  @IsOptional() @IsString() @MaxLength(300) voice?: string;
+  @IsOptional() @IsIn(["female", "male"]) speaker?: "female" | "male";
 }
 
 @ApiTags("media")
@@ -36,7 +39,7 @@ export class MediaController {
   create(@CurrentUser() user: AuthUser, @Body() dto: CreateUploadDto) { return this.svc.createUpload(user.id, dto); }
 
   @Post("slideshow") @Throttle({ default: { limit: 6, ttl: 60_000 } }) @ApiOperation({ summary: "Make a short ad video from slides" })
-  slideshow(@CurrentUser() user: AuthUser, @Body() dto: SlideshowDto) { return this.svc.slideshow(user.id, dto.slides, dto.format); }
+  slideshow(@CurrentUser() user: AuthUser, @Body() dto: SlideshowDto) { return this.svc.slideshow(user.id, dto.slides, dto.format, dto.voice, dto.speaker); }
 
   @Get("mine") @ApiOperation({ summary: "My recent photos and videos from one source: whatsapp, instagram, facebook or upload" })
   mine(@CurrentUser() user: AuthUser, @Query("source") source = "whatsapp") {

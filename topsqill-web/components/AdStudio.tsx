@@ -148,7 +148,7 @@ export function AdStudio({ campaignId, creatives, media = [], advertiser, instag
 
           {youtube ? (
             <div style={{ border: "1px solid var(--line)", borderRadius: 14, overflow: "hidden", background: "var(--card)", maxWidth: 380 }} aria-label="YouTube preview">
-              {ytSrc ? <video src={ytSrc} controls muted playsInline preload="metadata" style={{ width: "100%", maxHeight: 420, background: "#000", display: "block" }} />
+              {ytSrc ? <video src={ytSrc} controls playsInline preload="metadata" style={{ width: "100%", maxHeight: 420, background: "#000", display: "block" }} />
                 : ytId ? <img src={`https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`} alt="The YouTube video" style={{ width: "100%", display: "block" }} />
                 : <div className="small" style={{ aspectRatio: "16/9", display: "grid", placeItems: "center", background: "#0f0f0f", color: "#fff", padding: 12, textAlign: "center" }}>Choose the video in “Run these ads” above</div>}
               <div style={{ padding: "10px 12px" }}>

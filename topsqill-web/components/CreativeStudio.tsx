@@ -140,6 +140,9 @@ export function CreativeStudio({ businessId, headline, text, onAdd, onVideo, vid
   videoOnly?: boolean;
 }) {
   const [video, setVideo] = useState<{ id: string; url: string; media: Media } | null>(null);
+  const [speak, setSpeak] = useState(true);
+  const [speaker, setSpeaker] = useState<"female" | "male">("female");
+  const [script, setScript] = useState<string | null>(null); // null = follow the words on the image
   const [biz, setBiz] = useState<{ name: string; industryId: string; products?: string } | null>(null);
   const [ai, setAi] = useState<{ available: boolean; left: number; perDay: number } | null>(null);
   const [src, setSrc] = useState<"ai" | "photo">("ai");
@@ -245,8 +248,9 @@ export function CreativeStudio({ businessId, headline, text, onAdd, onVideo, vid
     }, "image/jpeg", 0.92);
   }
 
+  const spoken = script ?? [d.headline, d.line, d.button].map((x) => x.trim().replace(/[.!?]+$/, "")).filter(Boolean).join(". ").slice(0, 300);
   // The pictures or words changed: the video on screen no longer matches them.
-  useEffect(() => { setVideo(null); }, [pic, d]);
+  useEffect(() => { setVideo(null); }, [pic, d, speak, speaker, script]);
 
   /** Every picture in turn (the headline first, then the line, the call button last), turned into an MP4. */
   async function makeVideo() {
@@ -264,7 +268,7 @@ export function CreativeStudio({ businessId, headline, text, onAdd, onVideo, vid
         draw(c, await loadImg(pics[i % pics.length]), { ...d, ...w, fmt: format, layout, lift: format === "story" ? 0.18 : 0 }, font);
         return c.toDataURL("image/jpeg", 0.82);
       }));
-      const made = await clientApi<{ mediaId: string }>("/v1/media/slideshow", { method: "POST", body: { slides, format } });
+      const made = await clientApi<{ mediaId: string }>("/v1/media/slideshow", { method: "POST", body: { slides, format, ...(speak && spoken.trim() ? { voice: spoken.trim(), speaker } : {}) } });
       // The new video is prepared in the background; wait until it can be played.
       for (let i = 0; i < 90; i++) {
         const m = await clientApi<Media>(`/v1/media/${made.mediaId}`);
@@ -385,11 +389,22 @@ export function CreativeStudio({ businessId, headline, text, onAdd, onVideo, vid
             {onVideo ? (
               <div className="cs-ai">
                 <b className="small">🎬 Video</b>
-                <p className="small muted" style={{ margin: "4px 0 6px" }}>About {videoLength(options.length)} seconds, no voice, showing {options.length > 1 ? `your ${Math.min(options.length, MAX_SLIDES)} pictures` : "your picture"}: the headline first, the button at the end. {d.fmt === "story" ? "Full-screen, for Shorts, Reels and Stories." : "Square. Choose “Story 9:16” above for Shorts and Reels."}</p>
+                <p className="small muted" style={{ margin: "4px 0 6px" }}>About {videoLength(options.length)} seconds{speak ? " or a little more" : ""}, showing {options.length > 1 ? `your ${Math.min(options.length, MAX_SLIDES)} pictures` : "your picture"}: the headline first, the button at the end. {d.fmt === "story" ? "Full-screen, for Shorts, Reels and Stories." : "Square. Choose “Story 9:16” above for Shorts and Reels."}</p>
+                <label className="row small" style={{ gap: 6, marginBottom: 6 }}><input type="checkbox" checked={speak} onChange={(e) => setSpeak(e.target.checked)} /> <b>AI voice-over</b><span className="muted">(English)</span></label>
+                {speak ? (
+                  <div style={{ marginBottom: 8 }}>
+                    <textarea rows={3} maxLength={300} autoComplete="off" aria-label="Words to be spoken" value={spoken} onChange={(e) => setScript(e.target.value)} placeholder="What should the voice say?" />
+                    <div className="cs-chips" style={{ marginTop: 6 }}>
+                      {(["female", "male"] as const).map((v) => <button key={v} type="button" className={speaker === v ? "on" : ""} onClick={() => setSpeaker(v)}>{v === "female" ? "Woman" : "Man"}</button>)}
+                      {script !== null ? <button type="button" onClick={() => setScript(null)}>Use the words on the image</button> : null}
+                    </div>
+                  </div>
+                ) : null}
                 <button type="button" className={`btn sm ${videoOnly ? "btn-ai" : "btn-o"}`} disabled={!!busy} onClick={makeVideo}>{busy === "video" ? "Making your video… (about 30 seconds)" : video ? "Make it again" : "Make a video"}</button>
                 {video ? (
                   <>
-                    <video src={video.url} controls autoPlay muted loop playsInline style={{ width: "100%", maxHeight: 420, marginTop: 8, borderRadius: 10, background: "#000" }} />
+                    {/* With a voice-over it waits for a tap, so it can be heard. */}
+                    <video src={video.url} controls autoPlay={!speak} muted={!speak} loop playsInline style={{ width: "100%", maxHeight: 420, marginTop: 8, borderRadius: 10, background: "#000" }} />
                     <button type="button" className="btn btn-ai sm" style={{ marginTop: 6 }} onClick={addVideo}>Add video to ad</button>
                   </>
                 ) : null}

@@ -464,7 +464,7 @@ export function RunAds({ campaignId, budgetInr, days, listingId, listingMediaIds
                   <div className="row" style={{ gap: 10, flexWrap: "wrap", alignItems: "flex-start" }} role="radiogroup" aria-label="Video for YouTube">
                     {videos.map((v, i) => (
                       <div key={v.id} style={{ width: 150, borderRadius: 10, padding: 6, background: "var(--card)", border: ytVideo === v.id ? "3px solid var(--vio)" : "1px solid var(--line)" }}>
-                        {v.url ? <video src={v.url} controls muted playsInline preload="metadata" style={{ width: "100%", height: 150, borderRadius: 6, background: "#000" }} /> : <div style={{ height: 150, display: "grid", placeItems: "center" }}>🎬</div>}
+                        {v.url ? <video src={v.url} controls playsInline preload="metadata" style={{ width: "100%", height: 150, borderRadius: 6, background: "#000" }} /> : <div style={{ height: 150, display: "grid", placeItems: "center" }}>🎬</div>}
                         <label className="row small" style={{ gap: 6, marginTop: 4, cursor: "pointer" }}>
                           <input type="radio" name="yt-video" checked={ytVideo === v.id} onChange={() => { setYtVideo(v.id); setYtUrl(""); }} />
                           Use video {i + 1}

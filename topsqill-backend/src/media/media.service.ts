@@ -7,6 +7,7 @@ import { newId } from "../common/ids";
 import { uploadUrl, publicBase, checkSignature, saveLocalUpload, saveLocalUploadPart, localUploadSize, isLocalStorage, privateReadUrl, writeUpload } from "./storage";
 import { CacheService } from "../redis/redis.module";
 import { makeSlideshow, type SlideFormat } from "./slideshow";
+import { voiceOver, type Speaker } from "./voice-over";
 
 /** The real type of an image from its first bytes; a server's content-type header isn't trusted. */
 export function sniffImage(b: Buffer): { mime: string; ext: string } | null {
@@ -79,7 +80,7 @@ export class MediaService {
   }
 
   /** A short ad video from slides drawn in the browser; it lands in the member's uploads. */
-  async slideshow(userId: string, slides: string[], format: SlideFormat) {
+  async slideshow(userId: string, slides: string[], format: SlideFormat, voice?: string, speaker: Speaker = "female") {
     const pics = slides.map((s) => {
       const b = Buffer.from(/^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(s)?.[1] ?? "", "base64");
       if (sniffImage(b)?.ext !== "jpg") throw new BadRequestException("A slide couldn't be read. Please try again.");
@@ -89,7 +90,9 @@ export class MediaService {
     if (this.rendering) throw new BadRequestException("Another video is being made right now. Try again in a minute.");
     this.rendering = true;
     try {
-      const video = await makeSlideshow(pics, format).catch(() => { throw new BadRequestException("Couldn't make the video. Please try again."); });
+      const spoken = voice?.trim() ? await voiceOver(voice.trim(), speaker) : null;
+      if (voice?.trim() && !spoken) throw new BadRequestException("Couldn't make the voice-over. Try again, or untick it for a silent video.");
+      const video = await makeSlideshow(pics, format, spoken).catch(() => { throw new BadRequestException("Couldn't make the video. Please try again."); });
       return await this.storeOwn(userId, video, "video/mp4", "upload");
     } finally { this.rendering = false; }
   }
