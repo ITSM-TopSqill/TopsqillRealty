@@ -122,7 +122,7 @@ function WhatsAppPanel({ onAdd, room, have }: { onAdd: (items: UploadedItem[]) =
   return (
     <div style={panel}>
       <p className="small" style={{ margin: 0 }}>
-        Send your property’s photos and videos on WhatsApp to <b>{info.number}</b>{info.myPhone ? <> from your number <b>{info.myPhone}</b></> : null}. They appear here in a few seconds.
+        Send your photos and videos on WhatsApp to <b>{info.number}</b>{info.myPhone ? <> from your number <b>{info.myPhone}</b></> : null}. They appear here in a few seconds.
       </p>
       {!info.myPhone ? <p className="small error" style={{ margin: "6px 0 0" }}>Your account has no mobile number. <a href="/settings/account">Link your WhatsApp</a> first, so we know the photos are yours.</p> : null}
       <a className="btn btn-p sm" style={{ marginTop: 8, display: "inline-block" }} href={`https://wa.me/${digits}?text=${encodeURIComponent("Photos for my Topsqill listing")}`} target="_blank" rel="noopener noreferrer">Open WhatsApp</a>

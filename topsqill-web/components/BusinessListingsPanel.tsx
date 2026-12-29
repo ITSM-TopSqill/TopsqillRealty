@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { clientApi } from "@/lib/api";
 import { MediaUploader, type UploadedItem } from "./MediaUploader";
+import { MediaSources } from "./MediaSources";
 import { PhotoSuggestions } from "./PhotoSuggestions";
 import { BusinessListingImport } from "./BusinessListingImport";
 import { imageUrl } from "@/lib/format";
@@ -135,6 +136,8 @@ export function BusinessListingsPanel({ businessId }: { businessId: string }) {
 
             <section className="bf-sec">
               <div className="bf-sec-h"><span className="bf-num">1</span><div><h3>Photos &amp; video *</h3><p>At least one photo. The first is the cover, shown in search and on the wall.</p></div></div>
+              <MediaSources room={10 - media.length} have={media.map((m) => m.mediaId)}
+                onAdd={(added) => setMedia((prev) => [...prev, ...added.filter((a) => !prev.some((x) => x.mediaId === a.mediaId))].slice(0, 10))} />
               <PhotoSuggestions name={name.trim() || biz?.name || ""} line={biz?.name} industryId={biz?.industryId ?? ""} industryLabel={biz?.label} sector={biz?.sector}
                 products={name.trim() || undefined} about={description || undefined} room={10 - media.length} max={10}
                 onPick={(files) => setIncoming((x) => ({ id: (x?.id ?? 0) + 1, files }))}
