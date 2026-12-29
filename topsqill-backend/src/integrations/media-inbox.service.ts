@@ -1,7 +1,9 @@
 import { Injectable, Inject, Logger } from "@nestjs/common";
-import { eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { DB_READ, type Database } from "../db/db.module";
-import { users } from "../db/schema";
+import { businesses, users } from "../db/schema";
+import { BusinessListingBulkService } from "../business/listing-bulk.service";
+import { isRealtyIndustry } from "../business/industries";
 import { MediaService } from "../media/media.service";
 import { CacheService } from "../redis/redis.module";
 import { normalisePhone } from "../auth/phone";
@@ -11,17 +13,20 @@ import { env } from "../common/env";
 const GRAPH = `https://graph.facebook.com/${GRAPH_VERSION}`;
 const MAX_FILE = 100e6;
 const PER_DAY = 300;
+const DRAFTS_PER_DAY = 30;
+/** How long photos wait for the message that describes them. */
+const WAIT_SECONDS = 3600;
+const SMALL_TALK = /^(hi+|hello|hey|namaste|thanks?|thank you|ok(ay)?)\W*$/i;
+const HOW_TO = "To list something on Topsqill: send its photos here, then one message with the name, price and a few details. I'll save it as a draft for you to check.";
 
 /**
- * Topsqill's WhatsApp number as a media inbox. A member sends photos and
- * videos of their property from the number they signed in with; each one is
- * downloaded from WhatsApp and added to their Topsqill media, ready to pick
- * into a listing ("From WhatsApp"). They're the member's own files, so
- * nothing is taken from any other site.
+ * Topsqill's WhatsApp number. A member sends photos and videos from the number they
+ * signed in with; each is added to their Topsqill media. A message of details after
+ * them turns those files into a DRAFT listing on their business, which only they can
+ * see until they publish it. Real estate businesses keep property listings with
+ * fields of their own, so for them the files are only saved to their media.
  *
- * Senders who aren't members get a short reply on how to join. Replies are
- * sent at most once every two minutes per sender, so ten photos don't bring
- * ten replies.
+ * Senders who aren't members get a short reply on how to join.
  */
 @Injectable()
 export class MediaInboxService {
@@ -31,6 +36,7 @@ export class MediaInboxService {
     @Inject(DB_READ) private readonly read: Database,
     private readonly mediaSvc: MediaService,
     private readonly cache: CacheService,
+    private readonly listings: BusinessListingBulkService,
   ) {}
 
   get configured() { return !!env.WHATSAPP_TOKEN && !!env.WHATSAPP_PHONE_NUMBER_ID; }
@@ -62,31 +68,118 @@ export class MediaInboxService {
     for (const m of value.messages ?? []) {
       const from = normalisePhone(String(m.from ?? ""));
       if (!from) continue;
+      // WhatsApp sends a message again if we're slow to answer: handle each one once.
+      if (m.id && (await this.cache.redis.set(`wa-inbox:msg:${m.id}`, "1", "EX", 86_400, "NX").catch(() => "OK")) !== "OK") continue;
       const [member] = await this.read.select({ id: users.id }).from(users).where(eq(users.phone, from)).limit(1);
       if (!member) {
-        await this.reply(from, "Hi! To add photos and videos to Topsqill, first sign in at topsqill.tech with this WhatsApp number, then send them here again.");
+        await this.reply(from, "Hi! To list on Topsqill, first sign in at topsqill.tech with this WhatsApp number, then send your photos here again.");
         continue;
       }
+      if (m.type === "text") { await this.message(member.id, from, String(m.text?.body ?? "").trim()); continue; }
       const item = m.type === "image" ? m.image : m.type === "video" ? m.video
         : m.type === "document" && /^(image|video)\//.test(m.document?.mime_type ?? "") ? m.document : null;
-      if (!item?.id) {
-        await this.reply(from, "Send photos or videos of your property here (as photos, or as documents for full quality). They'll appear in Topsqill under New listing → From WhatsApp.");
-        continue;
-      }
-      const day = `wa-inbox:${member.id}:${new Date().toISOString().slice(0, 10)}`;
-      const n = await this.cache.redis.incr(day).catch(() => 0);
-      if (n === 1) await this.cache.redis.expire(day, 86_400).catch(() => {});
-      if (n > PER_DAY) { await this.reply(from, `You've sent ${PER_DAY} files today, the daily limit. Send the rest tomorrow, or upload them on the website.`); continue; }
-      try {
-        const file = await this.download(String(item.id));
-        await this.mediaSvc.storeOwn(member.id, file.body, file.mime, "whatsapp");
-        await this.reply(from, "✅ Got it! It's in your Topsqill media: open New listing (or Edit listing) → From WhatsApp to add it. Send as many as you like.");
-      } catch (e) {
-        this.log.warn(`couldn't save WhatsApp media from ${from.slice(0, 6)}…: ${(e as Error).message.slice(0, 160)}`);
-        await this.reply(from, "Sorry, that file couldn't be saved. Please send a photo or an MP4 video under 100 MB.", true);
-      }
+      if (!item?.id) { await this.reply(from, HOW_TO); continue; }
+      await this.file(member.id, from, item);
     }
     return { ok: true };
+  }
+
+  private async file(userId: string, from: string, item: { id: string; caption?: string }) {
+    const r = this.cache.redis;
+    const day = `wa-inbox:${userId}:${new Date().toISOString().slice(0, 10)}`;
+    const n = await r.incr(day).catch(() => 0);
+    if (n === 1) await r.expire(day, 86_400).catch(() => {});
+    if (n > PER_DAY) { await this.reply(from, `You've sent ${PER_DAY} files today, the daily limit. Send the rest tomorrow, or upload them on the website.`); return; }
+    const busy = `wa-inbox:busy:${userId}`;
+    await r.incr(busy).catch(() => {});
+    await r.expire(busy, 120).catch(() => {});
+    try {
+      const file = await this.download(String(item.id));
+      const saved = await this.mediaSvc.storeOwn(userId, file.body, file.mime, "whatsapp");
+      await this.keep(`wa-inbox:files:${userId}`, saved.mediaId);
+      if (item.caption?.trim()) await this.keep(`wa-inbox:words:${userId}`, item.caption.trim().slice(0, 1000));
+      if (saved.kind === "image" && (await r.llen(`wa-inbox:pics:${userId}`).catch(() => 0)) < 4) {
+        const small = await this.thumbnail(file.body);
+        if (small) await this.keep(`wa-inbox:pics:${userId}`, small.toString("base64"));
+      }
+      await this.reply(from, "✅ Got it. When you've sent all the photos, send one message with the name, price and details (or DONE), and I'll save a draft listing. The photos are also kept under From WhatsApp.");
+    } catch (e) {
+      this.log.warn(`couldn't save WhatsApp media from ${from.slice(0, 6)}…: ${(e as Error).message.slice(0, 160)}`);
+      await this.reply(from, "Sorry, that file couldn't be saved. Please send a photo or an MP4 video under 100 MB.", true);
+    } finally {
+      await r.decr(busy).catch(() => {});
+    }
+  }
+
+  private async keep(key: string, value: string) {
+    await this.cache.redis.rpush(key, value).catch(() => {});
+    await this.cache.redis.expire(key, WAIT_SECONDS).catch(() => {});
+  }
+
+  private async thumbnail(body: Buffer) {
+    try {
+      const sharp = (await import("sharp")).default;
+      return await sharp(body).rotate().resize({ width: 1024, height: 1024, fit: "inside", withoutEnlargement: true }).jpeg({ quality: 78 }).toBuffer();
+    } catch { return null; }
+  }
+
+  /** A typed message: the details of the photos sent before it, or the answer to "which business?". */
+  private async message(userId: string, from: string, text: string) {
+    const r = this.cache.redis;
+    const chooseKey = `wa-inbox:choose:${userId}`;
+    const waiting = await r.get(chooseKey).catch(() => null);
+    if (waiting && /^\d{1,2}$/.test(text)) {
+      const { details, ids } = JSON.parse(waiting) as { details: string; ids: string[] };
+      const businessId = ids[Number(text) - 1];
+      if (!businessId) { await this.reply(from, `Reply with a number from 1 to ${ids.length}.`, true); return; }
+      await r.del(chooseKey).catch(() => {});
+      this.later(userId, from, businessId, details);
+      return;
+    }
+    const sent = await r.llen(`wa-inbox:files:${userId}`).catch(() => 0);
+    const stillArriving = Number(await r.get(`wa-inbox:busy:${userId}`).catch(() => 0)) > 0;
+    if ((!sent && !stillArriving) || SMALL_TALK.test(text)) { await this.reply(from, HOW_TO, true); return; }
+    const details = /^done\W*$/i.test(text) ? "" : text;
+    const mine = await this.read.select({ id: businesses.id, name: businesses.name, industryId: businesses.industryId }).from(businesses)
+      .where(and(eq(businesses.ownerId, userId), eq(businesses.status, "active"))).orderBy(asc(businesses.createdAt)).limit(30);
+    const eligible = mine.filter((b) => !isRealtyIndustry(b.industryId)).slice(0, 9);
+    if (!eligible.length) {
+      await this.reply(from, mine.length
+        ? "Your photos are saved. For a property, open New listing on topsqill.tech and pick them under From WhatsApp."
+        : "Your photos are saved. Add your business at topsqill.tech/my-business, then send your message again.", true);
+      return;
+    }
+    if (eligible.length > 1) {
+      await r.set(chooseKey, JSON.stringify({ details, ids: eligible.map((b) => b.id) }), "EX", WAIT_SECONDS).catch(() => {});
+      await this.reply(from, `Which business is this for? Reply with the number.\n${eligible.map((b, i) => `${i + 1}. ${b.name}`).join("\n")}`, true);
+      return;
+    }
+    this.later(userId, from, eligible[0].id, details);
+  }
+
+  /** Writing the draft takes a while, so it happens after WhatsApp has had its answer. */
+  private later(userId: string, from: string, businessId: string, details: string) {
+    void this.draft(userId, from, businessId, details).catch(async (e) => {
+      this.log.warn(`couldn't draft a listing from WhatsApp: ${(e as Error).message.slice(0, 200)}`);
+      await this.reply(from, "Sorry, I couldn't make the draft. Your photos are saved: send your message again to retry.", true);
+    });
+  }
+
+  async draft(userId: string, from: string, businessId: string, details: string) {
+    const r = this.cache.redis;
+    // Photos sent just before the message may still be coming in.
+    for (let i = 0; i < 20 && Number(await r.get(`wa-inbox:busy:${userId}`).catch(() => 0)) > 0; i++) await new Promise((ok) => setTimeout(ok, 1000));
+    const keys = ["files", "words", "pics"].map((k) => `wa-inbox:${k}:${userId}`);
+    const [files, words, pics] = await Promise.all(keys.map((k) => r.lrange(k, 0, -1)));
+    if (!files.length) return;
+    const day = `wa-inbox:drafts:${userId}:${new Date().toISOString().slice(0, 10)}`;
+    const n = await r.incr(day).catch(() => 0);
+    if (n === 1) await r.expire(day, 86_400).catch(() => {});
+    if (n > DRAFTS_PER_DAY) { await this.reply(from, "That's today's limit for drafts from WhatsApp. Add the rest on the website.", true); return; }
+    const row = await this.listings.draftFromChat(userId, businessId, [...words, details].filter(Boolean).join("\n"), files, pics.map((p) => Buffer.from(p, "base64")));
+    await r.del(...keys).catch(() => {});
+    const todo = row.issues.length ? `\nBefore publishing: ${row.issues.slice(0, 3).join("; ")}.` : "";
+    await this.reply(from, `📝 Draft saved: ${row.name}${todo}\nCheck and publish it here: ${env.WEB_URL.replace(/\/$/, "")}/my-business/${businessId}?tab=listings`, true);
   }
 
   /** WhatsApp gives a media id; its short-lived link needs our token to download. */

@@ -33,6 +33,7 @@ describe("WhatsApp media inbox", () => {
     set: async (k: string, v: string, ..._a: unknown[]) => { if (_a.includes("NX") && store.has(k)) return null; store.set(k, v); return "OK"; },
     incr: async (k: string) => { const n = Number(store.get(k) ?? 0) + 1; store.set(k, String(n)); return n; },
     expire: async () => 1,
+    decr: async () => 0, rpush: async () => 1, llen: async () => 0,
   } };
   const memberPhone = "+919800000001";
   const read = { select: () => ({ from: () => ({ where: () => ({ limit: async () => (lastPhone === memberPhone ? [{ id: "u1", phone: memberPhone }] : []) }) }) }) };
@@ -51,7 +52,7 @@ describe("WhatsApp media inbox", () => {
     }));
   });
 
-  const svc = () => new MediaInboxService(read as never, mediaSvc as never, cache as never);
+  const svc = () => new MediaInboxService(read as never, mediaSvc as never, cache as never, {} as never);
   const msg = (from: string, extra: Record<string, unknown>) => ({ metadata: { phone_number_id: "111" }, messages: [{ from: from.replace("+", ""), id: "w1", ...extra }] });
 
   it("knows its own number", () => {
@@ -61,8 +62,8 @@ describe("WhatsApp media inbox", () => {
 
   it("saves a member's photo as their own media, and replies once", async () => {
     lastPhone = memberPhone;
-    await svc().receive(msg(memberPhone, { type: "image", image: { id: "media-1" } }));
-    await svc().receive(msg(memberPhone, { type: "image", image: { id: "media-1" } }));
+    await svc().receive(msg(memberPhone, { id: "first", type: "image", image: { id: "media-1" } }));
+    await svc().receive(msg(memberPhone, { id: "second", type: "image", image: { id: "media-1" } }));
     expect(stored).toEqual([{ user: "u1", mime: "image/jpeg", source: "whatsapp" }, { user: "u1", mime: "image/jpeg", source: "whatsapp" }]);
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatch(/From WhatsApp/);

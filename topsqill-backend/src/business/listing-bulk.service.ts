@@ -269,6 +269,33 @@ export class BusinessListingBulkService {
     return this.draftFromMedia(userId, biz, { transcript, pictures }, note);
   }
 
+  /**
+   * One listing from a chat message: the member's own words, a few of the photos they sent, and those
+   * files attached. Always a draft, for them to check before publishing.
+   */
+  async draftFromChat(userId: string, businessId: string, details: string, mediaIds: string[], pictures: Buffer[]) {
+    const biz = await this.myBusiness(userId, businessId);
+    const group = fieldGroupForIndustry(biz.industryId);
+    const labels = FIELD_GROUP_SCHEMAS[group].map((f) => `"${f.key}" (${f.label}${f.options ? `; one of ${f.options.join(", ")}` : ""})`).join("; ");
+    const words = details.trim().slice(0, 4000);
+    const prompt = `A business sent photos and a short message to list ONE product or service it sells. Write that listing from the message and the photos. The message is the seller's own words (it may be informal, or Hindi typed in English letters); write the name and description in clear English for buyers. Never invent a price or a fact: leave out what neither the message nor a photo says. Never mention the message or the photos. Return JSON {"name":string,"description":string,"fields":{...}}. Fields use these keys: ${labels}.\n\nMESSAGE:\n${words || "(none: go by the photos)"}`;
+    const images = pictures.map((f) => ({ base64: f.toString("base64"), mediaType: "image/jpeg" as const }));
+    const { data: out } = await this.claude.json<{ name?: string; description?: string; fields?: Record<string, unknown> }>(
+      prompt, () => ({}), { userId, feature: "business-listing-import", maxTokens: 1000, images });
+    const cells: Record<string, string> = {
+      name: String(out.name ?? "").trim() || words.split("\n")[0].slice(0, 80) || "New listing",
+      description: String(out.description ?? "").trim() || words,
+    };
+    for (const [k, v] of Object.entries(out.fields ?? {})) cells[k] = v == null ? "" : String(v);
+    const { item, issues } = mapRow(group, cells);
+    const [row] = await this.db.insert(businessListings).values({
+      id: newId(), businessId: biz.id, ownerId: userId, name: item.name.slice(0, 160), fieldGroup: group,
+      fields: item.fields as never, description: item.description.slice(0, 2000) || null,
+      mediaIds: mediaIds.slice(0, 10), status: "draft",
+    }).returning({ id: businessListings.id, name: businessListings.name });
+    return { ...row, issues };
+  }
+
   /** Saves the rows the member kept, as drafts. Drafts are never public until a photo is added and they are published. */
   async commit(userId: string, businessId: string, items: unknown[]) {
     const biz = await this.myBusiness(userId, businessId);

@@ -15,6 +15,6 @@ import { BusinessController } from "./business.controller";
   imports: [MediaModule, LeadsModule, AiModule, MessagingModule, NotificationsModule],
   providers: [BusinessService, GenericCampaignsService, BusinessListingsService, BusinessRequirementsService, BusinessListingBulkService],
   controllers: [BusinessController],
-  exports: [BusinessService, GenericCampaignsService, BusinessListingsService, BusinessRequirementsService],
+  exports: [BusinessService, GenericCampaignsService, BusinessListingsService, BusinessRequirementsService, BusinessListingBulkService],
 })
 export class BusinessModule {}
