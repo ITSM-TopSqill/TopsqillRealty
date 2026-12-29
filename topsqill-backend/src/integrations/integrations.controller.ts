@@ -1,5 +1,6 @@
 import { Body, Controller, Delete, Get, Param, Post, Query, Req, UnauthorizedException, type RawBodyRequest } from "@nestjs/common";
 import { ApiTags, ApiOperation } from "@nestjs/swagger";
+import { Throttle } from "@nestjs/throttler";
 import { IsIn, IsOptional, IsString, IsArray, MaxLength, ArrayMaxSize, ArrayMinSize } from "class-validator";
 import { WhatsAppService } from "./whatsapp.service";
 import { MediaInboxService } from "./media-inbox.service";
@@ -48,6 +49,10 @@ export class IntegrationsController {
   ) {}
 
   /* ------------------- my own photos and videos: WhatsApp, Instagram, Facebook ------------------- */
+
+  @Post("whatsapp/link") @Throttle({ default: { ttl: 60_000, limit: 5 } })
+  @ApiOperation({ summary: "A code to send from WhatsApp, to add that number to my account" })
+  linkWhatsApp(@CurrentUser() user: AuthUser) { return this.inbox.linkCode(user.id); }
 
   @Get("whatsapp/inbox") @ApiOperation({ summary: "Topsqill's WhatsApp number that members send their photos and videos to" })
   async inboxInfo(@CurrentUser() user: AuthUser) {

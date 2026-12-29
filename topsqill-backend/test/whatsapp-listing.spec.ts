@@ -27,7 +27,7 @@ function setup(shops: { id: string; name: string; industryId: string }[]) {
   let files = 0;
   const media = { storeOwn: vi.fn(async () => ({ mediaId: `m${++files}`, kind: "image", status: "processing" })) };
   const listings = { draftFromChat: vi.fn(async () => ({ id: "l1", name: "Teak chair", issues: [] as string[] })) };
-  const svc = new MediaInboxService(read as never, media as never, { redis: fakeRedis() } as never, listings as never);
+  const svc = new MediaInboxService(read as never, media as never, { redis: fakeRedis() } as never, listings as never, {} as never);
   const said: string[] = [];
   Object.assign(svc, { download: async () => ({ body: Buffer.from("x"), mime: "image/jpeg" }), reply: async (_: string, t: string) => { said.push(t); } });
   let id = 0;
@@ -69,5 +69,42 @@ describe("WhatsApp photos to a draft listing", () => {
     const r = setup([{ id: "b3", name: "Realty", industryId: "real_estate_agency" }]);
     await r.photo(); await r.text("2 BHK flat"); await r.settle();
     expect(r.listings.draftFromChat).not.toHaveBeenCalled();
+  });
+});
+
+describe("linking a WhatsApp number to an account", () => {
+  function make(opts: { phoneTaken?: boolean } = {}) {
+    const redis = fakeRedis();
+    const set = vi.fn();
+    const rows = (cols: Record<string, unknown>) => ("phone" in cols ? [{ phone: null }] : opts.phoneTaken ? [{ id: "someone-else" }] : []);
+    const read = { select: (cols: Record<string, unknown>) => { const q: any = { from: () => q, where: () => q, limit: async () => rows(cols) }; return q; } };
+    const db = { update: () => ({ set: (v: unknown) => { set(v); return { where: () => ({ returning: async () => [{ name: "Asha" }] }) }; } }) };
+    const svc = new MediaInboxService(read as never, {} as never, { redis } as never, {} as never, db as never);
+    const said: string[] = [];
+    Object.assign(svc, { number: async () => "+91 93551 35887", reply: async (_: string, t: string) => { said.push(t); } });
+    const send = (body: string) => svc.receive({ messages: [{ id: body + said.length, from: "919999999999", type: "text", text: { body } }] });
+    return { svc, set, said, send };
+  }
+
+  it("adds the sender's number to the account that asked for the code, once", async () => {
+    const t = make();
+    const { message, url } = await t.svc.linkCode("u1");
+    expect(message).toMatch(/^LINK [A-F0-9]{12}$/);
+    expect(url).toContain("wa.me/919355135887");
+    await t.send(message.toLowerCase());
+    expect(t.set).toHaveBeenCalledWith({ phone: "+919999999999" });
+    expect(t.said.at(-1)).toContain("Asha");
+    await t.send(message); // used up
+    expect(t.set).toHaveBeenCalledTimes(1);
+    expect(t.said.at(-1)).toContain("expired");
+  });
+
+  it("changes nothing for a made-up code or a number another account has", async () => {
+    const t = make({ phoneTaken: true });
+    await t.send("LINK 000000000000");
+    const { message } = await t.svc.linkCode("u1");
+    await t.send(message);
+    expect(t.set).not.toHaveBeenCalled();
+    expect(t.said.at(-1)).toContain("another Topsqill account");
   });
 });

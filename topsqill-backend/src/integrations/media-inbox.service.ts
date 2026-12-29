@@ -1,6 +1,7 @@
-import { Injectable, Inject, Logger } from "@nestjs/common";
-import { and, asc, eq } from "drizzle-orm";
-import { DB_READ, type Database } from "../db/db.module";
+import { Injectable, Inject, Logger, BadRequestException } from "@nestjs/common";
+import { randomBytes } from "node:crypto";
+import { and, asc, eq, isNull } from "drizzle-orm";
+import { DB, DB_READ, type Database } from "../db/db.module";
 import { businesses, users } from "../db/schema";
 import { BusinessListingBulkService } from "../business/listing-bulk.service";
 import { isRealtyIndustry } from "../business/industries";
@@ -16,6 +17,10 @@ const PER_DAY = 300;
 const DRAFTS_PER_DAY = 30;
 /** How long photos wait for the message that describes them. */
 const WAIT_SECONDS = 3600;
+/** How long a "link my WhatsApp" code works. */
+const LINK_SECONDS = 600;
+/** The code is long and random on purpose: guessing one would attach a stranger's number to someone's account. */
+const LINK_MESSAGE = /^\s*link\s+([A-F0-9]{12})\s*$/i;
 const SMALL_TALK = /^(hi+|hello|hey|namaste|thanks?|thank you|ok(ay)?)\W*$/i;
 const HOW_TO = "To list something on Topsqill: send its photos here, then one message with the name, price and a few details. I'll save it as a draft for you to check.";
 
@@ -37,6 +42,7 @@ export class MediaInboxService {
     private readonly mediaSvc: MediaService,
     private readonly cache: CacheService,
     private readonly listings: BusinessListingBulkService,
+    @Inject(DB) private readonly db: Database,
   ) {}
 
   get configured() { return !!env.WHATSAPP_TOKEN && !!env.WHATSAPP_PHONE_NUMBER_ID; }
@@ -64,12 +70,45 @@ export class MediaInboxService {
     return u?.phone ?? null;
   }
 
+  /**
+   * For a member with no mobile number on their account: a one-time code to send from their
+   * WhatsApp. The message arriving (signed by Meta) proves the number is theirs.
+   */
+  async linkCode(userId: string) {
+    const number = await this.number();
+    if (!number) throw new BadRequestException("WhatsApp isn't switched on for Topsqill yet.");
+    if (await this.phoneOf(userId)) throw new BadRequestException("Your account already has a mobile number.");
+    const code = randomBytes(6).toString("hex").toUpperCase();
+    await this.cache.redis.set(`wa-link:${code}`, userId, "EX", LINK_SECONDS);
+    const message = `LINK ${code}`;
+    return { number, message, url: `https://wa.me/${number.replace(/\D/g, "")}?text=${encodeURIComponent(message)}`, minutes: LINK_SECONDS / 60 };
+  }
+
+  private async link(from: string, code: string) {
+    const key = `wa-link:${code.toUpperCase()}`;
+    const userId = await this.cache.redis.get(key).catch(() => null);
+    if (!userId) { await this.reply(from, "That code has expired. Get a new one in Settings → Account on topsqill.tech.", true); return; }
+    const [taken] = await this.read.select({ id: users.id }).from(users).where(eq(users.phone, from)).limit(1);
+    if (taken) {
+      await this.reply(from, taken.id === userId ? "This number is already linked." : "This number already belongs to another Topsqill account. Sign in with it, or contact us at topsqill.tech/contact.", true);
+      return;
+    }
+    // Only ever fills an empty number: a number already used for signing in is never replaced this way.
+    const [done] = await this.db.update(users).set({ phone: from }).where(and(eq(users.id, userId), isNull(users.phone), eq(users.status, "active"))).returning({ name: users.name });
+    await this.cache.redis.del(key).catch(() => {});
+    await this.reply(from, done
+      ? `✅ This number is now linked to the Topsqill account of ${done.name}. Send photos here, then a message with the details, to make a draft listing. If that isn't you, tell us at topsqill.tech/contact.`
+      : "That account couldn't be linked. Check Settings → Account on topsqill.tech.", true);
+  }
+
   async receive(value: Record<string, any>) {
     for (const m of value.messages ?? []) {
       const from = normalisePhone(String(m.from ?? ""));
       if (!from) continue;
       // WhatsApp sends a message again if we're slow to answer: handle each one once.
       if (m.id && (await this.cache.redis.set(`wa-inbox:msg:${m.id}`, "1", "EX", 86_400, "NX").catch(() => "OK")) !== "OK") continue;
+      const link = m.type === "text" ? LINK_MESSAGE.exec(String(m.text?.body ?? "")) : null;
+      if (link) { await this.link(from, link[1]); continue; }
       const [member] = await this.read.select({ id: users.id }).from(users).where(eq(users.phone, from)).limit(1);
       if (!member) {
         await this.reply(from, "Hi! To list on Topsqill, first sign in at topsqill.tech with this WhatsApp number, then send your photos here again.");
