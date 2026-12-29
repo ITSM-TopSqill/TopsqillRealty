@@ -238,6 +238,8 @@ export function AdvancedSettings({ campaignId, initial, editable, property, text
   const [a, setA] = useState<Advanced>(initial ?? {});
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  // Ticked beside the platforms in "Run these ads", so a later save here keeps it.
+  useEffect(() => { setA((x) => ({ ...x, whatsappStatus: initial?.whatsappStatus })); }, [initial?.whatsappStatus]);
   const set = (p: Partial<Advanced>) => { setA((x) => ({ ...x, ...p })); setMsg(null); };
 
   const objective = a.objective ?? objectiveForGoal(goal);
@@ -295,22 +297,6 @@ export function AdvancedSettings({ campaignId, initial, editable, property, text
       {actions(false)}
     </details>
     <ForPlatforms any={["meta"]}>
-    <div className="card pad" style={{ marginBottom: 16 }}>
-      <label style={{ display: "flex", gap: 10, alignItems: "flex-start", fontWeight: 400, margin: 0 }}>
-        <input type="checkbox" style={{ marginTop: 3, flex: "none", width: "auto" }} checked={!!a.whatsappStatus} disabled={off || busy}
-          onChange={(e) => save({ ...a, whatsappStatus: e.target.checked || undefined })} />
-        <span>
-          <b>Also show on WhatsApp Status</b>
-          <span className="muted small" style={{ display: "block" }}>
-            {objective === "leads"
-              ? "Your Facebook and Instagram ads will open the ad's page with your enquiry form, not the form inside the app. You may get fewer enquiries for the same money."
-              : "Shown with Instagram Stories. Upright pictures and videos work best."}
-          </span>
-        </span>
-      </label>
-      {a.whatsappStatus && objective === "leads" && a.form?.whatsappReply ? <p className="muted small" style={{ marginTop: 6 }}>The instant WhatsApp reply only works with the in-app form, so it won't be sent for these ads.</p> : null}
-      {msg && !msg.ok ? <p className="error" role="status">{msg.text}</p> : null}
-    </div>
     <details className="card pad" style={{ marginBottom: 16 }} open={!!initial && Object.keys(initial).length > 0 && editable}>
       <summary style={{ cursor: "pointer", fontWeight: 800, fontSize: 16 }}>
         Advanced settings <span className="muted small" style={{ fontWeight: 400 }}>· optional, for Facebook and Instagram</span>

@@ -21,7 +21,7 @@ type Info = {
   youtubeMediaId?: string | null;
   youtubeUpload?: { status: "uploading" | "uploaded" | "failed"; videoId?: string; error?: string } | null;
   feePct: number; minBudgetInr: number; wallet: { balancePaise: number; heldPaise: number }; holdPaise: number; chargedPaise: number;
-  advanced?: { startDate?: string } | null;
+  advanced?: { startDate?: string; objective?: string; whatsappStatus?: boolean } | null;
   reviewNote?: string | null; submittedAt?: string | null; launchedAt?: string | null; endsAt?: string | null; endReason?: string | null;
   autoOptimize: boolean; optimizedAt?: string | null; optimizeNote?: string | null; autopilotCheckedAt?: string | null;
   optimizations?: { kind: string; note: string; ok: boolean; at: string }[];
@@ -147,6 +147,18 @@ export function RunAds({ campaignId, budgetInr, days, listingId, listingMediaIds
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [uploads, ytUploads]);
+
+  // Saved as soon as it's ticked, on top of the latest saved settings.
+  async function setWhatsappStatus(on: boolean) {
+    setError(""); setBusy("whatsapp");
+    try {
+      const c = await clientApi<{ advanced: Record<string, unknown> | null }>(`/v1/campaigns/${campaignId}`);
+      await clientApi(`/v1/campaigns/${campaignId}/advanced`, { method: "PATCH", body: { advanced: { ...(c.advanced ?? {}), whatsappStatus: on || undefined } } });
+      setInfo((i) => (i ? { ...i, advanced: { ...(i.advanced ?? {}), whatsappStatus: on } } : i));
+      router.refresh();
+    } catch (e) { setError((e as Error).message); }
+    finally { setBusy(null); }
+  }
 
   // Takes a video off this campaign (it stays in "Your uploads"). A listing's own video is only unticked.
   async function removeVideo(mediaId: string) {
@@ -464,10 +476,18 @@ export function RunAds({ campaignId, budgetInr, days, listingId, listingMediaIds
         <legend className="small" style={{ fontWeight: 800, marginBottom: 6 }}>1. Where</legend>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(230px,1fr))", gap: 8 }}>
           {(["meta", "google", "youtube", "linkedin"] as const).map((k) => (
-            <label key={k} className="card" style={{ padding: "10px 12px", display: "flex", gap: 10, alignItems: "flex-start", opacity: info.platforms[k] ? 1 : .5, cursor: info.platforms[k] ? "pointer" : "not-allowed", borderColor: platforms.includes(k) ? "var(--vio)" : undefined }}>
-              <input type="checkbox" disabled={!info.platforms[k]} checked={platforms.includes(k)} onChange={(e) => setPlatforms((p) => (e.target.checked ? [...p, k] : p.filter((x) => x !== k)))} style={{ marginTop: 3 }} />
-              <span><b>{PLATFORM[k].icon} {PLATFORM[k].name}</b><br /><span className="small muted">{info.platforms[k] ? PLATFORM[k].note : "Not available yet"}</span></span>
-            </label>
+            <div key={k} className="card" style={{ padding: "10px 12px", opacity: info.platforms[k] ? 1 : .5, borderColor: platforms.includes(k) ? "var(--vio)" : undefined }}>
+              <label style={{ display: "flex", gap: 10, alignItems: "flex-start", margin: 0, cursor: info.platforms[k] ? "pointer" : "not-allowed" }}>
+                <input type="checkbox" disabled={!info.platforms[k]} checked={platforms.includes(k)} onChange={(e) => setPlatforms((p) => (e.target.checked ? [...p, k] : p.filter((x) => x !== k)))} style={{ marginTop: 3 }} />
+                <span><b>{PLATFORM[k].icon} {PLATFORM[k].name}</b><br /><span className="small muted">{!info.platforms[k] ? "Not available yet" : k === "meta" && info.advanced?.whatsappStatus ? "Ads open the ad's page and its form." : PLATFORM[k].note}</span></span>
+              </label>
+              {k === "meta" && info.platforms.meta && platforms.includes("meta") ? (
+                <label style={{ display: "flex", gap: 10, alignItems: "flex-start", margin: "8px 0 0", paddingTop: 8, borderTop: "1px solid var(--line)", cursor: "pointer" }}>
+                  <input type="checkbox" disabled={!!busy} checked={!!info.advanced?.whatsappStatus} onChange={(e) => setWhatsappStatus(e.target.checked)} style={{ marginTop: 3, flex: "none", width: "auto" }} />
+                  <span className="small"><b>Also show on WhatsApp Status</b><br /><span className="muted">Enquiries then come through the ad's page, not the form inside the app, so you may get fewer for the same money.</span></span>
+                </label>
+              ) : null}
+            </div>
           ))}
         </div>
         {onYouTube ? (
