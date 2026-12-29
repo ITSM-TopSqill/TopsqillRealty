@@ -107,6 +107,10 @@ export function compareMeta(e: Expected, got: ReadBack): CheckRow[] {
     row("Placements", "Automatic (Facebook and Instagram)", auto ? `Automatic (${pubs.map((p) => p.charAt(0).toUpperCase() + p.slice(1)).join(" and ") || "all"})` : "Chosen placements", auto && pubs.includes("facebook") && pubs.includes("instagram"));
   }
 
+  const wantStatus = !!e.targeting.whatsapp_positions;
+  const gotStatus = ((t.publisher_platforms ?? []) as string[]).includes("whatsapp");
+  if (wantStatus || gotStatus) row("WhatsApp Status", wantStatus ? "On" : "Off", gotStatus ? "On" : "Off", wantStatus === gotStatus);
+
   const g = t.geo_locations ?? {};
   const radii = [...(g.custom_locations ?? []), ...(g.cities ?? [])].map((x: { radius?: number }) => Number(x.radius)).filter(Number.isFinite);
   row("Area", `${e.radiusKm} km around the place`, radii.length ? `${radii.length} place${radii.length > 1 ? "s" : ""}, ${[...new Set(radii)].join(" / ")} km` : g.countries ? "All of India" : "—", radii.includes(e.radiusKm));

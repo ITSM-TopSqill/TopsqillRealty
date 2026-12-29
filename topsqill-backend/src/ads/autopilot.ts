@@ -79,7 +79,7 @@ export function nextRescueStep(i: RescueInput): Step | null {
   // 4. Every placement.
   if (t.facebook_positions || t.instagram_positions) {
     for (const k of ["facebook_positions", "instagram_positions", "messenger_positions", "audience_network_positions", "device_platforms"]) delete t[k];
-    t.publisher_platforms = ["facebook", "instagram"];
+    t.publisher_platforms = ["facebook", "instagram", ...(t.whatsapp_positions ? ["whatsapp"] : [])];
     return { kind: "auto_placements", note: `${why}, so the ads can now appear in every Facebook and Instagram placement.`,
       body: { targeting: t }, advanced: { placements: "automatic" } };
   }

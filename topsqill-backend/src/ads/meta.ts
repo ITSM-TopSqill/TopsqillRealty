@@ -349,7 +349,8 @@ export async function metaLaunch(ctx: MetaCtx, ad: MetaAd, onStep?: (ids: Record
     }
     return { page_id: ctx.pageId, ...ig, link_data: { message: text, link: ad.link, picture: ad.pictures[0], name: headline, description: ad.description, call_to_action: cta } };
   };
-  const features = creativeFeatures(ad.advanced);
+  // Meta's AI touch-ups aren't offered with WhatsApp Status.
+  const features = ad.advanced?.whatsappStatus ? null : creativeFeatures(ad.advanced);
   const versions = [{ headline: ad.headline, primaryText: ad.primaryText }, ...(ad.variants ?? [])].slice(0, 5);
   const adIds: string[] = [];
   for (const [i, v] of versions.entries()) {

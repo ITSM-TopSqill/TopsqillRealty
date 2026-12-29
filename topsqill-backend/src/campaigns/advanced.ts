@@ -17,6 +17,11 @@ export type Advanced = {
   /** Let Meta reach beyond the audience above. Off automatically when an age range, gender or interests are set. */
   advantageAudience?: boolean;
   placements?: "automatic" | { facebook: string[]; instagram: string[] };
+  /**
+   * Also show on WhatsApp Status. Meta allows Status for ads that open a website, not its instant form,
+   * so enquiry campaigns send people to the ad's page and its form instead (on every placement).
+   */
+  whatsappStatus?: boolean;
   bidStrategy?: "lowest_cost" | "cost_cap";
   /** Cost cap: the most to pay per result, in rupees. */
   costCapInr?: number;
@@ -151,6 +156,7 @@ export function sanitizeAdvanced(input: unknown): Advanced {
     if (!fb.length && !ig.length) throw new Error("Pick at least one placement, or choose automatic placements.");
     out.placements = { facebook: [...new Set<string>(fb)], instagram: [...new Set<string>(ig)] };
   }
+  if (a.whatsappStatus === true) out.whatsappStatus = true;
   if (["lowest_cost", "cost_cap"].includes(a.bidStrategy)) out.bidStrategy = a.bidStrategy;
   if (a.costCapInr != null) out.costCapInr = int(a.costCapInr, 1, 1_000_000);
   if (out.bidStrategy === "cost_cap" && !out.costCapInr) throw new Error("Set the most you'll pay per result for a cost cap.");
@@ -212,7 +218,14 @@ export function objectiveForGoal(goal: string | null | undefined): "leads" | "tr
 
 /** The campaign's settings with the objective filled in from its goal when the member left it on the default. */
 export function effectiveAdvanced<T extends { objective?: string } | null | undefined>(advanced: T, goal: string | null | undefined) {
-  return { ...(advanced ?? {}), objective: (advanced?.objective as Advanced["objective"]) ?? objectiveForGoal(goal) } as Advanced;
+  return throughPage({ ...(advanced ?? {}), objective: (advanced?.objective as Advanced["objective"]) ?? objectiveForGoal(goal) } as Advanced);
+}
+
+/** With WhatsApp Status, an enquiry campaign runs as visits to the ad's page: a cost cap per enquiry would be read as per visit, so it goes. */
+function throughPage(a: Advanced): Advanced {
+  if (!a.whatsappStatus || (a.objective ?? "leads") !== "leads") return a;
+  const { bidStrategy: _bid, costCapInr: _cap, ...rest } = a;
+  return { ...rest, objective: "traffic" };
 }
 
 /**
@@ -221,7 +234,7 @@ export function effectiveAdvanced<T extends { objective?: string } | null | unde
  * already returns those), so age and gender are dropped there.
  */
 export function metaFields(a: Advanced | null | undefined, housing: boolean) {
-  const adv = a ?? {};
+  const adv = throughPage(a ?? {});
   const objective = adv.objective ?? "leads";
   const audienceSet = !housing && narrowed(adv);
   // The member narrowed the audience but still asked Meta to find more people: Meta takes their
@@ -252,6 +265,14 @@ export function metaFields(a: Advanced | null | undefined, housing: boolean) {
     if (adv.placements.instagram.length) targeting.instagram_positions = adv.placements.instagram;
   } else {
     targeting.publisher_platforms = ["facebook", "instagram"];
+  }
+  if (adv.whatsappStatus) {
+    // Meta only offers Status together with Instagram Stories.
+    const pubs = targeting.publisher_platforms as string[];
+    const stories = targeting.instagram_positions as string[] | undefined;
+    if (targeting.facebook_positions || stories) targeting.instagram_positions = [...new Set([...(stories ?? []), "story"])];
+    targeting.publisher_platforms = [...new Set([...pubs, "instagram", "whatsapp"])];
+    targeting.whatsapp_positions = ["status"];
   }
   // A member's own age/gender/interests are firm limits only with Advantage+ audience off.
   const advantage = suggest ? true : audienceSet ? false : adv.advantageAudience ?? true;
@@ -298,7 +319,8 @@ export function describeAdvanced(a: Advanced | null | undefined, opts: { quality
     const IG: Record<string, string> = { stream: "feed", story: "Stories", reels: "Reels", profile_feed: "profile feed", ig_search: "search results" };
     out.push(`Placements: ${[...a.placements.facebook.map((p) => `Facebook ${FB[p] ?? p}`), ...a.placements.instagram.map((p) => `Instagram ${IG[p] ?? p}`)].join(", ")}`);
   }
-  if (a.bidStrategy === "cost_cap" && a.costCapInr && a.objective !== "awareness") out.push(`Cost cap ₹${a.costCapInr} per result`);
+  if (a.whatsappStatus) out.push("Also on WhatsApp Status, so enquiries come through the ad's page, not Meta's form");
+  if (a.bidStrategy === "cost_cap" && a.costCapInr && a.objective !== "awareness" && !(a.whatsappStatus && a.objective !== "traffic")) out.push(`Cost cap ₹${a.costCapInr} per result`);
   if (a.advantageAudience === false) out.push("Advantage+ audience off");
   if (a.advantageAudience === true && narrowed(a)) out.push("Meta may reach beyond these ages and interests (Advantage+ audience)");
   if (a.budgetType === "lifetime") out.push("Lifetime budget");
