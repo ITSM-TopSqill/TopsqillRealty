@@ -35,7 +35,10 @@ export default async function MyBusinessPage() {
           <h1 style={{ fontSize: 26 }}>My Business</h1>
           <p className="muted small">Your businesses, their listings, leads, jobs and the buyer requirements that fit them.</p>
         </div>
-        <Link href="/business/new" className="btn btn-ai">+ New business</Link>
+        <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+          <Link href="/social" className="btn btn-o">📣 Post to social</Link>
+          <Link href="/business/new" className="btn btn-ai">+ New business</Link>
+        </div>
       </div>
 
       {items.length ? (

@@ -37,19 +37,21 @@ export class FacebookService {
   private get redirectUri() { return `${env.WEB_URL.replace(/\/$/, "")}/api/facebook/callback`; }
 
   async status(userId: string) {
-    if (!this.configured) return { configured: false, connected: false, pageName: null };
-    const [row] = await this.read.select({ pageName: facebookAccounts.pageName }).from(facebookAccounts).where(eq(facebookAccounts.ownerId, userId)).limit(1);
-    return { configured: true, connected: !!row, pageName: row?.pageName ?? null };
+    if (!this.configured) return { configured: false, connected: false, pageName: null, canPost: false };
+    const [row] = await this.read.select({ pageName: facebookAccounts.pageName, canPost: facebookAccounts.canPost }).from(facebookAccounts).where(eq(facebookAccounts.ownerId, userId)).limit(1);
+    return { configured: true, connected: !!row, pageName: row?.pageName ?? null, canPost: !!row?.canPost };
   }
 
   /** Facebook's login dialog. The state ties the answer to this member for 10 minutes. */
-  async authorizeUrl(userId: string) {
+  async authorizeUrl(userId: string, post = false) {
     if (!this.configured) throw new ServiceUnavailableException("Facebook isn't set up on Topsqill yet.");
     const state = randomBytes(18).toString("base64url");
     await this.cache.redis.set(`fbstate:${state}`, userId, "EX", 600);
+    // Publishing is asked for only when the member wants to post, so plain connecting is unchanged.
+    if (post) await this.cache.redis.set(`fbpost:${state}`, "1", "EX", 600);
     const q = new URLSearchParams({
       client_id: env.META_APP_ID!, redirect_uri: this.redirectUri, response_type: "code",
-      scope: "pages_show_list,pages_read_engagement", state,
+      scope: post ? "pages_show_list,pages_read_engagement,pages_manage_posts" : "pages_show_list,pages_read_engagement", state,
     });
     return { url: `https://www.facebook.com/${GRAPH_VERSION}/dialog/oauth?${q}` };
   }
@@ -59,6 +61,7 @@ export class FacebookService {
     const owner = await this.cache.redis.get(`fbstate:${state}`).catch(() => null);
     if (!owner || owner !== userId) throw new BadRequestException("That Facebook sign-in expired. Please try connecting again.");
     await this.cache.redis.del(`fbstate:${state}`).catch(() => {});
+    const wantsPost = !!(await this.cache.redis.get(`fbpost:${state}`).catch(() => null));
 
     const tokenQ = new URLSearchParams({ client_id: env.META_APP_ID!, client_secret: env.META_APP_SECRET!, redirect_uri: this.redirectUri, code });
     const short = (await (await fetch(`${GRAPH}/oauth/access_token?${tokenQ}`)).json()) as { access_token?: string; error?: { message?: string } };
@@ -73,8 +76,14 @@ export class FacebookService {
     const page = pages.data?.[0];
     if (!page) throw new BadRequestException("No Facebook Page found on your account. Create a Facebook Page for your business first, then connect it here.");
 
+    let canPost = false;
+    if (wantsPost) {
+      const perms = (await (await fetch(`${GRAPH}/me/permissions?access_token=${encodeURIComponent(userToken)}`)).json()) as { data?: { permission: string; status: string }[] };
+      canPost = !!perms.data?.some((p) => p.permission === "pages_manage_posts" && p.status === "granted");
+    }
+
     const secretRef = await this.secrets.put(`fb-${userId}`, page.access_token);
-    const row = { pageId: page.id, pageName: page.name, secretRef, updatedAt: new Date() };
+    const row = { pageId: page.id, pageName: page.name, secretRef, canPost, updatedAt: new Date() };
     await this.db.insert(facebookAccounts).values({ ownerId: userId, ...row })
       .onConflictDoUpdate({ target: facebookAccounts.ownerId, set: row });
     return { connected: true, pageName: row.pageName };
@@ -131,6 +140,13 @@ export class FacebookService {
       }
     }
     return { items };
+  }
+
+  /** What publishing needs: the Page, its token, and whether posting was allowed. */
+  async publisher(userId: string) {
+    const [row] = await this.read.select({ canPost: facebookAccounts.canPost }).from(facebookAccounts).where(eq(facebookAccounts.ownerId, userId)).limit(1);
+    if (!row?.canPost) throw new BadRequestException("Allow posting to your Facebook Page first.");
+    return { ...(await this.page(userId)), graph: GRAPH };
   }
 
   private async page(userId: string) {

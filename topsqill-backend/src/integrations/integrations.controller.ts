@@ -6,6 +6,7 @@ import { WhatsAppService } from "./whatsapp.service";
 import { MediaInboxService } from "./media-inbox.service";
 import { InstagramService } from "./instagram.service";
 import { FacebookService } from "./facebook.service";
+import { SocialPostService, SOCIAL_TARGETS, type SocialTarget } from "./social-post.service";
 import { CurrentUser, AuthUser, Public } from "../auth/public.decorator";
 import { verifyMetaSignature } from "../common/meta-signature";
 import { env, isProd } from "../common/env";
@@ -27,6 +28,11 @@ class IgCallbackDto { @IsString() @MaxLength(2000) code: string; @IsString() @Ma
 class IgImportDto { @IsArray() @ArrayMinSize(1) @ArrayMaxSize(20) @IsString({ each: true }) @MaxLength(40, { each: true }) ids: string[]; }
 class FbCallbackDto { @IsString() @MaxLength(2000) code: string; @IsString() @MaxLength(200) state: string; }
 class FbImportDto { @IsArray() @ArrayMinSize(1) @ArrayMaxSize(20) @IsString({ each: true }) @MaxLength(40, { each: true }) ids: string[]; }
+class SocialPostDto {
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(10) @IsString({ each: true }) @MaxLength(40, { each: true }) mediaIds: string[];
+  @IsOptional() @IsString() @MaxLength(2200) caption?: string;
+  @IsArray() @ArrayMinSize(1) @IsIn(SOCIAL_TARGETS, { each: true }) targets: SocialTarget[];
+}
 class OptInDto {
   @IsString() phone: string;
   @IsIn(["lead form", "chat", "manual", "website"]) source: string;
@@ -46,7 +52,17 @@ export class IntegrationsController {
     private readonly inbox: MediaInboxService,
     private readonly ig: InstagramService,
     private readonly fb: FacebookService,
+    private readonly social: SocialPostService,
   ) {}
+
+  /* ------------------- post to my own Facebook Page and Instagram ------------------- */
+
+  @Post("social/post") @Throttle({ default: { ttl: 60_000, limit: 5 } })
+  @ApiOperation({ summary: "Publish my photos or video to my own Facebook Page and Instagram" })
+  socialPost(@CurrentUser() user: AuthUser, @Body() dto: SocialPostDto) { return this.social.start(user.id, dto); }
+
+  @Get("social/post/:id") @ApiOperation({ summary: "How a post is going" })
+  socialJob(@CurrentUser() user: AuthUser, @Param("id") id: string) { return this.social.job(user.id, id); }
 
   /* ------------------- my own photos and videos: WhatsApp, Instagram, Facebook ------------------- */
 
@@ -63,7 +79,7 @@ export class IntegrationsController {
   igStatus(@CurrentUser() user: AuthUser) { return this.ig.status(user.id); }
 
   @Get("instagram/authorize") @ApiOperation({ summary: "The Instagram login link to connect my account" })
-  igAuthorize(@CurrentUser() user: AuthUser) { return this.ig.authorizeUrl(user.id); }
+  igAuthorize(@CurrentUser() user: AuthUser, @Query("post") post?: string) { return this.ig.authorizeUrl(user.id, post === "1"); }
 
   @Post("instagram/callback") @ApiOperation({ summary: "Finish connecting Instagram (called by the website after Instagram's login)" })
   igCallback(@CurrentUser() user: AuthUser, @Body() dto: IgCallbackDto) { return this.ig.connect(user.id, dto.code, dto.state); }
@@ -81,7 +97,7 @@ export class IntegrationsController {
   fbStatus(@CurrentUser() user: AuthUser) { return this.fb.status(user.id); }
 
   @Get("facebook/authorize") @ApiOperation({ summary: "The Facebook login link to connect my Page" })
-  fbAuthorize(@CurrentUser() user: AuthUser) { return this.fb.authorizeUrl(user.id); }
+  fbAuthorize(@CurrentUser() user: AuthUser, @Query("post") post?: string) { return this.fb.authorizeUrl(user.id, post === "1"); }
 
   @Post("facebook/callback") @ApiOperation({ summary: "Finish connecting Facebook (called by the website after Facebook's login)" })
   fbCallback(@CurrentUser() user: AuthUser, @Body() dto: FbCallbackDto) { return this.fb.connect(user.id, dto.code, dto.state); }

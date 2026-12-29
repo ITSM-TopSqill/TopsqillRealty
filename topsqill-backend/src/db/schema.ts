@@ -826,6 +826,7 @@ export const instagramAccounts = pgTable("instagram_accounts", {
   igUserId: varchar("ig_user_id", { length: 40 }).notNull(),
   username: varchar("username", { length: 60 }),
   secretRef: text("secret_ref").notNull(),                         // the token, in Secret Manager
+  canPost: boolean("can_post").notNull().default(false),           // they allowed Topsqill to publish
   expiresAt: timestamp("expires_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -837,6 +838,7 @@ export const facebookAccounts = pgTable("facebook_accounts", {
   pageId: varchar("page_id", { length: 40 }).notNull(),
   pageName: varchar("page_name", { length: 120 }),
   secretRef: text("secret_ref").notNull(),                         // the Page token, in Secret Manager
+  canPost: boolean("can_post").notNull().default(false),           // they allowed Topsqill to publish
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });

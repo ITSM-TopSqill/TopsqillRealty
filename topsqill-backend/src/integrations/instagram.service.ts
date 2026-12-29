@@ -56,17 +56,19 @@ export class InstagramService {
   private get redirectUri() { return `${env.WEB_URL.replace(/\/$/, "")}/api/instagram/callback`; }
 
   async status(userId: string) {
-    if (!this.configured) return { configured: false, connected: false, username: null };
-    const [row] = await this.read.select({ username: instagramAccounts.username }).from(instagramAccounts).where(eq(instagramAccounts.ownerId, userId)).limit(1);
-    return { configured: true, connected: !!row, username: row?.username ?? null };
+    if (!this.configured) return { configured: false, connected: false, username: null, canPost: false };
+    const [row] = await this.read.select({ username: instagramAccounts.username, canPost: instagramAccounts.canPost }).from(instagramAccounts).where(eq(instagramAccounts.ownerId, userId)).limit(1);
+    return { configured: true, connected: !!row, username: row?.username ?? null, canPost: !!row?.canPost };
   }
 
   /** The Instagram login page. The state ties the answer to this member for 10 minutes. */
-  async authorizeUrl(userId: string) {
+  async authorizeUrl(userId: string, post = false) {
     if (!this.configured) throw new ServiceUnavailableException("Instagram isn't set up on Topsqill yet.");
     const state = randomBytes(18).toString("base64url");
     await this.cache.redis.set(`igstate:${state}`, userId, "EX", 600);
-    const q = new URLSearchParams({ client_id: env.INSTAGRAM_APP_ID!, redirect_uri: this.redirectUri, response_type: "code", scope: "instagram_business_basic", state });
+    // Publishing is asked for only when the member wants to post, so plain connecting is unchanged.
+    if (post) await this.cache.redis.set(`igpost:${state}`, "1", "EX", 600);
+    const q = new URLSearchParams({ client_id: env.INSTAGRAM_APP_ID!, redirect_uri: this.redirectUri, response_type: "code", scope: post ? "instagram_business_basic,instagram_business_content_publish" : "instagram_business_basic", state });
     return { url: `https://www.instagram.com/oauth/authorize?${q}` };
   }
 
@@ -75,21 +77,25 @@ export class InstagramService {
     const owner = await this.cache.redis.get(`igstate:${state}`).catch(() => null);
     if (!owner || owner !== userId) throw new BadRequestException("That Instagram sign-in expired. Please try connecting again.");
     await this.cache.redis.del(`igstate:${state}`).catch(() => {});
+    const wantsPost = !!(await this.cache.redis.get(`igpost:${state}`).catch(() => null));
 
     const form = new URLSearchParams({ client_id: env.INSTAGRAM_APP_ID!, client_secret: env.INSTAGRAM_APP_SECRET!, grant_type: "authorization_code", redirect_uri: this.redirectUri, code: code.replace(/#_$/, "") });
     const res = await fetch("https://api.instagram.com/oauth/access_token", { method: "POST", body: form });
-    const j = (await res.json()) as { access_token?: string; user_id?: string | number; data?: { access_token: string; user_id: string | number }[]; error_message?: string };
+    const j = (await res.json()) as { access_token?: string; user_id?: string | number; data?: { access_token: string; user_id: string | number; permissions?: string | string[] }[]; permissions?: string | string[]; error_message?: string };
     const short = j.access_token ?? j.data?.[0]?.access_token;
     if (!short) throw new BadRequestException(`Instagram didn't connect: ${j.error_message ?? "no token"}.`);
 
     const ll = await fetch(`https://graph.instagram.com/access_token?${new URLSearchParams({ grant_type: "ig_exchange_token", client_secret: env.INSTAGRAM_APP_SECRET!, access_token: short })}`);
     const long = (await ll.json()) as { access_token?: string; expires_in?: number };
     const token = long.access_token ?? short;
+    // Instagram lists what was allowed; the member can untick publishing on its screen.
+    const granted = j.permissions ?? j.data?.[0]?.permissions;
+    const canPost = wantsPost && (!granted || String(granted).includes("instagram_business_content_publish"));
     const me = (await (await fetch(`${GRAPH}/me?fields=user_id,username&access_token=${encodeURIComponent(token)}`)).json()) as { user_id?: string; id?: string; username?: string };
 
     const secretRef = await this.secrets.put(`ig-${userId}`, token);
     const expiresAt = new Date(Date.now() + (long.expires_in ?? 3600) * 1000);
-    const row = { igUserId: String(me.user_id ?? me.id ?? j.user_id ?? j.data?.[0]?.user_id ?? ""), username: me.username ?? null, secretRef, expiresAt, updatedAt: new Date() };
+    const row = { igUserId: String(me.user_id ?? me.id ?? j.user_id ?? j.data?.[0]?.user_id ?? ""), username: me.username ?? null, secretRef, canPost, expiresAt, updatedAt: new Date() };
     await this.db.insert(instagramAccounts).values({ ownerId: userId, ...row })
       .onConflictDoUpdate({ target: instagramAccounts.ownerId, set: row });
     return { connected: true, username: row.username };
@@ -133,6 +139,13 @@ export class InstagramService {
       }
     }
     return { items };
+  }
+
+  /** What publishing needs: the account, its token, and whether posting was allowed. */
+  async publisher(userId: string) {
+    const [row] = await this.read.select({ igUserId: instagramAccounts.igUserId, canPost: instagramAccounts.canPost }).from(instagramAccounts).where(eq(instagramAccounts.ownerId, userId)).limit(1);
+    if (!row?.canPost) throw new BadRequestException("Allow posting to Instagram first.");
+    return { igUserId: row.igUserId, token: await this.token(userId), graph: GRAPH };
   }
 
   /** The saved token, renewed when it has under 10 days left. */
