@@ -76,13 +76,13 @@ export function EditProfileForm({ user }: { user: SessionUser & { about?: string
               <Avatar person={user} media={(avatar.find((m) => m.status === "ready")?.media ?? user.avatar) as never} size={52} />
               <b className="small">Profile photo</b>
             </div>
-            <MediaUploader items={avatar} onChange={setAvatar} max={1} accept="image/*" title="Add a profile photo" hint="Drag it here, or click to choose. A square picture of you or your logo works best." />
+            <MediaUploader items={avatar} onChange={setAvatar} max={1} accept="image/*" title="Add a profile photo" hint="Drag or click to choose. Square works best." />
           </div>
           <div>
             <div className="row" style={{ marginBottom: 10, height: 60 }}>
               <b className="small">Cover photo</b>
             </div>
-            <MediaUploader items={cover} onChange={setCover} max={1} accept="image/*" title="Add a cover photo" hint="Drag it here, or click to choose. A wide picture works best, such as your office or shop." />
+            <MediaUploader items={cover} onChange={setCover} max={1} accept="image/*" title="Add a cover photo" hint="Drag or click to choose. Wide works best." />
           </div>
         </div>
       </div>
