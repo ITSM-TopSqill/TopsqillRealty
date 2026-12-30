@@ -7,6 +7,7 @@ import { MediaService } from "../media/media.service";
 import { newId } from "../common/ids";
 import { env } from "../common/env";
 import { cleanPrefs, fullPrefs, checkUnsubscribeSig, isUnsubscribeKind, ALERT_KINDS, type AlertPrefs } from "../notifications/alert-prefs";
+import { whatsappAlertsOn } from "../notifications/whatsapp-alert";
 
 const rowsOf = (res: unknown) => (Array.isArray(res) ? res : (res as { rows: unknown[] }).rows) as Record<string, any>[];
 
@@ -66,10 +67,13 @@ export class AccountService {
   /* ------------------------------ alert settings ------------------------------ */
 
   async alertSettings(userId: string) {
-    const [u] = await this.read.select({ prefs: users.alertPrefs, email: users.email, emailVerified: users.emailVerified }).from(users).where(eq(users.id, userId)).limit(1);
+    const [u] = await this.read.select({ prefs: users.alertPrefs, email: users.email, emailVerified: users.emailVerified, phone: users.phone }).from(users).where(eq(users.id, userId)).limit(1);
     if (!u) throw new NotFoundException("Account not found.");
     const [push] = rowsOf(await this.read.execute(sql`select count(*)::int as n from push_tokens where user_id = ${userId}`));
-    return { items: fullPrefs(u.prefs), email: u.email && u.emailVerified ? u.email : null, pushDevices: push?.n ?? 0 };
+    return {
+      items: fullPrefs(u.prefs), email: u.email && u.emailVerified ? u.email : null, pushDevices: push?.n ?? 0,
+      whatsapp: { available: whatsappAlertsOn(), phone: u.phone, lead: !!u.prefs?.whatsapp?.lead },
+    };
   }
 
   /** Saves a change to one or more switches; anything not sent keeps its value. */
@@ -77,7 +81,11 @@ export class AccountService {
     const [u] = await this.db.select({ prefs: users.alertPrefs }).from(users).where(eq(users.id, userId)).limit(1);
     if (!u) throw new NotFoundException("Account not found.");
     const now = cleanPrefs(u.prefs), add = cleanPrefs(patch);
-    const merged: AlertPrefs = { email: { ...now.email, ...add.email }, push: { ...now.push, ...add.push } };
+    if (add.whatsapp?.lead) {
+      const [p] = await this.db.select({ phone: users.phone }).from(users).where(eq(users.id, userId)).limit(1);
+      if (!p?.phone) throw new BadRequestException("Link your WhatsApp number in Settings → Account first.");
+    }
+    const merged: AlertPrefs = { email: { ...now.email, ...add.email }, push: { ...now.push, ...add.push }, whatsapp: { ...now.whatsapp, ...add.whatsapp } };
     await this.db.update(users).set({ alertPrefs: merged, updatedAt: new Date() }).where(eq(users.id, userId));
     return this.alertSettings(userId);
   }

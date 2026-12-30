@@ -6,6 +6,7 @@ import { env } from "../src/common/env";
 import { renderAlertEmail, alertPath } from "../src/notifications/alert-email";
 import { wantsAlert, unsubscribeSig } from "../src/notifications/alert-prefs";
 import { sendPush } from "./push";
+import { sendWhatsappAlert } from "../src/notifications/whatsapp-alert";
 
 /**
  * Delivers an alert outside the app: a push to the member's phones straight
@@ -32,7 +33,7 @@ const web = () => env.WEB_URL.replace(/\/$/, "");
 async function load(pool: Pool, id: string) {
   const { rows } = await pool.query(
     `select n.id, n.kind, n.title, n.body, n.target_type, n.target_id, n.read_at, n.user_id,
-            u.name, u.email, u.email_verified, u.status, u.alert_prefs
+            u.name, u.email, u.email_verified, u.status, u.alert_prefs, u.phone
        from notifications n join users u on u.id = n.user_id where n.id = $1`, [id]);
   return rows[0];
 }
@@ -42,6 +43,8 @@ export async function deliverNotification(job: Job<{ notificationId: string }>, 
   const n = await load(pool, job.data.notificationId);
   if (!n) return { skipped: "gone" };
   if (n.read_at) return { skipped: "already read" };
+  // WhatsApp stands on its own: it goes whether or not there is an email, and its failure never stops one.
+  await sendWhatsappAlert(n, redis).catch((e) => console.log(JSON.stringify({ severity: "WARNING", message: "whatsapp alert failed", error: (e as Error).message })));
   if (n.status !== "active" || !n.email || !n.email_verified) return { skipped: "no verified email" };
   if (!wantsAlert(n.alert_prefs, "email", n.kind)) return { skipped: "turned off" };
 

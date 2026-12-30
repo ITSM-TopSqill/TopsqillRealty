@@ -4,7 +4,7 @@ import { useState } from "react";
 import { clientApi } from "@/lib/api";
 
 export type AlertRow = { kind: string; label: string; hint: string; email: boolean; push: boolean };
-export type AlertSettingsData = { items: AlertRow[]; email: string | null; pushDevices: number };
+export type AlertSettingsData = { items: AlertRow[]; email: string | null; pushDevices: number; whatsapp?: { available: boolean; phone: string | null; lead: boolean } };
 
 /**
  * One row per kind of alert, with a switch for email and one for the phone
@@ -27,6 +27,15 @@ export function AlertSettings({ initial }: { initial: AlertSettingsData }) {
     finally { setSaving(null); }
   }
 
+  async function saveWhatsapp(lead: boolean) {
+    setSaving("whatsapp");
+    try {
+      setData(await clientApi<AlertSettingsData>("/v1/me/alert-settings", { method: "POST", body: { whatsapp: { lead } } }));
+      setNote("Saved"); setTimeout(() => setNote(""), 1800);
+    } catch (e) { setNote((e as Error).message); }
+    finally { setSaving(null); }
+  }
+
   const all = (ch: "email" | "push", on: boolean) => save({ [ch]: Object.fromEntries(data.items.map((r) => [r.kind, on])) }, `all-${ch}`);
   const allEmail = data.items.every((r) => r.email), allPush = data.items.every((r) => r.push);
 
@@ -46,6 +55,20 @@ export function AlertSettings({ initial }: { initial: AlertSettingsData }) {
           </p>
         </div>
       </div>
+
+      {data.whatsapp?.available ? (
+        <div className="card pad row" style={{ gap: 12, alignItems: "center" }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <b>🟢&nbsp;New enquiries on WhatsApp</b>
+            <p className="small muted" style={{ margin: "2px 0 0" }}>
+              {data.whatsapp.phone
+                ? <>Sent to <b>{data.whatsapp.phone}</b> from Topsqill. Switch off here, or reply STOP on WhatsApp.</>
+                : <>Link your WhatsApp number in <a href="/settings/account">Settings → Account</a> first.</>}
+            </p>
+          </div>
+          <Switch on={data.whatsapp.lead} label="New enquiries on WhatsApp" disabled={saving === "whatsapp" || (!data.whatsapp.phone && !data.whatsapp.lead)} onChange={saveWhatsapp} />
+        </div>
+      ) : null}
 
       <div className="card al-table" role="table" aria-label="Alert settings">
         <div className="al-row al-head" role="row">

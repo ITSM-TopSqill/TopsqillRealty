@@ -32,6 +32,8 @@ const schema = z.object({
   WHATSAPP_TOKEN: z.string().optional(),
   WHATSAPP_PHONE_NUMBER_ID: z.string().optional(),
   WHATSAPP_VERIFY_TOKEN: z.string().optional(),
+  /** Name of the Meta-approved message template for enquiry alerts. Unset = WhatsApp alerts are off. */
+  WHATSAPP_LEAD_TEMPLATE: z.string().optional(),
   // Lets a member connect their OWN WhatsApp Business number (Embedded Signup).
   // Both are IDs, not secrets, but set once in the app's WhatsApp product settings.
   META_APP_ID: z.string().optional(),

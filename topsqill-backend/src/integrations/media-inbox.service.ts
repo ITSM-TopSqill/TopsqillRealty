@@ -1,6 +1,6 @@
 import { Injectable, Inject, Logger, BadRequestException } from "@nestjs/common";
 import { randomBytes } from "node:crypto";
-import { and, asc, eq, isNull } from "drizzle-orm";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { DB, DB_READ, type Database } from "../db/db.module";
 import { businesses, users } from "../db/schema";
 import { BusinessListingBulkService } from "../business/listing-bulk.service";
@@ -114,6 +114,7 @@ export class MediaInboxService {
         await this.reply(from, "Hi! To list on Topsqill, first sign in at topsqill.tech with this WhatsApp number, then send your photos here again.");
         continue;
       }
+      if (m.type === "text" && /^\s*stop\s*$/i.test(String(m.text?.body ?? ""))) { await this.stopAlerts(member.id, from); continue; }
       if (m.type === "text") { await this.message(member.id, from, String(m.text?.body ?? "").trim()); continue; }
       const item = m.type === "image" ? m.image : m.type === "video" ? m.video
         : m.type === "document" && /^(image|video)\//.test(m.document?.mime_type ?? "") ? m.document : null;
@@ -121,6 +122,12 @@ export class MediaInboxService {
       await this.file(member.id, from, item);
     }
     return { ok: true };
+  }
+
+  /** "STOP" from a member's phone switches WhatsApp alerts off. */
+  private async stopAlerts(userId: string, from: string) {
+    await this.db.update(users).set({ alertPrefs: sql`jsonb_set(${users.alertPrefs}, '{whatsapp}', '{"lead": false}'::jsonb)` }).where(eq(users.id, userId));
+    await this.reply(from, "WhatsApp alerts are off. You can switch them on again in Settings → Alerts on topsqill.tech.", true);
   }
 
   private async file(userId: string, from: string, item: { id: string; caption?: string }) {
