@@ -43,7 +43,7 @@ export default function Privacy() {
         <li>Posts already published stay on your Facebook Page or Instagram until you delete them there.</li>
       </ul>
       <h2 id="whatsapp">WhatsApp</h2>
-      <p>If you write to Topsqill&apos;s WhatsApp number, we receive your number, your WhatsApp name and what you send. Our team reads it to answer you, and we delete these messages after 180 days. If you send photos for a listing, they are saved to your Topsqill account. If you switch on WhatsApp alerts, we message you about new enquiries; reply STOP or use Settings → Alerts to switch them off.</p>
+      <p>If you write to Topsqill&apos;s WhatsApp number, we receive your number, your WhatsApp name and what you send. Our team reads it to answer you, and we delete these messages after 180 days. If you send photos for a listing, they are saved to your Topsqill account. If you switch on WhatsApp alerts, we message you about new enquiries, replies and messages; reply STOP or use Settings → Alerts to switch them off.</p>
       <h2>How long we keep it</h2>
       <p>For as long as your account is open, and afterwards only as long as the law requires (for example, invoices). Leads from ads stay with the member who received them until they delete them.</p>
       <h2>Your choices</h2>

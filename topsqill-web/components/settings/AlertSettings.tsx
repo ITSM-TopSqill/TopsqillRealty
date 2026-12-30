@@ -4,13 +4,13 @@ import { useState } from "react";
 import { clientApi } from "@/lib/api";
 
 export type AlertRow = { kind: string; label: string; hint: string; email: boolean; push: boolean };
-export type AlertSettingsData = { items: AlertRow[]; email: string | null; pushDevices: number; whatsapp?: { available: boolean; phone: string | null; lead: boolean } };
+export type AlertSettingsData = { items: AlertRow[]; email: string | null; pushDevices: number; whatsapp?: { available: boolean; phone: string | null; lead: boolean; replyAvailable?: boolean; reply?: boolean } };
 
 /**
  * One row per kind of alert, with a switch for email and one for the phone
  * app. Each switch saves the moment it's flipped. In-app alerts always show.
  */
-export function AlertSettings({ initial }: { initial: AlertSettingsData }) {
+export function AlertSettings({ initial, seller }: { initial: AlertSettingsData; seller: boolean }) {
   const [data, setData] = useState(initial);
   const [saving, setSaving] = useState<string | null>(null);
   const [note, setNote] = useState("");
@@ -27,10 +27,10 @@ export function AlertSettings({ initial }: { initial: AlertSettingsData }) {
     finally { setSaving(null); }
   }
 
-  async function saveWhatsapp(lead: boolean) {
+  async function saveWhatsapp(choice: { lead?: boolean; reply?: boolean }) {
     setSaving("whatsapp");
     try {
-      setData(await clientApi<AlertSettingsData>("/v1/me/alert-settings", { method: "POST", body: { whatsapp: { lead } } }));
+      setData(await clientApi<AlertSettingsData>("/v1/me/alert-settings", { method: "POST", body: { whatsapp: choice } }));
       setNote("Saved"); setTimeout(() => setNote(""), 1800);
     } catch (e) { setNote((e as Error).message); }
     finally { setSaving(null); }
@@ -38,6 +38,13 @@ export function AlertSettings({ initial }: { initial: AlertSettingsData }) {
 
   const all = (ch: "email" | "push", on: boolean) => save({ [ch]: Object.fromEntries(data.items.map((r) => [r.kind, on])) }, `all-${ch}`);
   const allEmail = data.items.every((r) => r.email), allPush = data.items.every((r) => r.push);
+
+  const wa = data.whatsapp;
+  const waRows = [
+    // Buyers have no enquiries to hear about (unless it was already on, so they can switch it off).
+    { key: "lead" as const, show: !!wa?.available && (seller || wa.lead), label: "New enquiries", hint: "When someone enquires about your listings or ads" },
+    { key: "reply" as const, show: !!wa?.replyAvailable, label: "Replies and messages", hint: "When a business answers your requirement, or someone messages you on Topsqill" },
+  ].filter((r) => r.show);
 
   return (
     <div className="col" style={{ gap: 14 }}>
@@ -56,17 +63,22 @@ export function AlertSettings({ initial }: { initial: AlertSettingsData }) {
         </div>
       </div>
 
-      {data.whatsapp?.available ? (
-        <div className="card pad row" style={{ gap: 12, alignItems: "center" }}>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <b>🟢&nbsp;New enquiries on WhatsApp</b>
+      {wa && waRows.length ? (
+        <div className="card pad" style={{ display: "grid", gap: 12 }}>
+          <div>
+            <b>🟢&nbsp;WhatsApp</b>
             <p className="small muted" style={{ margin: "2px 0 0" }}>
-              {data.whatsapp.phone
-                ? <>Sent to <b>{data.whatsapp.phone}</b> from Topsqill. Switch off here, or reply STOP on WhatsApp.</>
+              {wa.phone
+                ? <>Sent to <b>{wa.phone}</b> from Topsqill. Switch off here, or reply STOP on WhatsApp.</>
                 : <>Link your WhatsApp number in <a href="/settings/account">Settings → Account</a> first.</>}
             </p>
           </div>
-          <Switch on={data.whatsapp.lead} label="New enquiries on WhatsApp" disabled={saving === "whatsapp" || (!data.whatsapp.phone && !data.whatsapp.lead)} onChange={saveWhatsapp} />
+          {waRows.map((r) => (
+            <div key={r.key} className="row" style={{ gap: 12, alignItems: "center" }}>
+              <span className="al-name" style={{ flex: 1 }}><b>{r.label}</b><small className="muted">{r.hint}</small></span>
+              <Switch on={!!wa[r.key]} label={`${r.label} on WhatsApp`} disabled={saving === "whatsapp" || (!wa.phone && !wa[r.key])} onChange={(v) => saveWhatsapp({ [r.key]: v })} />
+            </div>
+          ))}
         </div>
       ) : null}
 

@@ -7,7 +7,7 @@ import { CurrentUser, AuthUser, Public } from "../auth/public.decorator";
 class AlertSettingsDto {
   @IsOptional() @IsObject() email?: Record<string, boolean>;
   @IsOptional() @IsObject() push?: Record<string, boolean>;
-  @IsOptional() @IsObject() whatsapp?: { lead?: boolean };
+  @IsOptional() @IsObject() whatsapp?: { lead?: boolean; reply?: boolean };
 }
 class DeleteAccountDto { @IsString() @MaxLength(20) confirm: string; }
 class UnsubscribeDto {

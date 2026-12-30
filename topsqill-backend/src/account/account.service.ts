@@ -72,7 +72,7 @@ export class AccountService {
     const [push] = rowsOf(await this.read.execute(sql`select count(*)::int as n from push_tokens where user_id = ${userId}`));
     return {
       items: fullPrefs(u.prefs), email: u.email && u.emailVerified ? u.email : null, pushDevices: push?.n ?? 0,
-      whatsapp: { available: whatsappAlertsOn(), phone: u.phone, lead: !!u.prefs?.whatsapp?.lead },
+      whatsapp: { available: whatsappAlertsOn(), phone: u.phone, lead: !!u.prefs?.whatsapp?.lead, replyAvailable: whatsappAlertsOn("reply"), reply: !!u.prefs?.whatsapp?.reply },
     };
   }
 
@@ -81,7 +81,7 @@ export class AccountService {
     const [u] = await this.db.select({ prefs: users.alertPrefs }).from(users).where(eq(users.id, userId)).limit(1);
     if (!u) throw new NotFoundException("Account not found.");
     const now = cleanPrefs(u.prefs), add = cleanPrefs(patch);
-    if (add.whatsapp?.lead) {
+    if (add.whatsapp?.lead || add.whatsapp?.reply) {
       const [p] = await this.db.select({ phone: users.phone }).from(users).where(eq(users.id, userId)).limit(1);
       if (!p?.phone) throw new BadRequestException("Link your WhatsApp number in Settings → Account first.");
     }

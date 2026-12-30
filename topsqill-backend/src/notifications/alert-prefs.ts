@@ -16,8 +16,8 @@ export const ALERT_KINDS = [
   { kind: "campaign", label: "Ad campaigns", hint: "Campaign approvals, results and wallet updates" },
 ] as const;
 export type Channel = "email" | "push";
-/** WhatsApp is opt-in (off unless switched on) and only for new enquiries: Meta charges for each message. */
-export type AlertPrefs = { email?: Record<string, boolean>; push?: Record<string, boolean>; whatsapp?: { lead?: boolean } };
+/** WhatsApp is opt-in (off unless switched on) and only for new enquiries ("lead") and chat replies ("reply"): Meta charges for each message. */
+export type AlertPrefs = { email?: Record<string, boolean>; push?: Record<string, boolean>; whatsapp?: { lead?: boolean; reply?: boolean } };
 const KNOWN = new Set<string>(ALERT_KINDS.map((k) => k.kind));
 
 /** Whether the member still wants this kind of alert on this channel. */
@@ -34,8 +34,8 @@ export function cleanPrefs(input: unknown): AlertPrefs {
     if (!src || typeof src !== "object") continue;
     for (const [k, v] of Object.entries(src as Record<string, unknown>)) if (KNOWN.has(k) && typeof v === "boolean") out[ch]![k] = v;
   }
-  const wa = (input as AlertPrefs | null)?.whatsapp?.lead;
-  if (typeof wa === "boolean") out.whatsapp = { lead: wa };
+  const wa = (input as AlertPrefs | null)?.whatsapp;
+  for (const k of ["lead", "reply"] as const) if (typeof wa?.[k] === "boolean") out.whatsapp = { ...out.whatsapp, [k]: wa[k] };
   return out;
 }
 

@@ -185,7 +185,7 @@ export const listingMedia = pgTable("listing_media", {
 /* --------------------------------- network --------------------------------- */
 // Both directions are stored, so "my connections" is always one index scan.
 
-export type AlertPrefs = { email?: Record<string, boolean>; push?: Record<string, boolean>; whatsapp?: { lead?: boolean } };
+export type AlertPrefs = { email?: Record<string, boolean>; push?: Record<string, boolean>; whatsapp?: { lead?: boolean; reply?: boolean } };
 
 /** A member who blocked another: neither can message, invite or see the other. */
 export const userBlocks = pgTable("user_blocks", {

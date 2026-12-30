@@ -149,7 +149,7 @@ export class MediaInboxService {
 
   /** "STOP" from a member's phone switches WhatsApp alerts off. */
   private async stopAlerts(userId: string, from: string) {
-    await this.db.update(users).set({ alertPrefs: sql`jsonb_set(${users.alertPrefs}, '{whatsapp}', '{"lead": false}'::jsonb)` }).where(eq(users.id, userId));
+    await this.db.update(users).set({ alertPrefs: sql`jsonb_set(${users.alertPrefs}, '{whatsapp}', '{"lead": false, "reply": false}'::jsonb)` }).where(eq(users.id, userId));
     await this.reply(from, "WhatsApp alerts are off. You can switch them on again in Settings → Alerts on topsqill.tech.", true);
   }
 
