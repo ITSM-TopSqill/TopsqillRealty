@@ -10,7 +10,7 @@ import type { Campaign } from "@/lib/types";
 const LABEL: Record<string, string> = { draft: "Draft", review: "In review", rejected: "Not approved", active: "Live", paused: "Paused", completed: "Finished", scheduled: "Scheduled" };
 
 /** One row on the campaigns list: opens the campaign, with Delete for a draft or rejected one. */
-export function CampaignCard({ c }: { c: Campaign }) {
+export function CampaignCard({ c, businessName }: { c: Campaign; businessName?: string }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const canDelete = c.status === "draft" || c.status === "rejected";
@@ -39,7 +39,7 @@ export function CampaignCard({ c }: { c: Campaign }) {
         </div>
       </div>
       <div className="small muted" style={{ marginTop: 4 }}>
-        {inr(c.budgetInr)} over {c.days} days · {c.status === "draft" ? `forecast ${c.forecast?.leads ?? 0} leads` : `${c.leadsCount} leads, ${c.qualifiedCount} qualified`} · created {timeAgo(c.createdAt)}
+        {businessName ? `${businessName} · ` : ""}{inr(c.budgetInr)} over {c.days} days · {c.status === "draft" ? (c.forecast ? `forecast ${c.forecast.leads} leads · ` : "") : `${c.leadsCount} leads, ${c.qualifiedCount} qualified · `}created {timeAgo(c.createdAt)}
       </div>
     </Link>
   );

@@ -62,6 +62,7 @@ class AddCompetitorDto {
   @IsOptional() @IsString() @MaxLength(300) website?: string;
   @IsOptional() @IsIn(CATEGORIES) category?: Category;
   @IsOptional() @IsString() @MaxLength(2000) notes?: string;
+  @IsOptional() @IsString() businessId?: string;
 }
 
 class SuggestCompetitorsDto {
@@ -215,7 +216,7 @@ export class CompetitiveIntelligenceController {
   addCompetitor(@CurrentUser() user: AuthUser, @Body() dto: AddCompetitorDto) { return this.discovery.add(user.id, dto); }
 
   @Get("competitors") @ApiOperation({ summary: "List tracked competitors (manual and AI-suggested, any status)" })
-  listCompetitors(@CurrentUser() user: AuthUser) { return this.discovery.list(user.id); }
+  listCompetitors(@CurrentUser() user: AuthUser, @Query("businessId") businessId?: string) { return this.discovery.list(user.id, businessId); }
 
   @Post("competitors/suggest") @ApiOperation({ summary: "Ask AI to suggest competitors from a business profile - saved as status 'suggested', never auto-accepted" })
   suggestCompetitors(@CurrentUser() user: AuthUser, @Body() dto: SuggestCompetitorsDto) { return this.discovery.suggest(user.id, dto.businessId, dto.listingId); }

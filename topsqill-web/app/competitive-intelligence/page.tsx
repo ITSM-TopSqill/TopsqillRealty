@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getUser } from "@/lib/session";
 import { Shell } from "@/components/Shell";
@@ -18,6 +19,7 @@ export default async function MarketIntelligencePage({ searchParams }: { searchP
 
   return (
     <Shell user={user} current="/my-business">
+      <Link href="/campaigns" className="back">← Campaigns</Link>
       <h1 style={{ fontSize: 26, margin: "6px 0" }}>Market Intelligence</h1>
       <p className="muted small" style={{ marginBottom: 16, maxWidth: "72ch" }}>
         Watch your competitors and their ads, find the gaps in your market, and turn them into strategies and ad ideas. Rivals&apos; spend and

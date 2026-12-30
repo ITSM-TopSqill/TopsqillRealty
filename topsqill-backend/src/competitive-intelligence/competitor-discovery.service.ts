@@ -1,5 +1,5 @@
 import { Injectable, Inject, BadRequestException, NotFoundException } from "@nestjs/common";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, or, isNull } from "drizzle-orm";
 import { DB, DB_READ, type Database } from "../db/db.module";
 import { competitors, businesses, listings } from "../db/schema";
 import { newId } from "../common/ids";
@@ -16,7 +16,7 @@ export type Category = (typeof CATEGORIES)[number];
 const MAX_PER_OWNER = 60;
 const MAX_SUGGESTIONS = 8;
 
-type ManualInput = { name: string; website?: string; category?: Category; notes?: string };
+type ManualInput = { businessId?: string; name: string; website?: string; category?: Category; notes?: string };
 
 /**
  * Competitor Discovery (Competitive Growth Intelligence spec, Module 1): the
@@ -45,8 +45,12 @@ export class CompetitorDiscoveryService {
     if (!name) throw new BadRequestException("A competitor name is needed.");
     if (input.category && !CATEGORIES.includes(input.category)) throw new BadRequestException("Not a recognised competitor category.");
     if ((await this.countForOwner(userId)) >= MAX_PER_OWNER) throw new BadRequestException(`You can track up to ${MAX_PER_OWNER} competitors - remove one before adding another.`);
+    if (input.businessId) {
+      const [own] = await this.read.select({ id: businesses.id }).from(businesses).where(and(eq(businesses.id, input.businessId), eq(businesses.ownerId, userId))).limit(1);
+      if (!own) throw new BadRequestException("Pick one of your own businesses.");
+    }
     const [row] = await this.db.insert(competitors).values({
-      id: newId(), ownerId: userId, name: name.slice(0, 160),
+      id: newId(), ownerId: userId, businessId: input.businessId ?? null, name: name.slice(0, 160),
       website: input.website?.trim().slice(0, 300) || null,
       category: input.category ?? "direct",
       status: "accepted", source: "manual",
@@ -59,8 +63,10 @@ export class CompetitorDiscoveryService {
     return row;
   }
 
-  async list(userId: string) {
-    const rows = await this.read.select().from(competitors).where(eq(competitors.ownerId, userId)).orderBy(desc(competitors.createdAt));
+  /** All of a member's competitors, or one business's (with any not tied to a business). */
+  async list(userId: string, businessId?: string) {
+    const mine = businessId ? and(eq(competitors.ownerId, userId), or(eq(competitors.businessId, businessId), isNull(competitors.businessId))) : eq(competitors.ownerId, userId);
+    const rows = await this.read.select().from(competitors).where(mine).orderBy(desc(competitors.createdAt));
     return { items: rows };
   }
 
@@ -124,7 +130,7 @@ export class CompetitorDiscoveryService {
     }
     if (!profile.trim()) throw new BadRequestException("Add a business profile first (or pick one, or pick a listing), so suggestions are grounded in something real.");
 
-    const existing = (await this.list(userId)).items.map((c) => c.name.toLowerCase());
+    const existing = (await this.list(userId, businessId)).items.map((c) => c.name.toLowerCase());
     const fallback = () => ({ suggestions: [] as { name: string; website: string | null; category: Category; rationale: string }[] });
     const { data, source } = await this.claude.json<ReturnType<typeof fallback>>(
       `A business owner's profile:\n${profile}\n\n` +
@@ -144,7 +150,7 @@ export class CompetitorDiscoveryService {
 
     const roomLeft = MAX_PER_OWNER - (await this.countForOwner(userId));
     const toInsert = clean.slice(0, Math.max(0, roomLeft)).map((s) => ({
-      id: newId(), ownerId: userId, name: s.name.trim().slice(0, 160),
+      id: newId(), ownerId: userId, businessId: businessId ?? null, name: s.name.trim().slice(0, 160),
       website: s.website?.trim().slice(0, 300) || null,
       category: s.category, status: "suggested" as const, source: "ai" as const,
       rationale: s.rationale.trim().slice(0, 500),

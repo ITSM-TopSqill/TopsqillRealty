@@ -114,6 +114,11 @@ export default async function CampaignInsightsPage() {
         )}
       </div>
 
+      <Link href="/customer-intelligence" className="card pad spread" style={{ marginBottom: 16, textDecoration: "none" }}>
+        <span><b>Customer segments</b><span className="small muted" style={{ display: "block" }}>Group your real leads by stage, score, source, area or budget.</span></span>
+        <span aria-hidden>→</span>
+      </Link>
+
       <MarketingAssistant />
     </Shell>
   );

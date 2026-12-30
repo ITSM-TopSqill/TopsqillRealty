@@ -126,7 +126,7 @@ export class AutonomousGrowthService {
       this.db.insert(autonomousGrowthRuns).values({ id: newId(), ownerId: business.ownerId, businessId: business.id, status: "skipped", ...patch }).catch(() => null);
 
     const accepted = await this.read.select({ id: competitors.id }).from(competitors)
-      .where(and(eq(competitors.ownerId, business.ownerId), eq(competitors.status, "accepted"))).limit(MAX_COMPETITORS);
+      .where(and(eq(competitors.ownerId, business.ownerId), eq(competitors.status, "accepted"), or(eq(competitors.businessId, business.id), isNull(competitors.businessId)))).limit(MAX_COMPETITORS);
     if (!accepted.length) { await record({ reason: "No accepted competitors tracked yet." }); return; }
     const competitorIds = accepted.map((c) => c.id);
 

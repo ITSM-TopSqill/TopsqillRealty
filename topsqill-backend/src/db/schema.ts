@@ -1170,6 +1170,8 @@ export const competitorWatchAds = pgTable("competitor_watch_ads", {
 export const competitors = pgTable("competitors", {
   id: varchar("id", { length: 36 }).primaryKey(),
   ownerId: varchar("owner_id", { length: 36 }).notNull(),
+  /** Which of the member's businesses this rival competes with. Null shows under all of them. */
+  businessId: varchar("business_id", { length: 36 }),
   name: varchar("name", { length: 160 }).notNull(),
   website: varchar("website", { length: 300 }),
   category: varchar("category", { length: 20 }).notNull().default("direct"),

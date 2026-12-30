@@ -52,10 +52,19 @@ export function CompetitorDiscovery({ onSelect }: { onSelect: (c: Competitor) =>
   const [audit, setAudit] = useState<CompetitorAuditTrail | null>(null);
   const [auditBusy, setAuditBusy] = useState(false);
 
-  useEffect(() => { refresh(); loadBusinesses(); }, []);
+  useEffect(() => { loadBusinesses(); }, []);
+  // Each business has its own list, so it is re-read when the business changes.
+  useEffect(() => {
+    // A slow answer for the previous business must not overwrite this one's list.
+    let current = true;
+    setItems([]);
+    clientApi<{ items: Competitor[] }>(`/v1/competitive-intelligence/competitors${businessId ? `?businessId=${businessId}` : ""}`)
+      .then((r) => { if (current) setItems(r.items); }).catch(() => {});
+    return () => { current = false; };
+  }, [businessId]);
 
   function refresh() {
-    clientApi<{ items: Competitor[] }>("/v1/competitive-intelligence/competitors").then((r) => setItems(r.items)).catch(() => {});
+    clientApi<{ items: Competitor[] }>(`/v1/competitive-intelligence/competitors${businessId ? `?businessId=${businessId}` : ""}`).then((r) => setItems(r.items)).catch(() => {});
   }
   function loadBusinesses() {
     clientApi<{ items: Business[] }>("/v1/business").then((r) => { setBusinesses(r.items); if (r.items[0]) setBusinessId(r.items[0].id); }).catch(() => {});
@@ -66,7 +75,7 @@ export function CompetitorDiscovery({ onSelect }: { onSelect: (c: Competitor) =>
     if (!name.trim()) return;
     setBusy(true); setError("");
     try {
-      await clientApi("/v1/competitive-intelligence/competitors", { method: "POST", body: { name, website: website || undefined, category } });
+      await clientApi("/v1/competitive-intelligence/competitors", { method: "POST", body: { name, website: website || undefined, category, businessId: businessId || undefined } });
       setName(""); setWebsite(""); setCategory("direct");
       refresh();
     } catch (err) { setError((err as Error).message); }
@@ -110,7 +119,7 @@ export function CompetitorDiscovery({ onSelect }: { onSelect: (c: Competitor) =>
         <b>Competitors</b>
         {businesses.length ? (
           <div className="row" style={{ gap: 6 }}>
-            <select value={businessId} onChange={(e) => setBusinessId(e.target.value)} style={{ fontSize: 13 }}>
+            <select aria-label="Business" value={businessId} onChange={(e) => setBusinessId(e.target.value)} style={{ fontSize: 13 }}>
               {businesses.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </select>
             <button type="button" className="btn btn-o sm" disabled={suggesting} onClick={suggest}>

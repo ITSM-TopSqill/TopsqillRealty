@@ -41,7 +41,7 @@ export default async function CommandCentrePage() {
       <Link href="/campaigns" className="back">← Campaigns</Link>
       <h1 style={{ fontSize: 26, margin: "6px 0" }}>AI Marketing Command Centre</h1>
       <p className="muted small" style={{ marginBottom: 16, maxWidth: "70ch" }}>
-        One real-data view across your campaigns, AI recommendations, forecast accuracy, integrations, non-real-estate businesses and CRM segments. Every number here is read straight from the page that owns it - nothing is recalculated or invented.
+        One real-data view across your campaigns, AI recommendations, forecast accuracy, integrations, your businesses and CRM segments. Every number here is read straight from the page that owns it - nothing is recalculated or invented.
       </p>
 
       <h2 style={{ fontSize: 18, marginBottom: 8 }}>Business overview</h2>
@@ -89,13 +89,12 @@ export default async function CommandCentrePage() {
         <div className="card pad">
           <div className="small muted" style={{ fontWeight: 700 }}>Integrations</div>
           <div className="small" style={{ marginTop: 4 }}>{o.integrations.connectedCount} of {o.integrations.totalCount} verified connected</div>
-          <Link href="/competitive-intelligence?tab=rivals" className="small muted" style={{ display: "block", marginTop: 2 }}>See all →</Link>
         </div>
       </div>
 
       <div className="g2" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(220px,1fr))", gap: 12, marginBottom: 24 }}>
         <div className="card pad">
-          <div className="small muted" style={{ fontWeight: 700 }}>Non-real-estate businesses</div>
+          <div className="small muted" style={{ fontWeight: 700 }}>Your businesses</div>
           <div className="small" style={{ marginTop: 4 }}>{o.nonRealEstateBusinesses.count}</div>
           <Link href="/my-business" className="small muted" style={{ display: "block", marginTop: 2 }}>Manage →</Link>
         </div>

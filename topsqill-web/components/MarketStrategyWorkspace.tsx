@@ -51,8 +51,17 @@ export function MarketStrategyWorkspace() {
   useEffect(() => {
     clientApi<{ items: Business[] }>("/v1/business").then((r) => { setBusinesses(r.items); if (r.items[0]) setBusinessId(r.items[0].id); }).catch(() => {});
     clientApi<{ items: MyListing[] }>("/v1/listings/mine").then((r) => { setMyListings(r.items); if (r.items[0]) setListingId(r.items[0].id); }).catch(() => {});
-    clientApi<{ items: Competitor[] }>("/v1/competitive-intelligence/competitors").then((r) => setCompetitors(r.items.filter((c) => c.status === "accepted"))).catch(() => {});
   }, []);
+
+  // A business is compared with its own competitors; a listing can use any of them.
+  const rivalsOf = groundIn === "listing" ? "" : businessId;
+  useEffect(() => {
+    let current = true;
+    setCompetitors([]); setSelected(new Set());
+    clientApi<{ items: Competitor[] }>(`/v1/competitive-intelligence/competitors${rivalsOf ? `?businessId=${rivalsOf}` : ""}`)
+      .then((r) => { if (current) setCompetitors(r.items.filter((c) => c.status === "accepted")); }).catch(() => {});
+    return () => { current = false; };
+  }, [rivalsOf]);
 
   useEffect(() => {
     setBusinessListingId("");
