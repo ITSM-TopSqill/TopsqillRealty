@@ -2,8 +2,10 @@ import { normaliseAds } from "../ads/settings";
 import { adsSecret } from "../ads/secrets";
 import { Injectable, Inject, NotFoundException, BadRequestException, ConflictException } from "@nestjs/common";
 import { and, desc, eq, sql, inArray, gte } from "drizzle-orm";
+import { SELLER_TYPES } from "../auth/roles";
+import { INDUSTRIES, isRealtyIndustry } from "../business/industries";
 import { DB, DB_READ, type Database } from "../db/db.module";
-import { users, listings, posts, postComments, reports, verifications, auditLog, media, appSettings, adAccounts, whatsappAccounts, leadSources, instagramAccounts, aiUsage } from "../db/schema";
+import { users, listings, posts, postComments, reports, verifications, auditLog, media, appSettings, adAccounts, whatsappAccounts, leadSources, instagramAccounts, aiUsage, businesses } from "../db/schema";
 import { AI_FEATURES, AI_MODELS, cleanAiSettings } from "../ai/ai-settings";
 import { CacheService } from "../redis/redis.module";
 import { NotificationsService } from "../notifications/notifications.service";
@@ -418,7 +420,8 @@ Return JSON: {"bullets": ["..."]}`,
 
   async members(q: { search?: string; type?: string; status?: string; limit?: number; offset?: number }) {
     const where = [];
-    if (q.type) where.push(eq(users.type, q.type as never));
+    // "seller" is every kind of seller, including the older real estate dealer and builder accounts.
+    if (q.type) where.push(q.type === "seller" ? inArray(users.type, [...SELLER_TYPES]) : eq(users.type, q.type as never));
     if (q.status) where.push(eq(users.status, q.status as never));
     if (q.search) where.push(sql`(${users.name} ilike ${"%" + q.search + "%"} or ${users.phone} like ${"%" + q.search + "%"} or ${users.agency} ilike ${"%" + q.search + "%"})`);
     const rows = await this.read.select({
@@ -427,7 +430,14 @@ Return JSON: {"bullets": ["..."]}`,
       listingCount: users.listingCount, connectionCount: users.connectionCount, createdAt: users.createdAt,
     }).from(users).where(where.length ? and(...where) : undefined)
       .orderBy(desc(users.createdAt)).limit(Math.min(q.limit ?? 50, 100)).offset(q.offset ?? 0);
-    return { items: rows };
+    // RERA applies only to real estate, so the console offers it only for members who sell property.
+    const realtyIds = INDUSTRIES.map((i) => i.id).filter((id) => isRealtyIndustry(id));
+    const owners = rows.length
+      ? await this.read.select({ ownerId: businesses.ownerId }).from(businesses)
+          .where(and(inArray(businesses.ownerId, rows.map((r) => r.id)), inArray(businesses.industryId, realtyIds)))
+      : [];
+    const realty = new Set(owners.map((o) => o.ownerId));
+    return { items: rows.map((r) => ({ ...r, realEstate: r.type === "dealer" || r.type === "builder" || realty.has(r.id) })) };
   }
 
   async setMemberStatus(adminId: string, userId: string, status: "active" | "suspended" | "removed", reason?: string) {

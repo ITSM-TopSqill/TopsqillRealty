@@ -44,7 +44,7 @@ export function MemberRow({ member }: { member: AdminMember }) {
       <div style={{ flex: 1, minWidth: 180 }}>
         <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
           <Link href={`/profile/${member.id}`} style={{ fontWeight: 800 }}>{member.name}</Link>
-          <TypePill type={member.type} />
+          <TypePill type={member.type === "buyer" ? "buyer" : "seller"} />
           {status !== "active" ? <span className="pill" style={{ ["--c" as string]: "#E5484D" }}>{status}</span> : null}
         </div>
         <div className="small muted">
@@ -57,9 +57,11 @@ export function MemberRow({ member }: { member: AdminMember }) {
         <button className={`chip ${kyc ? "on" : ""}`} onClick={() => toggleVerified("kyc", !kyc)} disabled={busy !== null}>
           {kyc ? "✓ KYC" : "KYC"}
         </button>
-        <button className={`chip ${rera ? "on" : ""}`} onClick={() => toggleVerified("rera", !rera)} disabled={busy !== null}>
-          {rera ? "✓ RERA" : "RERA"}
-        </button>
+        {member.realEstate || rera ? (
+          <button className={`chip ${rera ? "on" : ""}`} onClick={() => toggleVerified("rera", !rera)} disabled={busy !== null} title="Real estate registration">
+            {rera ? "✓ RERA" : "RERA"}
+          </button>
+        ) : null}
         {status === "active" ? (
           <button className="btn btn-g sm" style={{ color: "var(--amber)" }} onClick={() => setMemberStatus("suspended")} disabled={busy !== null}>
             Suspend

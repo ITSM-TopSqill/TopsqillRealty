@@ -7,7 +7,7 @@ import { Empty } from "@/components/ui";
 export type AdminMember = {
   id: string; name: string; type: string; status: string; city?: string | null;
   phone?: string | null; kycVerified: boolean; reraVerified: boolean;
-  listingCount: number; connectionCount: number; createdAt: string;
+  listingCount: number; connectionCount: number; createdAt: string; realEstate?: boolean;
 };
 
 export default async function MembersPage({ searchParams }: { searchParams: Promise<{ search?: string; type?: string; status?: string }> }) {
@@ -30,16 +30,16 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
       </p>
 
       <form action="/admin/members" className="row" style={{ marginBottom: 12 }}>
-        <input name="search" defaultValue={sp.search ?? ""} placeholder="Search by name, phone or agency"
+        <input name="search" defaultValue={sp.search ?? ""} placeholder="Search by name, phone or company"
           style={{ flex: 1, maxWidth: 320, height: 38, borderRadius: 999, border: "1.5px solid var(--line)", padding: "0 16px", background: "var(--card)" }} />
         <button className="btn btn-o sm">Search</button>
       </form>
 
       <div className="row" style={{ gap: 6, flexWrap: "wrap", marginBottom: 14 }}>
         {chip({ type: undefined }, "All types", !sp.type)}
-        {["dealer", "builder", "buyer", "seller"].map((t) => chip({ type: t }, t, sp.type === t))}
+        {[["buyer", "Buyers"], ["seller", "Sellers"]].map(([t, label]) => chip({ type: t }, label, sp.type === t))}
         {chip({ status: undefined }, "Any status", !sp.status)}
-        {["active", "suspended"].map((s) => chip({ status: s }, s, sp.status === s))}
+        {[["active", "Active"], ["suspended", "Suspended"]].map(([s, label]) => chip({ status: s }, label, sp.status === s))}
       </div>
 
       {members.items.length ? (
