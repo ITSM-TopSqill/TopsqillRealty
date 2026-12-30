@@ -37,10 +37,9 @@ export function MeMenu({ user, current }: { user: SessionUser; current: string }
   const first = user.name.split(" ")[0];
   return (
     <div className="me" ref={box}>
-      <button type="button" className={`tab me-btn ${current.startsWith("/profile") ? "on" : ""}`} aria-haspopup="menu" aria-expanded={open}
+      <button type="button" className={`tab me-btn ${current.startsWith("/profile") ? "on" : ""}`} aria-haspopup="menu" aria-expanded={open} aria-label="Your account" title="Your account"
         onClick={() => setOpen((o) => !o)}>
-        <Avatar person={user} media={user.avatar as never} size={24} />
-        <span className="me-label">Me ▾</span>
+        <Avatar person={user} media={user.avatar as never} size={34} />
       </button>
       {open ? (
         <div className="me-pop card" role="menu" aria-label="Your account">
