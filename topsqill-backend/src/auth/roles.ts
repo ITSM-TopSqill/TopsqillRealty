@@ -2,7 +2,7 @@ import { ForbiddenException } from "@nestjs/common";
 import type { AuthUser } from "./public.decorator";
 
 /**
- * Buyer vs seller, picked once at sign-up and locked. The stored `users.type`
+ * Buyer vs seller, picked at sign-up. A buyer can become a seller later (Settings → Account), never the other way. The stored `users.type`
  * keeps its finer real-estate values (dealer/builder) - every value except
  * "buyer" is a seller. Admins pass every seller check.
  */

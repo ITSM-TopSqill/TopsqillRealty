@@ -4,6 +4,8 @@ import { api } from "@/lib/api";
 import { getUser, getToken } from "@/lib/session";
 import { Shell } from "@/components/Shell";
 import { SettingsFrame } from "@/components/settings/SettingsFrame";
+import { BecomeSeller } from "@/components/settings/BecomeSeller";
+import { isSeller } from "@/lib/roles";
 import { LinkWhatsApp } from "@/components/settings/LinkWhatsApp";
 import { DeleteAccount, type DeletionCheck } from "@/components/settings/DeleteAccount";
 
@@ -26,6 +28,7 @@ export default async function AccountSettingsPage() {
         <div className="card" style={{ padding: 0, marginBottom: 14 }}>
           {[
             ["Name", me?.name ?? user.name, <Link key="e" href="/profile/edit" className="btn btn-g sm">Edit</Link>],
+            ["Account type", isSeller(user) ? "Seller" : "Buyer", isSeller(user) ? null : <BecomeSeller key="s" />],
             ["Mobile number", me?.contact?.phone || "Not added", me && !me.contact?.phone ? <LinkWhatsApp key="w" /> : null],
             ["Email", me?.contact?.email || "Not added", <Link key="m" href="/profile/edit" className="btn btn-g sm">{me?.contact?.email ? "Change" : "Add"}</Link>],
             ["Member since", since ?? "—", null],

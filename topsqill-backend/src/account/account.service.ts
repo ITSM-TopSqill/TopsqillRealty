@@ -107,6 +107,13 @@ export class AccountService {
   /* ------------------------------- deleting ------------------------------- */
 
   /** What would stop the account being deleted right now, so the page can say so up front. */
+  /** Buyer to seller, one way. The caller renews the session afterwards, since the sign-in token carries the type. */
+  async becomeSeller(userId: string) {
+    await this.db.update(users).set({ type: "seller", updatedAt: new Date() }).where(and(eq(users.id, userId), eq(users.type, "buyer"), eq(users.status, "active")));
+    await this.cache.invalidate(`profile:${userId}`);
+    return { ok: true };
+  }
+
   async deletionCheck(userId: string) {
     const [u] = await this.read.select({ isAdmin: users.isAdmin, status: users.status }).from(users).where(eq(users.id, userId)).limit(1);
     if (!u || u.status === "removed") throw new NotFoundException("Account not found.");

@@ -36,6 +36,9 @@ export class AccountController {
   @Post("me/alert-settings")
   saveAlerts(@CurrentUser() user: AuthUser, @Body() dto: AlertSettingsDto) { return this.svc.saveAlertSettings(user.id, dto); }
 
+  @Post("me/become-seller") @ApiOperation({ summary: "Turn my buyer account into a seller account" })
+  becomeSeller(@CurrentUser() user: AuthUser) { return this.svc.becomeSeller(user.id); }
+
   @Get("me/deletion") @ApiOperation({ summary: "Whether my account can be deleted now, and what would go" })
   deletion(@CurrentUser() user: AuthUser) { return this.svc.deletionCheck(user.id); }
 

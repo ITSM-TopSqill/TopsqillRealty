@@ -8,7 +8,7 @@ type Mode = "signin" | "signup";
 type Channel = "email" | "phone";
 
 /**
- * Buyer or seller is picked once, here, and can't be changed later. Every seller
+ * Buyer or seller is picked here. A buyer can become a seller later in Settings, never the other way. Every seller
  * is a business seller: real estate is one business sector, chosen when they
  * set up their business, not a separate kind of account.
  */
@@ -158,7 +158,7 @@ export function AuthForm({ mode, methods, next }: { mode: Mode; methods: AuthMet
             <p className="small muted" style={{ marginTop: 6 }}>
               {type === "buyer"
                 ? "Buyers post requirements and discover businesses."
-                : "Sellers create businesses (any sector, real estate included), listings and jobs, and receive enquiries."} You can’t switch later.
+                : "Sellers create businesses (any sector, real estate included), listings and jobs, and receive enquiries."} {type === "buyer" ? "You can become a seller later in Settings." : "You can’t switch to a buyer account later."}
             </p>
           </div>
         </>

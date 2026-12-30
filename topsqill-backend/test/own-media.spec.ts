@@ -36,7 +36,7 @@ describe("WhatsApp media inbox", () => {
     decr: async () => 0, rpush: async () => 1, llen: async () => 0,
   } };
   const memberPhone = "+919800000001";
-  const read = { select: () => ({ from: () => ({ where: () => ({ limit: async () => (lastPhone === memberPhone ? [{ id: "u1", phone: memberPhone }] : []) }) }) }) };
+  const read = { select: () => ({ from: () => ({ where: () => ({ limit: async () => (lastPhone === memberPhone ? [{ id: "u1", type: "seller", isAdmin: false, phone: memberPhone }] : []) }) }) }) };
   let lastPhone = "";
   const stored: { user: string; mime: string; source: string }[] = [];
   const mediaSvc = { storeOwn: async (user: string, _b: Buffer, mime: string, source: string) => { stored.push({ user, mime, source }); return { mediaId: "m1", kind: "image", status: "processing" }; } };

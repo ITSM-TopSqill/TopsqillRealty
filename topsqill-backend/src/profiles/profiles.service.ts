@@ -102,7 +102,7 @@ export class ProfilesService {
     if (data.type !== undefined) {
       const [me] = await this.read.select({ type: users.type, name: users.name }).from(users).where(eq(users.id, userId)).limit(1);
       if (me && me.name !== "New member" && (me.type === "buyer") !== (data.type === "buyer")) {
-        throw new BadRequestException("Buyer or seller is chosen when you sign up and can't be changed.");
+        throw new BadRequestException("To change from buyer to seller, use Become a seller in Settings → Account. A seller account can't become a buyer account.");
       }
     }
     if (!Object.keys(data).length) return this.getProfile(userId, userId);

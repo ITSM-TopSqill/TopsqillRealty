@@ -1,3 +1,4 @@
+import { isSeller } from "../auth/roles";
 import { Injectable, Inject, Logger, BadRequestException } from "@nestjs/common";
 import { randomBytes } from "node:crypto";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
@@ -23,6 +24,7 @@ const LINK_SECONDS = 600;
 const LINK_MESSAGE = /^\s*link\s+([A-F0-9]{12})\s*$/i;
 const SMALL_TALK = /^(hi+|hello|hey|namaste|thanks?|thank you|ok(ay)?)\W*$/i;
 const HOW_TO = "To list something on Topsqill: send its photos here, then one message with the name, price and a few details. I'll save it as a draft for you to check.";
+const BUYER_HELP = "Hi! This number is linked to your Topsqill buyer account, so you can sign in with it. Browse businesses or post what you need at topsqill.tech. Want to sell? Press Become a seller in Settings → Account, then send your photos here.";
 
 /**
  * Topsqill's WhatsApp number. A member sends photos and videos from the number they
@@ -94,10 +96,11 @@ export class MediaInboxService {
       return;
     }
     // Only ever fills an empty number: a number already used for signing in is never replaced this way.
-    const [done] = await this.db.update(users).set({ phone: from }).where(and(eq(users.id, userId), isNull(users.phone), eq(users.status, "active"))).returning({ name: users.name });
+    const [done] = await this.db.update(users).set({ phone: from }).where(and(eq(users.id, userId), isNull(users.phone), eq(users.status, "active"))).returning({ name: users.name, type: users.type, isAdmin: users.isAdmin });
     await this.cache.redis.del(key).catch(() => {});
+    if (done) await this.cache.invalidate(`profile:${userId}`).catch(() => {});
     await this.reply(from, done
-      ? `✅ This number is now linked to the Topsqill account of ${done.name}. Send photos here, then a message with the details, to make a draft listing. If that isn't you, tell us at topsqill.tech/contact.`
+      ? `✅ This number is now linked to the Topsqill account of ${done.name}. ${isSeller(done) ? "Send photos here, then a message with the details, to make a draft listing." : "You can now sign in with it too."} If that isn't you, tell us at topsqill.tech/contact.`
       : "That account couldn't be linked. Check Settings → Account on topsqill.tech.", true);
   }
 
@@ -109,12 +112,14 @@ export class MediaInboxService {
       if (m.id && (await this.cache.redis.set(`wa-inbox:msg:${m.id}`, "1", "EX", 86_400, "NX").catch(() => "OK")) !== "OK") continue;
       const link = m.type === "text" ? LINK_MESSAGE.exec(String(m.text?.body ?? "")) : null;
       if (link) { await this.link(from, link[1]); continue; }
-      const [member] = await this.read.select({ id: users.id }).from(users).where(eq(users.phone, from)).limit(1);
+      const [member] = await this.read.select({ id: users.id, type: users.type, isAdmin: users.isAdmin }).from(users).where(eq(users.phone, from)).limit(1);
       if (!member) {
         await this.reply(from, "Hi! To list on Topsqill, first sign in at topsqill.tech with this WhatsApp number, then send your photos here again.");
         continue;
       }
       if (m.type === "text" && /^\s*stop\s*$/i.test(String(m.text?.body ?? ""))) { await this.stopAlerts(member.id, from); continue; }
+      // Buyers have no listings to draft.
+      if (!isSeller(member)) { await this.reply(from, BUYER_HELP); continue; }
       if (m.type === "text") { await this.message(member.id, from, String(m.text?.body ?? "").trim()); continue; }
       const item = m.type === "image" ? m.image : m.type === "video" ? m.video
         : m.type === "document" && /^(image|video)\//.test(m.document?.mime_type ?? "") ? m.document : null;

@@ -18,9 +18,9 @@ function fakeRedis() {
 }
 
 /** The first query finds the member, the next ones their businesses. */
-function setup(shops: { id: string; name: string; industryId: string }[]) {
+function setup(shops: { id: string; name: string; industryId: string }[], type = "seller") {
   const read = { select: (cols: Record<string, unknown>) => {
-    const rows = "name" in cols ? shops : [{ id: "u1" }];
+    const rows = "name" in cols ? shops : [{ id: "u1", type, isAdmin: false }];
     const q: any = { from: () => q, where: () => q, orderBy: () => q, limit: async () => rows };
     return q;
   } };
@@ -72,14 +72,24 @@ describe("WhatsApp photos to a draft listing", () => {
   });
 });
 
+describe("a buyer's WhatsApp", () => {
+  it("answers a buyer without saving photos or drafting", async () => {
+    const t = setup([], "buyer");
+    await t.photo(); await t.text("Hello"); await t.settle();
+    expect(t.media.storeOwn).not.toHaveBeenCalled();
+    expect(t.listings.draftFromChat).not.toHaveBeenCalled();
+    expect(t.said.at(-1)).toContain("buyer account");
+  });
+});
+
 describe("linking a WhatsApp number to an account", () => {
-  function make(opts: { phoneTaken?: boolean } = {}) {
+  function make(opts: { phoneTaken?: boolean; type?: string } = {}) {
     const redis = fakeRedis();
     const set = vi.fn();
     const rows = (cols: Record<string, unknown>) => ("phone" in cols ? [{ phone: null }] : opts.phoneTaken ? [{ id: "someone-else" }] : []);
     const read = { select: (cols: Record<string, unknown>) => { const q: any = { from: () => q, where: () => q, limit: async () => rows(cols) }; return q; } };
-    const db = { update: () => ({ set: (v: unknown) => { set(v); return { where: () => ({ returning: async () => [{ name: "Asha" }] }) }; } }) };
-    const svc = new MediaInboxService(read as never, {} as never, { redis } as never, {} as never, db as never);
+    const db = { update: () => ({ set: (v: unknown) => { set(v); return { where: () => ({ returning: async () => [{ name: "Asha", type: opts.type ?? "seller", isAdmin: false }] }) }; } }) };
+    const svc = new MediaInboxService(read as never, {} as never, { redis, invalidate: async () => {} } as never, {} as never, db as never);
     const said: string[] = [];
     Object.assign(svc, { number: async () => "+91 93551 35887", reply: async (_: string, t: string) => { said.push(t); } });
     const send = (body: string) => svc.receive({ messages: [{ id: body + said.length, from: "919999999999", type: "text", text: { body } }] });
@@ -97,6 +107,14 @@ describe("linking a WhatsApp number to an account", () => {
     await t.send(message); // used up
     expect(t.set).toHaveBeenCalledTimes(1);
     expect(t.said.at(-1)).toContain("expired");
+  });
+
+  it("links a buyer too, without talking about listings", async () => {
+    const t = make({ type: "buyer" });
+    await t.send((await t.svc.linkCode("u1")).message);
+    expect(t.set).toHaveBeenCalledWith({ phone: "+919999999999" });
+    expect(t.said.at(-1)).toContain("sign in with it");
+    expect(t.said.at(-1)).not.toContain("draft listing");
   });
 
   it("changes nothing for a made-up code or a number another account has", async () => {
