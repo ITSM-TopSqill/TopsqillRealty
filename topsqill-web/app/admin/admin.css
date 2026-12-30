@@ -1,0 +1,39 @@
+/* The admin console's own look. Everything is under .adm, so member pages are untouched. */
+.adm{display:grid;grid-template-columns:240px minmax(0,1fr);min-height:100vh}
+.adm-side{position:sticky;top:0;height:100vh;overflow:auto;display:flex;flex-direction:column;gap:18px;padding:18px 14px;background:var(--card);border-right:1px solid var(--line)}
+.adm-brand{display:flex;align-items:center;gap:10px;padding:0 6px;text-decoration:none!important}
+.adm-brand b{display:block;font-size:15px;line-height:1.2}
+.adm-brand small{color:var(--ink3);font-size:12px;font-weight:700}
+.adm-nav{display:flex;flex-direction:column;gap:2px}
+.adm-nav a{display:flex;align-items:center;gap:11px;padding:9px 12px;border-radius:10px;font-weight:700;font-size:14px;color:var(--ink2);text-decoration:none;white-space:nowrap}
+.adm-nav a:hover{background:var(--soft);color:var(--ink);text-decoration:none}
+.adm-nav a.on{background:color-mix(in srgb,var(--vio) 12%,transparent);color:var(--vio)}
+.adm-back{margin-top:auto;padding:0 12px;font-size:13px;color:var(--ink3)}
+.adm-main{min-width:0;width:100%;max-width:1240px;padding:28px 30px 60px}
+.adm-main h1{font-size:24px}
+.adm-sub{margin:2px 0 20px}
+.adm-main .card{box-shadow:0 1px 2px rgba(31,29,51,.05);border-radius:14px}
+.adm-main .tbl th{background:var(--soft);text-transform:uppercase;letter-spacing:.04em;font-size:11px}
+.adm-main .tbl tbody tr:hover{background:var(--soft)}
+.adm-stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px;margin-bottom:16px}
+.adm-stat{display:flex;flex-direction:column;gap:6px;padding:16px 18px;text-decoration:none!important}
+.adm-stat:hover{border-color:var(--vio)}
+.adm-stat span{font-size:13px;font-weight:700;color:var(--ink2)}
+.adm-stat b{font:800 30px/1 "Bricolage Grotesque",system-ui,sans-serif}
+.adm-stat.warn{border-left:4px solid var(--amber)}
+.adm-stat.alert{border-left:4px solid var(--red)}
+.adm-bars{display:flex;align-items:flex-end;gap:6px}
+.adm-bars>div{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:4px}
+.adm-bars small{font-size:11px;font-weight:800;color:var(--ink2);min-height:17px}
+.adm-bars i{display:block;width:100%;max-width:38px;background:var(--vio);border-radius:4px 4px 0 0}
+.adm-bars i.none{height:2px;background:var(--line)}
+.adm-bars span{font-size:10.5px;color:var(--ink3)}
+/* Phones: the menu becomes a strip across the top that scrolls sideways. */
+@media (max-width:860px){
+  .adm{grid-template-columns:minmax(0,1fr);align-content:start}
+  .adm-side{height:auto;z-index:40;flex-direction:row;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 12px;border-right:0;border-bottom:1px solid var(--line)}
+  .adm-back{margin:0 0 0 auto;padding:0}
+  .adm-nav{order:3;flex-direction:row;width:100%;overflow-x:auto}
+  .adm-main{padding:18px 14px 50px}
+  .adm-bars{gap:3px}
+}
