@@ -1382,3 +1382,10 @@ export const autonomousGrowthRuns = pgTable("autonomous_growth_runs", {
   ownerIdx: index("autonomous_growth_runs_owner_idx").on(t.ownerId, t.createdAt.desc()),
   businessIdx: index("autonomous_growth_runs_business_idx").on(t.businessId, t.createdAt.desc()),
 }));
+
+/** Members' account access keys (encrypted), used when Google Secret Manager isn't set up. */
+export const appSecrets = pgTable("app_secrets", {
+  name: text("name").primaryKey(),
+  value: text("value").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
