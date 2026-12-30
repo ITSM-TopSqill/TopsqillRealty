@@ -28,6 +28,25 @@
 .adm-bars i{display:block;width:100%;max-width:38px;background:var(--vio);border-radius:4px 4px 0 0}
 .adm-bars i.none{height:2px;background:var(--line)}
 .adm-bars span{font-size:10.5px;color:var(--ink3)}
+/* WhatsApp inbox: chats on the left, the open one on the right. */
+.wai{display:grid;grid-template-columns:300px minmax(0,1fr);height:min(680px,calc(100vh - 170px));min-height:420px;overflow:hidden}
+.wai-list{overflow:auto;border-right:1px solid var(--line)}
+.wai-list button{display:grid;gap:3px;width:100%;padding:12px 14px;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);cursor:pointer;color:inherit;font:inherit}
+.wai-list button:hover{background:var(--soft)}
+.wai-list button.on{background:color-mix(in srgb,var(--vio) 10%,transparent)}
+.wai-n{flex-shrink:0;min-width:20px;padding:1px 6px;border-radius:999px;background:var(--vio);color:#fff;font-size:11px;font-weight:800;text-align:center}
+.wai-chat{display:flex;flex-direction:column;min-width:0;min-height:0}
+.wai-head{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid var(--line)}
+.wai-back{display:none}
+.wai-msgs{flex:1;overflow:auto;padding:14px;display:flex;flex-direction:column;gap:8px}
+.wai-msg{max-width:78%;padding:9px 12px;border-radius:14px;background:var(--soft);align-self:flex-start;font-size:14px}
+.wai-msg.out{align-self:flex-end;background:color-mix(in srgb,var(--vio) 14%,transparent)}
+.wai-foot{padding:12px 14px;border-top:1px solid var(--line);margin:0}
+@media (max-width:860px){
+  .wai{grid-template-columns:minmax(0,1fr)}
+  .wai:not(.open) .wai-chat,.wai.open .wai-list{display:none}
+  .wai-back{display:inline-flex}
+}
 /* Phones: the menu becomes a strip across the top that scrolls sideways. */
 @media (max-width:860px){
   .adm{grid-template-columns:minmax(0,1fr);align-content:start}

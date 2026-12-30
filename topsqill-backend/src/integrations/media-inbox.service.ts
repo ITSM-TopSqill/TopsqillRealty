@@ -9,6 +9,7 @@ import { isRealtyIndustry } from "../business/industries";
 import { MediaService } from "../media/media.service";
 import { CacheService } from "../redis/redis.module";
 import { normalisePhone } from "../auth/phone";
+import { WhatsAppInboxService } from "./whatsapp-inbox.service";
 import { GRAPH_VERSION } from "./graph-version";
 import { env } from "../common/env";
 
@@ -24,7 +25,8 @@ const LINK_SECONDS = 600;
 const LINK_MESSAGE = /^\s*link\s+([A-F0-9]{12})\s*$/i;
 const SMALL_TALK = /^(hi+|hello|hey|namaste|thanks?|thank you|ok(ay)?)\W*$/i;
 const HOW_TO = "To list something on Topsqill: send its photos here, then one message with the name, price and a few details. I'll save it as a draft for you to check.";
-const BUYER_HELP = "Hi! This number is linked to your Topsqill buyer account, so you can sign in with it. Browse businesses or post what you need at topsqill.tech. Want to sell? Press Become a seller in Settings → Account, then send your photos here.";
+const BUYER_HELP = "Hi! We have your message and our team will reply here. Your number is linked to a Topsqill buyer account. Want to sell? Press Become a seller in Settings → Account on topsqill.tech, then send your photos here.";
+const HELLO = "Hi! Thanks for messaging Topsqill. We have your message and our team will reply here. To list your business or property yourself, sign in at topsqill.tech.";
 
 /**
  * Topsqill's WhatsApp number. A member sends photos and videos from the number they
@@ -45,6 +47,7 @@ export class MediaInboxService {
     private readonly cache: CacheService,
     private readonly listings: BusinessListingBulkService,
     @Inject(DB) private readonly db: Database,
+    private readonly people: WhatsAppInboxService,
   ) {}
 
   get configured() { return !!env.WHATSAPP_TOKEN && !!env.WHATSAPP_PHONE_NUMBER_ID; }
@@ -105,6 +108,7 @@ export class MediaInboxService {
   }
 
   async receive(value: Record<string, any>) {
+    if (value.statuses?.length) await this.people.statuses(value.statuses).catch(() => {});
     for (const m of value.messages ?? []) {
       const from = normalisePhone(String(m.from ?? ""));
       if (!from) continue;
@@ -114,12 +118,12 @@ export class MediaInboxService {
       if (link) { await this.link(from, link[1]); continue; }
       const [member] = await this.read.select({ id: users.id, type: users.type, isAdmin: users.isAdmin }).from(users).where(eq(users.phone, from)).limit(1);
       if (!member) {
-        await this.reply(from, "Hi! To list on Topsqill, first sign in at topsqill.tech with this WhatsApp number, then send your photos here again.");
+        await this.person(from, m, value, HELLO);
         continue;
       }
       if (m.type === "text" && /^\s*stop\s*$/i.test(String(m.text?.body ?? ""))) { await this.stopAlerts(member.id, from); continue; }
       // Buyers have no listings to draft.
-      if (!isSeller(member)) { await this.reply(from, BUYER_HELP); continue; }
+      if (!isSeller(member)) { await this.person(from, m, value, BUYER_HELP); continue; }
       if (m.type === "text") { await this.message(member.id, from, String(m.text?.body ?? "").trim()); continue; }
       const item = m.type === "image" ? m.image : m.type === "video" ? m.video
         : m.type === "document" && /^(image|video)\//.test(m.document?.mime_type ?? "") ? m.document : null;
@@ -127,6 +131,20 @@ export class MediaInboxService {
       await this.file(member.id, from, item);
     }
     return { ok: true };
+  }
+
+  /** Someone who isn't a seller: their message goes to the team, with an automatic thanks at most twice a day. */
+  private async person(from: string, m: Record<string, any>, value: Record<string, any>, hello: string) {
+    const name = (value.contacts ?? []).find((c: any) => c?.wa_id === m.from)?.profile?.name;
+    let saved = false;
+    try { saved = await this.people.take(from, m, name); }
+    catch (e) {
+      // Let WhatsApp send it again rather than lose it.
+      if (m.id) await this.cache.redis.del(`wa-inbox:msg:${m.id}`).catch(() => {});
+      throw e;
+    }
+    if (!saved || /^\s*stop\s*$/i.test(String(m.text?.body ?? ""))) return;
+    if ((await this.cache.redis.set(`wa-inbox:hello:${from}`, "1", "EX", 43_200, "NX").catch(() => null)) === "OK") await this.reply(from, hello, true);
   }
 
   /** "STOP" from a member's phone switches WhatsApp alerts off. */

@@ -6,6 +6,8 @@ import { LeadsModule } from "../leads/leads.module";
 import { MediaModule } from "../media/media.module";
 import { BusinessModule } from "../business/business.module";
 import { MediaInboxService } from "./media-inbox.service";
+import { WhatsAppInboxService } from "./whatsapp-inbox.service";
+import { WhatsAppInboxController } from "./whatsapp-inbox.controller";
 import { InstagramService } from "./instagram.service";
 import { FacebookService } from "./facebook.service";
 import { SocialPostService } from "./social-post.service";
@@ -13,8 +15,8 @@ import { ProviderRegistryService } from "./provider-registry.service";
 
 @Module({
   imports: [LeadsModule, MediaModule, BusinessModule],
-  providers: [WhatsAppService, SecretsService, MediaInboxService, InstagramService, FacebookService, SocialPostService, ProviderRegistryService],
-  controllers: [IntegrationsController],
+  providers: [WhatsAppService, SecretsService, WhatsAppInboxService, MediaInboxService, InstagramService, FacebookService, SocialPostService, ProviderRegistryService],
+  controllers: [IntegrationsController, WhatsAppInboxController],
   exports: [WhatsAppService, SecretsService, ProviderRegistryService],
 })
 export class IntegrationsModule {}

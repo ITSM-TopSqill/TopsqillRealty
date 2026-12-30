@@ -52,7 +52,7 @@ describe("WhatsApp media inbox", () => {
     }));
   });
 
-  const svc = () => new MediaInboxService(read as never, mediaSvc as never, cache as never, {} as never, {} as never);
+  const svc = () => new MediaInboxService(read as never, mediaSvc as never, cache as never, {} as never, {} as never, { take: async () => true, statuses: async () => {} } as never);
   const msg = (from: string, extra: Record<string, unknown>) => ({ metadata: { phone_number_id: "111" }, messages: [{ from: from.replace("+", ""), id: "w1", ...extra }] });
 
   it("knows its own number", () => {

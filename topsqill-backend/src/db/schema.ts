@@ -875,6 +875,25 @@ export const whatsappMessages = pgTable("whatsapp_messages", {
   ownerIdx: index("whatsapp_messages_owner_idx").on(t.ownerId, t.createdAt.desc()),
 }));
 
+/** Topsqill's own WhatsApp number: what people wrote to it, and the team's replies. Kept for 180 days. */
+export const whatsappInbox = pgTable("whatsapp_inbox", {
+  id: varchar("id", { length: 36 }).primaryKey(),
+  phone: varchar("phone", { length: 20 }).notNull(),
+  name: varchar("name", { length: 120 }),
+  direction: varchar("direction", { length: 3 }).notNull(),   // 'in' | 'out'
+  kind: varchar("kind", { length: 16 }).notNull().default("text"),
+  body: text("body"),
+  mediaId: varchar("media_id", { length: 80 }),
+  wamid: varchar("wamid", { length: 200 }),
+  error: varchar("error", { length: 300 }),
+  sentBy: varchar("sent_by", { length: 36 }),
+  readAt: timestamp("read_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => ({
+  wamidUq: uniqueIndex("whatsapp_inbox_wamid_uq").on(t.wamid),
+  phoneIdx: index("whatsapp_inbox_phone_idx").on(t.phone, t.createdAt.desc()),
+}));
+
 export const whatsappOptins = pgTable("whatsapp_optins", {
   ownerId: varchar("owner_id", { length: 36 }).notNull(),
   phone: varchar("phone", { length: 16 }).notNull(),

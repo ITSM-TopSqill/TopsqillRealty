@@ -12,6 +12,7 @@ const ICONS = {
   wallet: "M4 7h15a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h11M16 13h.01",
   moderation: "M6 21V4h11l-2 4 2 4H6",
   members: "M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm-6 9a6 6 0 0 1 12 0M16 5.500a3 3 0 0 1 0 5.500M18 14.500a6 6 0 0 1 3 5.500",
+  whatsapp: "M4 20l1.500-4.500A8 8 0 1 1 8.500 18.500zM8.500 11h7M8.500 14h4",
   ai: "M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z",
   connectors: "M9 3v5m6-5v5M6 8h12v3a6 6 0 0 1-12 0zm6 9v4",
   audit: "M6 3h9l4 4v14H6zM9 11h7M9 15h7",
@@ -19,6 +20,7 @@ const ICONS = {
 
 const NAV: { href: string; label: string; icon: keyof typeof ICONS }[] = [
   { href: "/admin", label: "Overview", icon: "overview" },
+  { href: "/admin/whatsapp", label: "WhatsApp inbox", icon: "whatsapp" },
   { href: "/admin/listings", label: "Listing reviews", icon: "listings" },
   { href: "/admin/approvals", label: "KYC & RERA", icon: "approvals" },
   { href: "/admin/campaigns", label: "Campaign reviews", icon: "campaigns" },

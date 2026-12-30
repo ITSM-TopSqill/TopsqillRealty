@@ -27,14 +27,15 @@ function setup(shops: { id: string; name: string; industryId: string }[], type =
   let files = 0;
   const media = { storeOwn: vi.fn(async () => ({ mediaId: `m${++files}`, kind: "image", status: "processing" })) };
   const listings = { draftFromChat: vi.fn(async () => ({ id: "l1", name: "Teak chair", issues: [] as string[] })) };
-  const svc = new MediaInboxService(read as never, media as never, { redis: fakeRedis() } as never, listings as never, {} as never);
+  const people = { take: vi.fn(async () => true), statuses: async () => {} };
+  const svc = new MediaInboxService(read as never, media as never, { redis: fakeRedis() } as never, listings as never, {} as never, people as never);
   const said: string[] = [];
   Object.assign(svc, { download: async () => ({ body: Buffer.from("x"), mime: "image/jpeg" }), reply: async (_: string, t: string) => { said.push(t); } });
   let id = 0;
   const photo = (caption?: string) => svc.receive({ messages: [{ id: `p${++id}`, from: "919999999999", type: "image", image: { id: "a", caption } }] });
   const text = (body: string, msgId = `t${++id}`) => svc.receive({ messages: [{ id: msgId, from: "919999999999", type: "text", text: { body } }] });
   const settle = () => new Promise((ok) => setTimeout(ok, 20));
-  return { media, listings, said, photo, text, settle };
+  return { media, listings, people, said, photo, text, settle };
 }
 
 const shop = { id: "b1", name: "Chair Shop", industryId: "furniture" };
@@ -78,7 +79,9 @@ describe("a buyer's WhatsApp", () => {
     await t.photo(); await t.text("Hello"); await t.settle();
     expect(t.media.storeOwn).not.toHaveBeenCalled();
     expect(t.listings.draftFromChat).not.toHaveBeenCalled();
-    expect(t.said.at(-1)).toContain("buyer account");
+    expect(t.people.take).toHaveBeenCalledTimes(2); // the team gets both
+    expect(t.said).toHaveLength(1);                 // one thank-you, not one per message
+    expect(t.said[0]).toContain("buyer account");
   });
 });
 
@@ -89,7 +92,7 @@ describe("linking a WhatsApp number to an account", () => {
     const rows = (cols: Record<string, unknown>) => ("phone" in cols ? [{ phone: null }] : opts.phoneTaken ? [{ id: "someone-else" }] : []);
     const read = { select: (cols: Record<string, unknown>) => { const q: any = { from: () => q, where: () => q, limit: async () => rows(cols) }; return q; } };
     const db = { update: () => ({ set: (v: unknown) => { set(v); return { where: () => ({ returning: async () => [{ name: "Asha", type: opts.type ?? "seller", isAdmin: false }] }) }; } }) };
-    const svc = new MediaInboxService(read as never, {} as never, { redis, invalidate: async () => {} } as never, {} as never, db as never);
+    const svc = new MediaInboxService(read as never, {} as never, { redis, invalidate: async () => {} } as never, {} as never, db as never, {} as never);
     const said: string[] = [];
     Object.assign(svc, { number: async () => "+91 93551 35887", reply: async (_: string, t: string) => { said.push(t); } });
     const send = (body: string) => svc.receive({ messages: [{ id: body + said.length, from: "919999999999", type: "text", text: { body } }] });

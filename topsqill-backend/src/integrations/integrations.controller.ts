@@ -151,12 +151,17 @@ export class IntegrationsController {
    * could otherwise create leads and record WhatsApp consent for any number.
    */
   @Public() @Post("whatsapp/webhook")
-  webhook(@Body() body: Record<string, unknown>, @Req() req: RawBodyRequest<{ headers: Record<string, string | string[] | undefined> }>) {
+  async webhook(@Body() body: Record<string, unknown>, @Req() req: RawBodyRequest<{ headers: Record<string, string | string[] | undefined> }>) {
     const check = verifyMetaSignature(req.rawBody, req.headers["x-hub-signature-256"], env.META_APP_SECRET, isProd());
     if (!check.ok) throw new UnauthorizedException(`Webhook rejected: ${check.reason}.`);
     // Messages to Topsqill's own number are members sending their photos and videos.
-    const value = (body as any)?.entry?.[0]?.changes?.[0]?.value;
-    if (value && this.inbox.isOurNumber(value.metadata?.phone_number_id)) return this.inbox.receive(value);
+    // (Or anyone else writing to us.) Meta may put several changes in one call.
+    const values = ((body as any)?.entry ?? []).flatMap((e: any) => (e?.changes ?? []).map((c: any) => c?.value)).filter(Boolean);
+    const ours = values.filter((v: any) => this.inbox.isOurNumber(v.metadata?.phone_number_id));
+    if (ours.length) {
+      for (const v of ours) await this.inbox.receive(v);
+      return { ok: true };
+    }
     return this.wa.handleWebhook(null, body);
   }
 }
