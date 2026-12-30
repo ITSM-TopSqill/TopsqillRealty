@@ -67,6 +67,12 @@ export function Shell({ user, current, unread, children }: {
               </Link>
             ) : null}
           </nav>
+          {/* Phones hide the tabs, so alerts get their own bell here. */}
+          {user ? (
+            <Link href="/notifications" className="nav-bell" aria-label="Alerts" aria-current={current === "/notifications" ? "page" : undefined}>
+              <span aria-hidden>🔔</span><LiveBadge kind="notifications" initial={unread?.notifications} />
+            </Link>
+          ) : null}
           {/* Outside the tabs, so it stays on phones, where the tabs are hidden. */}
           {user ? <MeMenu user={user} current={current} /> : user === undefined ? null : (
             <div className="row" style={{ gap: 6, flex: "none" }}>

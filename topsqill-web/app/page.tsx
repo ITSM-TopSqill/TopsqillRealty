@@ -93,6 +93,8 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
         </aside>
 
         <section className="col">
+          {/* The right column is hidden on phones, so new enquiries come first here. */}
+          {forYou?.enquiries.items.length ? <div className="phone-only"><EnquiriesCard enquiries={forYou.enquiries} /></div> : null}
           <Composer user={user} />
           <nav className="row" aria-label="Show in the feed" style={{ gap: 6, flexWrap: "wrap" }}>
             {FILTERS.map(([k, label]) => (

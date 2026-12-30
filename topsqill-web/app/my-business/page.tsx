@@ -28,6 +28,17 @@ export default async function MyBusinessPage() {
   const { items } = await api<{ items: MyBusiness[] }>("/v1/business", { token }).catch(() => ({ items: [] as MyBusiness[] }));
   const summaries = await Promise.all(items.map((b) => api<Summary>(`/v1/business/${b.id}/summary`, { token }).catch(() => null)));
 
+  // Leads live inside each business: the shortcut opens the one with the most waiting.
+  const waiting = items.map((b, i) => ({ id: b.id, fresh: summaries[i]?.leads?.new ?? 0, all: sum(summaries[i]?.leads) }))
+    .sort((a, b) => b.fresh - a.fresh || b.all - a.all)[0];
+  const freshLeads = summaries.reduce((n, s) => n + (s?.leads?.new ?? 0), 0);
+  const shortcuts = [
+    ...(waiting ? [{ href: `/my-business/${waiting.id}?tab=leads`, icon: "📩", label: "Leads", note: freshLeads ? `${freshLeads} new` : "" }] : []),
+    { href: "/campaigns", icon: "📣", label: "Campaigns", note: "" },
+    { href: "/wallet", icon: "👛", label: "Ad wallet", note: "" },
+    { href: "/social", icon: "📤", label: "Post to social", note: "" },
+  ];
+
   return (
     <Shell user={user} current="/my-business">
       <div className="spread" style={{ marginBottom: 16, flexWrap: "wrap", gap: 10 }}>
@@ -35,11 +46,18 @@ export default async function MyBusinessPage() {
           <h1 style={{ fontSize: 26 }}>My Business</h1>
           <p className="muted small">Your businesses, their listings, leads, jobs and the buyer requirements that fit them.</p>
         </div>
-        <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-          <Link href="/social" className="btn btn-o">📣 Post to social</Link>
-          <Link href="/business/new" className="btn btn-ai">+ New business</Link>
-        </div>
+        <Link href="/business/new" className="btn btn-ai">+ New business</Link>
       </div>
+
+      <nav className="quick" aria-label="Shortcuts">
+        {shortcuts.map((q) => (
+          <Link key={q.label} href={q.href} className="card">
+            <span aria-hidden style={{ fontSize: 20 }}>{q.icon}</span>
+            <b>{q.label}</b>
+            {q.note ? <span className="pill" style={{ background: "#E5484D1f", color: "#E5484D" }}>{q.note}</span> : null}
+          </Link>
+        ))}
+      </nav>
 
       {items.length ? (
         <div className="lgrid">
