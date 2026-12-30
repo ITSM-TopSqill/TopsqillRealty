@@ -4,7 +4,7 @@ export const metadata = { title: "Privacy policy", description: "What Topsqill.a
 
 export default function Privacy() {
   return (
-    <LegalPage title="Privacy policy" updated="17 December 2026">
+    <LegalPage title="Privacy policy" updated="30 December 2026">
       <p>Topsqill.ai is a real estate network for buyers, owners, dealers and builders. This page explains, in plain words, what we collect, why, who sees it, and the choices you have.</p>
       <h2>What we collect</h2>
       <ul>
@@ -33,6 +33,15 @@ export default function Privacy() {
       <p>We do not sell your personal data.</p>
       <h2>YouTube</h2>
       <p>Topsqill uses YouTube API Services. When you run a YouTube ad with a video you uploaded to Topsqill, we upload that video to Topsqill&apos;s own YouTube channel as an unlisted video, and read that channel&apos;s basic details and the video&apos;s processing status. We do not access your own YouTube or Google account. YouTube&apos;s handling of the video is covered by the <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">Google Privacy Policy</a>. To have a video removed from our channel, end the campaign and ask us from your account; we remove it within 7 days. Google also lets you review access at its <a href="https://security.google.com/settings/security/permissions" target="_blank" rel="noopener noreferrer">security settings page</a>.</p>
+      <h2 id="social">Your Facebook Page and Instagram</h2>
+      <p>You can choose to connect your own Facebook Page or Instagram business or creator account. You sign in on Facebook or Instagram, so we never see your password.</p>
+      <ul>
+        <li><b>What we receive:</b> your Page or account name and ID, and an access key that lets Topsqill do what you allowed. When you ask to bring photos or videos into Topsqill, we read your Page&apos;s or account&apos;s posts and copy only the ones you pick.</li>
+        <li><b>Posting:</b> only if you separately allow it, and only when you press Post now. We publish the photos, video and caption you chose, to the accounts you ticked.</li>
+        <li><b>What we don&apos;t do:</b> we don&apos;t sell this information, use it for advertising, or read your private messages.</li>
+        <li><b>Disconnect and delete:</b> press Disconnect on the Post to social page, and we delete the connection and its access key. You can also remove Topsqill in your Facebook or Instagram settings. To have copied photos or videos, or anything else about the connection, deleted, message the Topsqill team from your account and we will do it within 30 days.</li>
+        <li>Posts already published stay on your Facebook Page or Instagram until you delete them there.</li>
+      </ul>
       <h2>How long we keep it</h2>
       <p>For as long as your account is open, and afterwards only as long as the law requires (for example, invoices). Leads from ads stay with the member who received them until they delete them.</p>
       <h2>Your choices</h2>

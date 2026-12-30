@@ -43,6 +43,13 @@ export function SocialPost() {
     if (!window.open(url, t, "width=520,height=720")) window.location.href = url;
   };
 
+  const disconnect = async (t: Target) => {
+    setError("");
+    await clientApi(`/v1/${t}`, { method: "DELETE" }).catch((e) => setError((e as Error).message));
+    setTargets((x) => x.filter((y) => y !== t));
+    load();
+  };
+
   const ready = media.filter((m) => m.status === "ready");
   const videos = ready.filter((m) => m.media?.kind === "video").length;
   const chosen = targets.filter((t) => status[t]?.canPost);
@@ -83,10 +90,13 @@ export function SocialPost() {
                     onChange={(e) => setTargets((x) => (e.target.checked ? [...x, t] : x.filter((y) => y !== t)))} />
                   <span><b>{NAMES[t]}</b>{name ? <span className="muted small"> · {name}</span> : null}</span>
                 </label>
+                <span style={{ display: "flex", gap: 10, alignItems: "center" }}>
                 {!s ? <span className="muted small">Checking…</span>
                   : !s.configured ? <span className="muted small">Not available yet</span>
                   : s.canPost ? <span className="small muted">Ready</span>
                   : <button type="button" className="btn btn-o sm" onClick={() => allow(t)}>{s.connected ? "Allow posting" : "Connect"}</button>}
+                {s?.connected ? <button type="button" className="linklike small" disabled={busy} onClick={() => disconnect(t)}>Disconnect</button> : null}
+                </span>
               </div>
             );
           })}
