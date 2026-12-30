@@ -70,18 +70,19 @@ export function EditProfileForm({ user }: { user: SessionUser & { about?: string
       <div className="card pad">
         <h2 style={{ fontSize: 17, marginBottom: 10 }}>Photos</h2>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: 16 }}>
+          {/* Both columns have a heading row of the same height, so the two upload boxes line up. */}
           <div>
-            <div className="row" style={{ marginBottom: 8 }}>
-              <Avatar person={user} media={(avatar.find((m) => m.status === "ready")?.media ?? user.avatar) as never} size={56} />
+            <div className="row" style={{ marginBottom: 10, height: 60 }}>
+              <Avatar person={user} media={(avatar.find((m) => m.status === "ready")?.media ?? user.avatar) as never} size={52} />
               <b className="small">Profile photo</b>
             </div>
-            <MediaUploader items={avatar} onChange={setAvatar} max={1} accept="image/*" />
+            <MediaUploader items={avatar} onChange={setAvatar} max={1} accept="image/*" title="Add a profile photo" hint="Drag it here, or click to choose. A square picture of you or your logo works best." />
           </div>
           <div>
-            <b className="small">Cover photo</b>
-            <div style={{ marginTop: 8 }}>
-              <MediaUploader items={cover} onChange={setCover} max={1} accept="image/*" />
+            <div className="row" style={{ marginBottom: 10, height: 60 }}>
+              <b className="small">Cover photo</b>
             </div>
+            <MediaUploader items={cover} onChange={setCover} max={1} accept="image/*" title="Add a cover photo" hint="Drag it here, or click to choose. A wide picture works best, such as your office or shop." />
           </div>
         </div>
       </div>
