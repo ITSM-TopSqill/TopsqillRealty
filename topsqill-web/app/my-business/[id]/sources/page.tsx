@@ -19,7 +19,7 @@ export default async function BusinessLeadSourcesPage({ params }: { params: Prom
 
   return (
     <Shell user={user} current="/my-business">
-      <Link href={`/my-business/${id}?tab=leads`} className="small muted">← {business.name} leads</Link>
+      <Link href={`/my-business/${id}?tab=leads`} className="back">← {business.name} leads</Link>
       <h1 style={{ fontSize: 26, margin: "6px 0" }}>🔌 Lead sources &amp; API</h1>
       <p className="muted small" style={{ marginBottom: 16, maxWidth: "72ch" }}>
         Let portals and tools send their leads straight into {business.name}&apos;s CRM: 99acres, MagicBricks, Housing.com, Zbrick, SquareYards,

@@ -19,7 +19,7 @@ export default async function NewGenericCampaignPage({ params }: { params: Promi
 
   return (
     <Shell user={user} current="/my-business">
-      <Link href={`/business/${business.id}`} className="small muted">← {business.name}</Link>
+      <Link href={`/business/${business.id}`} className="back">← {business.name}</Link>
       <h1 style={{ fontSize: 26, margin: "6px 0" }}>New marketing plan</h1>
       <p className="muted small" style={{ marginBottom: 16, maxWidth: "70ch" }}>
         The objective and conversion event choices are matched to {business.name}&apos;s industry.

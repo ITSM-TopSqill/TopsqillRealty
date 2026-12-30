@@ -15,7 +15,7 @@ export default async function AutopilotPage({ params }: { params: Promise<{ id: 
   if (!user) redirect(`/signin?next=/my-business/${id}/autopilot`);
   return (
     <Shell user={user} current="/my-business">
-      <Link href={`/my-business/${id}?tab=campaigns`} className="small muted">← Back to the business</Link>
+      <Link href={`/my-business/${id}?tab=campaigns`} className="back">← Back to the business</Link>
       <h1 style={{ fontSize: 26, margin: "6px 0" }}>🤖 Build with AI</h1>
       <p className="muted small" style={{ marginBottom: 16, maxWidth: "70ch" }}>
         One click builds and launches a campaign in one go: researching your rivals, picking the strategy, writing the ads, setting the

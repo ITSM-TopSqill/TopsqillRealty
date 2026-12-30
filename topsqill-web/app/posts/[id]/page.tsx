@@ -27,7 +27,7 @@ export default async function PostPage({ params }: { params: Promise<{ id: strin
   return (
     <Shell user={user} current="/">
       <div style={{ maxWidth: 640, margin: "0 auto" }} className="col">
-        <Link href="/" className="small muted">← Home</Link>
+        <Link href="/" className="back">← Home</Link>
         <PostCard post={post} meId={user?.id ?? null} startOpen />
       </div>
     </Shell>

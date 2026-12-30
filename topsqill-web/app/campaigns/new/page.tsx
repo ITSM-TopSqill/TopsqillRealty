@@ -64,7 +64,7 @@ export default async function NewCampaignPage({ searchParams }: { searchParams: 
 
   return (
     <Shell user={user} current="/my-business">
-      <Link href={`/my-business/${chosen.id}?tab=campaigns`} className="small muted">← {chosen.name} · Campaigns</Link>
+      <Link href={`/my-business/${chosen.id}?tab=campaigns`} className="back">← {chosen.name} · Campaigns</Link>
       <h1 style={{ fontSize: 26, margin: "6px 0" }}>Campaign studio</h1>
       <p className="muted small" style={{ marginBottom: 16, maxWidth: "70ch" }}>
         Promote one of {chosen.name}&apos;s {realty ? "properties" : "listings"}, or run ads from a photo or video. The studio writes the ads

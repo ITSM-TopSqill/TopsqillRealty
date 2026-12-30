@@ -51,8 +51,8 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
     <Shell user={user} current="/my-business">
     <PlatformChoiceProvider initial={ads?.chosen?.length ? ads.chosen : ["meta", "google"]}>
       {c.business
-        ? <Link href={`/my-business/${c.business.id}?tab=campaigns`} className="small muted">← {c.business.name} · Campaigns</Link>
-        : <Link href="/campaigns" className="small muted">← Campaigns</Link>}
+        ? <Link href={`/my-business/${c.business.id}?tab=campaigns`} className="back">← {c.business.name} · Campaigns</Link>
+        : <Link href="/campaigns" className="back">← Campaigns</Link>}
       <div style={{ margin: "6px 0 16px" }}>
         <div className="spread" style={{ flexWrap: "wrap", gap: 8 }}>
           <CampaignHeader id={c.id} name={c.name} status={c.status} />

@@ -15,7 +15,7 @@ export default async function SocialPage() {
   return (
     <Shell user={user} current="/my-business">
       <div style={{ maxWidth: 720, margin: "0 auto" }}>
-        <p className="small" style={{ marginBottom: 6 }}><Link href="/my-business">← My Business</Link></p>
+        <Link href="/my-business" className="back">← My Business</Link>
         <h1 style={{ fontSize: 26 }}>Post to social</h1>
         <p className="muted small" style={{ marginBottom: 16 }}>Share your photos or a video on your own Facebook Page and Instagram. It&apos;s a normal post, not an ad, so it costs nothing.</p>
         <SocialPost />

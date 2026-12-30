@@ -22,7 +22,7 @@ export default async function RequirementPage({ params }: { params: Promise<{ id
 
   return (
     <Shell user={user} current="/requirements">
-      <Link href="/requirements" className="small muted">← Requirements</Link>
+      <Link href="/requirements" className="back">← Requirements</Link>
       <article className="card pad" style={{ marginTop: 10 }}>
         <h1 style={{ fontSize: 22 }}>{r.summary}</h1>
         <p className="muted small" style={{ marginTop: 4 }}>

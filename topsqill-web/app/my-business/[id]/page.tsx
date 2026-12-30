@@ -60,7 +60,7 @@ export default async function BusinessDashboard({ params, searchParams }: {
 
   return (
     <Shell user={user} current="/my-business">
-      <Link href="/my-business" className="small muted">← My Business</Link>
+      <Link href="/my-business" className="back">← My Business</Link>
       <div className="card" style={{ margin: "8px 0 14px", overflow: "hidden" }}>
         <div className="row pad" style={{ gap: 14, flexWrap: "wrap", alignItems: "center" }}>
           <div style={{ width: 64, height: 64, borderRadius: 14, flex: "none", background: cover ? `center/cover url(${cover})` : "linear-gradient(115deg,#8B4FEA,#2F7FE6)" }} />

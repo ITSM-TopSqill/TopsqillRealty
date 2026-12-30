@@ -15,7 +15,7 @@ export default async function VerifyPage() {
 
   return (
     <Shell user={user} current="/profile">
-      <Link href={`/profile/${user.id}`} className="small muted">← My profile</Link>
+      <Link href={`/profile/${user.id}`} className="back">← My profile</Link>
       <h1 style={{ fontSize: 26, margin: "6px 0" }}>Get verified</h1>
       <p className="muted small" style={{ marginBottom: 16, maxWidth: "70ch" }}>
         Verified members get a badge on their profile, listings and posts, and buyers trust them more.

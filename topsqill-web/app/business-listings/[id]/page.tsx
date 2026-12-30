@@ -65,7 +65,7 @@ export default async function BusinessListingPage({ params, searchParams }: { pa
   return (
     <Shell user={user} current="/listings">
       <BusinessListingViewPing id={listing.id} />
-      <Link href={`/business/${b.id}`} className="small muted">← {b.name}</Link>
+      <Link href={`/business/${b.id}`} className="back">← {b.name}</Link>
 
       {listing.isOwner && (listing.status !== "active" || b.status !== "active" || !listing.media.length) ? (
         <div className="card pad" role="status" style={{ margin: "10px 0", borderLeft: "4px solid #E08A00" }}>

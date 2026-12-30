@@ -90,7 +90,7 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
         </div>
       ) : null}
 
-      <Link href="/jobs" className="btn btn-g">← All jobs</Link>
+      <Link href="/jobs" className="back">← All jobs</Link>
     </Shell>
   );
 }

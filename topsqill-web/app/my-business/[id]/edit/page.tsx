@@ -17,7 +17,7 @@ export default async function EditBusinessPage({ params }: { params: Promise<{ i
   if (!business?.isOwner) notFound();
   return (
     <Shell user={user} current="/my-business">
-      <Link href={`/my-business/${id}`} className="small muted">← {business.name}</Link>
+      <Link href={`/my-business/${id}`} className="back">← {business.name}</Link>
       <h1 style={{ fontSize: 26, margin: "6px 0 16px" }}>Edit business</h1>
       <NewBusiness business={business} />
     </Shell>

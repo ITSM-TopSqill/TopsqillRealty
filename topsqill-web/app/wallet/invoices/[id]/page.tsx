@@ -25,7 +25,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
   return (
     <main style={{ maxWidth: 760, margin: "24px auto", padding: "0 16px", background: "var(--bg)" }}>
       <div className="row no-print" style={{ justifyContent: "space-between", marginBottom: 12 }}>
-        <Link href="/wallet" className="small">← Ad wallet</Link>
+        <Link href="/wallet" className="back">← Ad wallet</Link>
         <PrintButton />
       </div>
       <article className="card pad" style={{ background: "#fff", color: "#111" }}>

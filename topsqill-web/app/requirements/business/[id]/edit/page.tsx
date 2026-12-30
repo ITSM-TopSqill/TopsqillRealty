@@ -20,7 +20,7 @@ export default async function EditBusinessRequirementPage({ params }: { params: 
   const sector = SECTORS.find((s) => s.id === req.sector);
   return (
     <Shell user={user} current="/requirements">
-      <Link href={`/requirements?sector=${req.sector}`} className="small muted">← Back to requirements</Link>
+      <Link href={`/requirements?sector=${req.sector}`} className="back">← Back to requirements</Link>
       <h1 style={{ fontSize: 26, margin: "10px 0 16px" }}>Edit requirement</h1>
       <NewBusinessRequirementForm sector={req.sector} sectorLabel={sector?.label ?? req.sector} existing={req} />
     </Shell>

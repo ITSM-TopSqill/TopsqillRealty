@@ -15,7 +15,7 @@ export default async function NewBusinessPage() {
 
   return (
     <Shell user={user} current="/my-business">
-      <Link href="/my-business" className="small muted">← My Business</Link>
+      <Link href="/my-business" className="back">← My Business</Link>
       <h1 style={{ fontSize: 28, margin: "6px 0 4px" }}>Set up a business</h1>
       <p className="muted" style={{ marginBottom: 18, maxWidth: "70ch", fontSize: 14 }}>
         Create your business page for anything other than real estate. It takes about two minutes, and you can change everything later.

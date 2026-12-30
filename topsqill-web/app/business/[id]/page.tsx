@@ -65,7 +65,7 @@ export default async function BusinessDetailPage({ params }: { params: Promise<{
   return (
     <Shell user={user} current="/listings">
       <div className="spread no-print" style={{ gap: 8, flexWrap: "wrap" }}>
-        <Link href="/listings" className="small muted">← Business</Link>
+        <Link href="/listings" className="back">← Business</Link>
         <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
           {business.brochure ? (
             <Link href={`/business/${business.id}/brochure`} className="btn btn-o sm">📘 View Brochure{mine && !business.brochure.published ? " (draft)" : ""}</Link>

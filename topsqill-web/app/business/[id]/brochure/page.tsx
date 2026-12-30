@@ -36,7 +36,7 @@ export default async function BrochurePage({ params, searchParams }: { params: P
   return (
     <Shell user={user} current="/listings">
       <div className="spread no-print" style={{ marginBottom: 12, gap: 8, flexWrap: "wrap" }}>
-        <Link href={`/business/${id}`} className="small muted">← {biz.name}</Link>
+        <Link href={`/business/${id}`} className="back">← {biz.name}</Link>
         <div className="bro-tools">
           {biz.isOwner && !biz.brochure.published ? <span className="pill">Draft: only you can see this</span> : null}
           {biz.isOwner ? <Link href={`/my-business/${id}?tab=brochure`} className="btn btn-o sm">Edit brochure</Link> : null}

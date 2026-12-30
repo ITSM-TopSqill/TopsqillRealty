@@ -18,7 +18,7 @@ export default async function LeadSourcesPage() {
 
   return (
     <Shell user={user} current="/my-business">
-      <Link href="/my-business/real-estate" className="small muted">← Real estate leads</Link>
+      <Link href="/my-business/real-estate" className="back">← Real estate leads</Link>
       <h1 style={{ fontSize: 26, margin: "6px 0" }}>Lead sources</h1>
       <p className="muted small" style={{ marginBottom: 16, maxWidth: "70ch" }}>
         Connect your ads, portals, website and call tracking. Each source gets its own private link; every

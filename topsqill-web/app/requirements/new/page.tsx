@@ -26,7 +26,7 @@ export default async function NewRequirementPage({ searchParams }: { searchParam
 
   return (
     <Shell user={user} current="/requirements">
-      <Link href="/requirements/new" className="small muted">← Something else</Link>
+      <Link href="/requirements/new" className="back">← Something else</Link>
       <h1 style={{ fontSize: 26, margin: "6px 0" }}>Post a requirement - {chosen.label}</h1>
       <p className="muted small" style={{ marginBottom: 16 }}>
         Tell the network what you or your client is looking for. Matching listings are found straight away,

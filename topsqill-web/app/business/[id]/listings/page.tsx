@@ -34,7 +34,7 @@ export default async function BusinessListingsPage({ params, searchParams }: {
 
   return (
     <Shell user={user} current="/listings">
-      <Link href={`/business/${id}`} className="small muted">← {business.name}</Link>
+      <Link href={`/business/${id}`} className="back">← {business.name}</Link>
       <h1 style={{ fontSize: 24, margin: "8px 0 16px" }}>Listings from {business.name}</h1>
 
       {res.items.length ? (

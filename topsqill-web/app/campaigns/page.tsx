@@ -19,7 +19,7 @@ export default async function CampaignsPage() {
     <Shell user={user} current="/my-business">
       <div className="spread" style={{ marginBottom: 16 }}>
         <div>
-          <Link href="/my-business" className="small muted">← My Business</Link>
+          <Link href="/my-business" className="back">← My Business</Link>
           <h1 style={{ fontSize: 26, marginTop: 6 }}>Campaigns</h1>
           <p className="muted small">Ads for your listings, with targeting, creatives and a lead forecast built for you.</p>
         </div>

@@ -38,7 +38,7 @@ export default async function CommandCentrePage() {
 
   return (
     <Shell user={user} current="/my-business">
-      <Link href="/campaigns" className="small muted">← Campaigns</Link>
+      <Link href="/campaigns" className="back">← Campaigns</Link>
       <h1 style={{ fontSize: 26, margin: "6px 0" }}>AI Marketing Command Centre</h1>
       <p className="muted small" style={{ marginBottom: 16, maxWidth: "70ch" }}>
         One real-data view across your campaigns, AI recommendations, forecast accuracy, integrations, non-real-estate businesses and CRM segments. Every number here is read straight from the page that owns it - nothing is recalculated or invented.

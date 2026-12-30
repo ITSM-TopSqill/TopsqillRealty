@@ -17,7 +17,7 @@ export default async function CampaignEvolvePage({ params }: { params: Promise<{
 
   return (
     <Shell user={user} current="/my-business">
-      <Link href={`/campaigns/${id}`} className="small muted">← {c.name}</Link>
+      <Link href={`/campaigns/${id}`} className="back">← {c.name}</Link>
       <h1 style={{ fontSize: 26, margin: "6px 0" }}>AI Campaign Evolution</h1>
       <p className="muted small" style={{ marginBottom: 16, maxWidth: "70ch" }}>
         Analyses this campaign&apos;s own real spend, leads and creative. Every proposed change shows its reason, evidence, expected impact, confidence and risk.

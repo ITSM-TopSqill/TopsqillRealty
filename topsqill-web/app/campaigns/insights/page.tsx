@@ -43,7 +43,7 @@ export default async function CampaignInsightsPage() {
 
   return (
     <Shell user={user} current="/my-business">
-      <Link href="/campaigns" className="small muted">← Campaigns</Link>
+      <Link href="/campaigns" className="back">← Campaigns</Link>
       <h1 style={{ fontSize: 26, margin: "6px 0" }}>Campaign insights</h1>
       <p className="muted small" style={{ marginBottom: 16, maxWidth: "70ch" }}>
         Your campaigns&apos; real performance, in one place: what&apos;s working, what&apos;s not, and anything the AI thinks is worth your attention.
