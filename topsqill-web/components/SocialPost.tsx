@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { clientApi } from "@/lib/api";
 import { MediaUploader, type UploadedItem } from "./MediaUploader";
 import { MediaSources } from "./MediaSources";
+import { ShareToWhatsApp } from "./ShareToWhatsApp";
 
 type Target = "facebook" | "instagram";
 type Status = { configured: boolean; connected: boolean; canPost?: boolean; username?: string | null; pageName?: string | null };
@@ -101,7 +102,7 @@ export function SocialPost() {
             );
           })}
         </div>
-        <p className="muted small" style={{ marginTop: 6 }}>Instagram needs a business or creator account. WhatsApp Status can&apos;t be posted to from here.</p>
+        <p className="muted small" style={{ marginTop: 6 }}>Instagram needs a business or creator account. For WhatsApp Status, use the share button at the bottom.</p>
       </div>
 
       <div>
@@ -122,6 +123,8 @@ export function SocialPost() {
         {results.map((r) => <p key={r.target} className={r.ok ? "small" : "error"} role="status">{r.ok ? `✓ Posted to ${NAMES[r.target]}.` : `${NAMES[r.target]}: ${r.error}`}</p>)}
         {error ? <p className="error" role="alert">{error}</p> : null}
       </div>
+
+      <ShareToWhatsApp items={ready.map((m) => m.media).filter((m): m is NonNullable<typeof m> => !!m)} caption={caption} />
     </div>
   );
 }
