@@ -24,7 +24,7 @@ async function accessToken(ctx: GoogleCtx) {
 }
 
 async function call<T = any>(ctx: GoogleCtx, path: string, body: unknown): Promise<T> {
-  const res = await fetch(`https://googleads.googleapis.com/${ctx.version}/customers/${ctx.customerId}/${path}`, {
+  const res = await fetch(`https://googleads.googleapis.com/${ctx.version}/customers/${ctx.customerId}${path.startsWith(":") ? "" : "/"}${path}`, {
     method: "POST",
     headers: {
       authorization: `Bearer ${await accessToken(ctx)}`, "developer-token": ctx.developerToken, "content-type": "application/json",
@@ -50,6 +50,51 @@ export async function googleCheck(ctx: GoogleCtx) {
   const r = await call<{ results?: { customer?: { descriptiveName?: string; currencyCode?: string } }[] }>(ctx, "googleAds:search", { query: "SELECT customer.descriptive_name, customer.currency_code FROM customer LIMIT 1" });
   const c = r.results?.[0]?.customer;
   return { account: c?.descriptiveName ?? ctx.customerId, currency: c?.currencyCode ?? null };
+}
+
+// ---- Accounts under the manager ----
+
+export type GoogleBilling = "ok" | "none" | "unknown";
+const ownErr = (e: unknown): never => {
+  if (/explorer access|basic or standard access/i.test((e as Error).message)) throw new GoogleAdsError("Google hasn't given Topsqill Basic access yet, so it can't create accounts by itself.");
+  throw e;
+};
+
+/** The manager account this account is linked to. */
+export async function googleManagerOf(ctx: GoogleCtx): Promise<string | null> {
+  const r = await call<{ results?: { customerManagerLink?: { managerCustomer?: string; status?: string } }[] }>(ctx, "googleAds:search", { query: "SELECT customer_manager_link.manager_customer, customer_manager_link.status FROM customer_manager_link WHERE customer_manager_link.status = 'ACTIVE'" });
+  return r.results?.[0]?.customerManagerLink?.managerCustomer?.split("/")[1] ?? null;
+}
+
+/** The accounts directly under a manager (ctx points at the manager). */
+export async function googleClients(ctx: GoogleCtx) {
+  const r = await call<{ results?: { customerClient?: { id?: string; descriptiveName?: string; currencyCode?: string; status?: string; manager?: boolean; testAccount?: boolean } }[] }>(ctx, "googleAds:search", {
+    query: "SELECT customer_client.id, customer_client.descriptive_name, customer_client.currency_code, customer_client.status, customer_client.manager, customer_client.test_account FROM customer_client WHERE customer_client.level = 1",
+  });
+  return (r.results ?? []).map((x) => x.customerClient ?? {}).filter((c) => c.id && !c.manager && !c.testAccount)
+    .map((c) => ({ id: String(c.id), name: c.descriptiveName ?? "", currency: c.currencyCode ?? "", active: c.status === "ENABLED" }));
+}
+
+/** Whether an account is active, can pay, and has ever spent. Google doesn't say when a prepaid balance has run out. */
+export async function googleClientState(ctx: GoogleCtx): Promise<{ active: boolean; billing: GoogleBilling; spentPaise: number }> {
+  const [c, b] = await Promise.all([
+    call<{ results?: { customer?: { status?: string }; metrics?: { costMicros?: string } }[] }>(ctx, "googleAds:search", { query: "SELECT customer.status, metrics.cost_micros FROM customer" }),
+    call<{ results?: { billingSetup?: { status?: string } }[] }>(ctx, "googleAds:search", { query: "SELECT billing_setup.status FROM billing_setup" }),
+  ]);
+  const row = c.results?.[0];
+  return { active: row?.customer?.status === "ENABLED", billing: (b.results ?? []).some((x) => x.billingSetup?.status === "APPROVED") ? "ok" : "none", spentPaise: Math.round(Number(row?.metrics?.costMicros ?? 0) / 10_000) };
+}
+
+/** Makes a new account under the manager (ctx points at the manager). Currency and time zone can never change later. */
+export async function googleCreateClient(ctx: GoogleCtx, name: string): Promise<string> {
+  const r = await call<{ resourceName?: string }>(ctx, ":createCustomerClient", { customerClient: { descriptiveName: name.slice(0, 100), currencyCode: "INR", timeZone: "Asia/Calcutta" } }).catch(ownErr);
+  const id = (r as { resourceName?: string }).resourceName?.split("/")[1];
+  if (!id) throw new GoogleAdsError("Google Ads: the account wasn't created.");
+  return id;
+}
+
+export async function googleRenameClient(ctx: GoogleCtx, name: string) {
+  await call(ctx, ":mutate", { operation: { update: { resourceName: `customers/${ctx.customerId}`, descriptiveName: name.slice(0, 100) }, updateMask: "descriptiveName" } });
 }
 
 export type GoogleAd = {

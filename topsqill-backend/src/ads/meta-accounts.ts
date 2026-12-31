@@ -17,7 +17,7 @@ import {
  * Ads run under the business's own Facebook Page once its admin approves Topsqill, else under Topsqill's.
  */
 type Row = Record<string, any>;
-type Notify = (n: { userId: string; title: string; body?: string; targetType: string; targetId: string }) => Promise<unknown>;
+export type Notify = (n: { userId: string; title: string; body?: string; targetType: string; targetId: string }) => Promise<unknown>;
 export type Advertiser = { id: string; ownerId: string; name: string; house: boolean };
 
 export const billingUrl = (accountId: string) => `https://business.facebook.com/billing_hub/accounts/details?asset_id=${accountId}`;
@@ -65,7 +65,7 @@ export const pageRow = async (q: Q, advertiserId: string) => (await q("select * 
 /** Topsqill's own business, not given an account of its own: it uses the main one. */
 export const usesMain = async (q: Q, a: Advertiser) => a.house && !(await accountRow(q, a.id));
 
-async function tellAdmins(q: Q, notify: Notify | undefined, title: string, body: string) {
+export async function tellAdmins(q: Q, notify: Notify | undefined, title: string, body: string) {
   if (!notify) return;
   for (const u of await q("select id from users where is_admin and status = 'active' limit 50")) {
     await notify({ userId: u.id, title, body: body.slice(0, 500), targetType: "admin-ad-accounts", targetId: "accounts" }).catch(() => null);

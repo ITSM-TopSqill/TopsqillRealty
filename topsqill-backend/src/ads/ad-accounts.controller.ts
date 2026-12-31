@@ -1,14 +1,14 @@
 import { Body, Controller, Delete, Get, Param, Post, UseGuards } from "@nestjs/common";
 import { ApiTags, ApiOperation } from "@nestjs/swagger";
 import { Throttle } from "@nestjs/throttler";
-import { IsOptional, IsString, Matches } from "class-validator";
+import { IsIn, IsOptional, IsString, Matches } from "class-validator";
 import { AdAccountsService } from "./ad-accounts.service";
 import { CurrentUser, AuthUser } from "../auth/public.decorator";
 import { AdminGuard } from "../auth/jwt.guard";
 
 class PageDto { @IsString() @Matches(/^\d{5,25}$/, { message: "Enter the Page ID: it's a number." }) pageId: string; }
-class AccountDto { @IsString() @Matches(/^(act_)?\d{5,25}$/, { message: "Enter the ad account's number." }) accountId: string; }
-class AssignDto { @IsOptional() @IsString() @Matches(/^(act_)?\d{5,25}$/, { message: "Enter the ad account's number." }) accountId?: string; }
+class AccountDto { @IsString() @Matches(/^(act_)?\d[\d-]{4,25}$/, { message: "Enter the ad account's number." }) accountId: string; @IsOptional() @IsIn(["meta", "google"]) platform?: "meta" | "google"; }
+class AssignDto { @IsOptional() @IsString() @Matches(/^(act_)?\d[\d-]{4,25}$/, { message: "Enter the ad account's number." }) accountId?: string; @IsOptional() @IsIn(["meta", "google"]) platform?: "meta" | "google"; }
 
 /** The Facebook Page a campaign's ads show under. */
 @ApiTags("campaigns")
@@ -25,7 +25,7 @@ export class AdPageController {
   drop(@CurrentUser() u: AuthUser, @Param("id") id: string) { return this.svc.dropPage(u.id, id); }
 }
 
-/** Admin: each business's Meta ad account, its payment, and spare accounts. */
+/** Admin: each business's Meta and Google ad accounts, its payment, and spare accounts. */
 @ApiTags("admin")
 @UseGuards(AdminGuard)
 @Controller("v1/admin/ad-accounts")
@@ -34,9 +34,9 @@ export class AdAccountsAdminController {
   @Get() list() { return this.svc.adminList(); }
   @Post("refresh") refresh() { return this.svc.refresh(); }
   @Post("spares") @ApiOperation({ summary: "Keep an ad account ready for the next business" })
-  spare(@CurrentUser() u: AuthUser, @Body() dto: AccountDto) { return this.svc.addSpare(u.id, dto.accountId); }
+  spare(@CurrentUser() u: AuthUser, @Body() dto: AccountDto) { return this.svc.addSpare(u.id, dto.accountId, dto.platform); }
   @Post(":advertiserId") @ApiOperation({ summary: "Give a business its own ad account (a named one, a spare, or a new one)" })
-  assign(@CurrentUser() u: AuthUser, @Param("advertiserId") id: string, @Body() dto: AssignDto) { return this.svc.assign(u.id, id, dto.accountId); }
+  assign(@CurrentUser() u: AuthUser, @Param("advertiserId") id: string, @Body() dto: AssignDto) { return this.svc.assign(u.id, id, dto.accountId, dto.platform); }
   @Post(":advertiserId/page") @ApiOperation({ summary: "Ask for a business's Facebook Page by its ID" })
   page(@CurrentUser() u: AuthUser, @Param("advertiserId") id: string, @Body() dto: PageDto) { return this.svc.setPage(u.id, id, dto.pageId); }
 }

@@ -13,7 +13,7 @@ export default function Terms() {
       </ul>
       <h2>Ad campaigns</h2>
       <ul>
-        <li>When you run ads through Topsqill, we place them on Topsqill&apos;s own Meta (Facebook, Instagram), Google (Search, YouTube) and LinkedIn accounts on your behalf, using your listing and the ad text you approve. Your Facebook and Instagram ads may run in an ad account Topsqill sets up and manages for your business.</li>
+        <li>When you run ads through Topsqill, we place them on Topsqill&apos;s own Meta (Facebook, Instagram), Google (Search, YouTube) and LinkedIn accounts on your behalf, using your listing and the ad text you approve. Your Facebook, Instagram, Google and YouTube ads may run in ad accounts Topsqill sets up and manages for your business; ask us for your account number at any time.</li>
         <li>If you choose your own Facebook Page for ads, you confirm you may advertise on its behalf. Ads then show under its name.</li>
         <li>Each campaign is reviewed before it goes live. Meta, Google and LinkedIn may also decline or limit ads under their own policies.</li>
         <li>Results such as reach, clicks and leads depend on the platforms and the market; forecasts are estimates, not guarantees.</li>

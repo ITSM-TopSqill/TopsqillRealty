@@ -16,7 +16,8 @@ import { ledger, InsufficientFunds, rupees } from "./ledger";
 import { loadAds, forgetAds, normaliseAds, type AdsSettings } from "./settings";
 import { adsSecret, clearAdsSecrets, ADS_SECRET_NAMES, secretLabel } from "./secrets";
 import { createOrder, checkoutSignatureOk, webhookSignatureOk } from "./razorpay";
-import { launchCampaign, indiaToday, setLive, syncCampaign, endCampaign, readyPlatforms, metaCtx, googleCtx, linkedinCtx, liveBudgetPlan, applyLiveBudget, adVersions, setVersionLive, textVersions, liveTexts, pushLiveText, checkOnMeta, restoreCampaignOnMeta, type Notify } from "./runner";
+import { googleAccountRow, GOOGLE_ACCOUNTS_URL } from "./google-accounts";
+import { onGoogleAds, launchCampaign, indiaToday, setLive, syncCampaign, endCampaign, readyPlatforms, metaCtx, googleCtx, linkedinCtx, liveBudgetPlan, applyLiveBudget, adVersions, setVersionLive, textVersions, liveTexts, pushLiveText, checkOnMeta, restoreCampaignOnMeta, type Notify } from "./runner";
 import { metaLead, metaInterestSearch, metaLocaleSearch, metaSubscribePageLeads, metaRead } from "./meta";
 import { sanitizeAdvanced, describeAdvanced, effectiveAdvanced } from "../campaigns/advanced";
 import { queueConversion, conversionStats } from "./conversions";
@@ -551,8 +552,8 @@ export class AdsService {
       if (e instanceof InsufficientFunds) throw new BadRequestException(`You need ${rupees(hold)} in your wallet (you have ${rupees(e.havePaise)}). Add ${rupees(hold - e.havePaise)} to continue.`);
       throw e;
     }
-    // The business's own Meta ad account is set up now, so it's ready (or an admin has been told) before approval.
-    if (platforms.includes("meta")) void this.adAccounts.prepare(id).catch((e) => this.log.warn(`ad account for ${id}: ${(e as Error).message}`));
+    // The business's own Meta and Google ad accounts are set up now, so they're ready (or an admin has been told) before approval.
+    if (platforms.some((p) => p !== "linkedin")) void this.adAccounts.prepare(id).catch((e) => this.log.warn(`ad account for ${id}: ${(e as Error).message}`));
     // Start the YouTube upload now, so the video is usually ready by the time the campaign is approved.
     if (platforms.includes("youtube") && !youtubeVideoId) {
       void ensureCampaignVideo(this.q, id).catch((e) => this.log.warn(`youtube upload ${id}: ${(e as Error).message}`));
@@ -690,10 +691,17 @@ export class AdsService {
         billingUrl: acc?.ad_account_id ? billingUrl(acc.ad_account_id) : null, page: page?.status === "ready" && acc ? page.page_name : null, pageStatus: page?.status ?? null,
       });
     }
+    // The same for a waiting Google Search or YouTube campaign.
+    const googleSetup = new Map<string, unknown>();
+    if (st === "review") for (const r of rows.filter((x) => (x.platforms ?? []).some((p: string) => onGoogleAds(p)))) {
+      const a = await advertiserOf(this.q, { business_id: r.businessId, owner_id: r.ownerId });
+      const acc = await googleAccountRow(this.q, a.id);
+      googleSetup.set(r.id, { main: a.house && !acc, account: acc?.customer_id ?? null, error: acc?.error ?? null, billing: acc?.billing ?? null, billingUrl: acc?.customer_id ? GOOGLE_ACCOUNTS_URL : null });
+    }
     return {
       counts: Object.fromEntries(counts.map((c) => [c.status, c.n])),
       items: rows.map((r) => ({
-        ...r, metaSetup: metaSetup.get(r.id) ?? null, advancedSummary: describeAdvanced(effectiveAdvanced(r.advanced, r.goal), { qualityLeads }), holdPaise: Number(r.holdPaise), chargedPaise: Number(r.chargedPaise), feePct: Number(r.feePct),
+        ...r, metaSetup: metaSetup.get(r.id) ?? null, googleSetup: googleSetup.get(r.id) ?? null, advancedSummary: describeAdvanced(effectiveAdvanced(r.advanced, r.goal), { qualityLeads }), holdPaise: Number(r.holdPaise), chargedPaise: Number(r.chargedPaise), feePct: Number(r.feePct),
         photos: (r.mediaIds ?? []).map((id: string) => mediaById.get(id)).filter(Boolean).map((v: string) => (v.startsWith("http") ? v : `${base}/${v}`)),
         videos: (r.mediaIds ?? []).map((id: string) => videoById.get(id)).filter(Boolean).map((v: string) => (v.startsWith("http") ? v : `${base}/${v}`)),
         deliveries: currentDeliveries(ds.filter((d) => d.campaignId === r.id)).map((d) => ({ ...d, spendPaise: Number(d.spendPaise) })),

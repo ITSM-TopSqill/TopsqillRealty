@@ -21,6 +21,8 @@ export type AdminCampaign = {
   youtubeVideoId?: string | null;
   /** What a waiting Facebook campaign still needs: its business's ad account, payment and Page. */
   metaSetup?: { main: boolean; account: string | null; error: string | null; billing: string | null; billingUrl: string | null; page: string | null; pageStatus: string | null } | null;
+  /** The same for a waiting Google Search or YouTube campaign. */
+  googleSetup?: { main: boolean; account: string | null; error: string | null; billing: string | null; billingUrl: string | null } | null;
   photos: string[]; videos?: string[]; deliveries: { platform: string; status: string; error?: string | null; spendPaise: number }[];
 };
 const rs = (p: number) => `₹${Math.round(p / 100).toLocaleString("en-IN")}`;
@@ -113,6 +115,14 @@ export function CampaignReviewCard({ c }: { c: AdminCampaign }) {
             : c.metaSetup.billing === "ok" ? "ad account and payment ready"
               : <span className="error">{c.metaSetup.billing === "none" ? "add a payment method before approving" : c.metaSetup.billing === "empty" ? "its ad account is out of money" : "payment not checked yet"}{c.metaSetup.billingUrl ? <> · <a href={c.metaSetup.billingUrl} target="_blank" rel="noopener noreferrer">Open billing ↗</a></> : null}</span>}
           {" "}· ads show as {c.metaSetup.page ?? "Topsqill's Page"}{c.metaSetup.pageStatus && !c.metaSetup.page ? " (their Page isn't approved yet)" : ""}
+        </p>
+      ) : null}
+      {c.googleSetup && !c.googleSetup.main && !done ? (
+        <p className="small" style={{ margin: "10px 0 0", padding: "8px 10px", borderRadius: 8, background: "var(--soft)" }}>
+          <b>Google setup:</b>{" "}
+          {!c.googleSetup.account ? <span className={c.googleSetup.error ? "error" : ""}>{c.googleSetup.error ? "needs an ad account from you" : "its ad account is being set up"} · <Link href="/admin/ad-accounts">Ad accounts</Link></span>
+            : c.googleSetup.billing === "ok" ? "ad account and payment ready"
+              : <span className="error">add payment before approving{c.googleSetup.billingUrl ? <> · <a href={c.googleSetup.billingUrl} target="_blank" rel="noopener noreferrer">Open Google Ads ↗</a></> : null}</span>}
         </p>
       ) : null}
 

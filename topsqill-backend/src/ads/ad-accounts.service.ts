@@ -7,9 +7,13 @@ import { NotificationsService } from "../notifications/notifications.service";
 import { metaAccountState, metaHome, metaOwnedAccounts } from "./meta";
 import { metaCtx, advertiserOf, accountRow, pageRow, usesMain, ensureAccount, requestPage, checkPage, removePage, adoptAccount, refreshMetaAccounts, billingUrl, termsUrl, type Advertiser } from "./meta-accounts";
 
+import { googleCtx, googleAccountRow, usesMainGoogle, ensureGoogleAccount, adoptGoogleAccount, unusedGoogleAccounts, refreshGoogleAccounts, managerOf, GOOGLE_ACCOUNTS_URL } from "./google-accounts";
+import { googleClientState } from "./google";
+
+export type AdPlatform = "meta" | "google";
 type Row = Record<string, any>;
 
-/** Each business's own Meta ad account and Facebook Page: the member connects a Page; admins see to accounts and payment. */
+/** Each business's own Meta and Google ad accounts, and its Facebook Page: the member connects a Page; admins see to accounts and payment. */
 @Injectable()
 export class AdAccountsService {
   private readonly log = new Logger("ad-accounts");
@@ -20,6 +24,11 @@ export class AdAccountsService {
   private async ctx() {
     const ctx = await metaCtx(await loadAds(this.q));
     if (!ctx) throw new ServiceUnavailableException("Facebook ads aren't set up on Topsqill yet.");
+    return ctx;
+  }
+  private async google() {
+    const ctx = await googleCtx(await loadAds(this.q));
+    if (!ctx) throw new ServiceUnavailableException("Google Ads isn't set up on Topsqill yet.");
     return ctx;
   }
   /** Meta's and our own plain-word errors reach the person; nothing else does. */
@@ -69,12 +78,16 @@ export class AdAccountsService {
 
   /** Called when a campaign is sent for review, so the account is waiting by the time it's approved. */
   async prepare(campaignId: string) {
-    const [c] = await this.q("select business_id, owner_id from campaigns where id = $1", [campaignId]);
-    const ctx = await metaCtx(await loadAds(this.q));
-    if (!c || !ctx) return;
+    const [c] = await this.q("select business_id, owner_id, platforms from campaigns where id = $1", [campaignId]);
+    if (!c) return;
+    const s = await loadAds(this.q), on = (c.platforms ?? []) as string[];
     const a = await advertiserOf(this.q, c as { business_id: string | null; owner_id: string });
-    if (await usesMain(this.q, a)) return;
-    await ensureAccount(this.q, ctx, a, this.notify);
+    const done = await Promise.allSettled([
+      (async () => { const ctx = on.includes("meta") ? await metaCtx(s) : null; if (ctx && !(await usesMain(this.q, a))) await ensureAccount(this.q, ctx, a, this.notify); })(),
+      (async () => { const ctx = on.includes("google") || on.includes("youtube") ? await googleCtx(s) : null; if (ctx && !(await usesMainGoogle(this.q, a))) await ensureGoogleAccount(this.q, ctx, a, this.notify); })(),
+    ]);
+    const failed = done.find((x) => x.status === "rejected");
+    if (failed) throw (failed as PromiseRejectedResult).reason;
   }
 
   // ---- Admin ----
@@ -85,14 +98,18 @@ export class AdAccountsService {
     const rows = await this.q<Row>(`
       select x.id, x.name, x.owner_name as "ownerName", x.house, m.ad_account_id as "accountId", m.status, m.error, m.billing, m.billing_checked_at as "billingCheckedAt",
              p.page_id as "pageId", p.page_name as "pageName", p.status as "pageStatus", p.error as "pageError",
+             g.customer_id as "googleId", g.status as "googleStatus", g.error as "googleError", g.billing as "googleBilling",
+             exists (select 1 from campaigns c where coalesce(c.business_id, c.owner_id) = x.id and c.status <> 'draft' and c.platforms ?| array['google','youtube']) as "wantsGoogle",
+             exists (select 1 from campaigns c where coalesce(c.business_id, c.owner_id) = x.id and c.status <> 'draft' and c.platforms ? 'meta') as "wantsMeta",
              (select count(*)::int from campaigns c where coalesce(c.business_id, c.owner_id) = x.id and c.status in ('review','scheduled')) as waiting,
              (select count(*)::int from campaigns c where coalesce(c.business_id, c.owner_id) = x.id and c.status in ('active','paused')) as running
         from (select b.id, b.name, u.name as owner_name, u.is_admin as house from businesses b join users u on u.id = b.owner_id
               union all select u.id, u.name, u.name, u.is_admin from users u where exists (select 1 from campaigns c where c.owner_id = u.id and c.business_id is null and c.status <> 'draft')) x
-        left join meta_ad_accounts m on m.advertiser_id = x.id left join meta_ad_pages p on p.advertiser_id = x.id
-       where m.id is not null or p.advertiser_id is not null or x.house or exists (select 1 from campaigns c where coalesce(c.business_id, c.owner_id) = x.id and c.status <> 'draft')
+        left join meta_ad_accounts m on m.advertiser_id = x.id left join meta_ad_pages p on p.advertiser_id = x.id left join google_ad_accounts g on g.advertiser_id = x.id
+       where m.id is not null or g.id is not null or p.advertiser_id is not null or x.house or exists (select 1 from campaigns c where coalesce(c.business_id, c.owner_id) = x.id and c.status <> 'draft')
        order by waiting desc, running desc, x.name limit 300`);
     const spares = await this.q<Row>(`select id, ad_account_id as "accountId", name, billing from meta_ad_accounts where advertiser_id is null and ad_account_id is not null order by created_at`);
+    const google = this.adminGoogle(s);
     let main: Row | null = null, unused: Row[] = [], problem: string | null = ctx ? null : "Meta isn't set up yet (Admin → Ads & wallets).";
     if (ctx) {
       try {
@@ -105,7 +122,22 @@ export class AdAccountsService {
       } catch (e) { problem = (e as Error).message; }
     }
     const link = (r: Row) => ({ ...r, billingUrl: r.accountId ? billingUrl(r.accountId) : null });
-    return { main, problem, businesses: rows.map(link), spares: spares.map(link), unused };
+    return { main, problem, businesses: rows.map(link), spares: spares.map(link), unused, google: await google };
+  }
+  /** The Google side of the page: never holds up the Meta side. */
+  private async adminGoogle(s: Awaited<ReturnType<typeof loadAds>>) {
+    const spares = await this.q<Row>(`select customer_id as "accountId", name, billing from google_ad_accounts where advertiser_id is null and customer_id is not null order by created_at`);
+    const ctx = await googleCtx(s);
+    let main: Row | null = null, unused: Row[] = [], problem: string | null = ctx ? null : "Google Ads isn't set up yet (Admin → Ads & wallets).";
+    if (ctx) {
+      try {
+        await managerOf(ctx);
+        const [m, u] = await Promise.all([googleClientState(ctx), unusedGoogleAccounts(this.q, ctx)]);
+        main = { accountId: ctx.customerId, name: "Google Ads", billing: m.billing, active: m.active, billingUrl: GOOGLE_ACCOUNTS_URL };
+        unused = u;
+      } catch (e) { problem = (e as Error).message; }
+    }
+    return { main, problem, spares: spares.map((x) => ({ ...x, billingUrl: GOOGLE_ACCOUNTS_URL })), unused, manageUrl: GOOGLE_ACCOUNTS_URL };
   }
 
   private async advertiserById(id: string): Promise<Advertiser> {
@@ -119,16 +151,23 @@ export class AdAccountsService {
   }
 
   /** Gives a business its own account: a spare, a new one, or the one named. */
-  async assign(adminId: string, advertiserId: string, accountId?: string) {
+  async assign(adminId: string, advertiserId: string, accountId?: string, platform: AdPlatform = "meta") {
     const a = await this.advertiserById(advertiserId);
+    if (platform === "google") {
+      const g = await this.google();
+      if (accountId) await this.say(adoptGoogleAccount(this.q, g, accountId, a, this.notify)); else await this.say(ensureGoogleAccount(this.q, g, a, this.notify));
+      await this.audit(adminId, "ad-account.assigned", a.id, { platform, accountId: (await googleAccountRow(this.q, a.id))?.customer_id });
+      return this.adminList();
+    }
     const ctx = await this.ctx();
     if (accountId) await this.say(adoptAccount(this.q, ctx, accountId, a, this.notify)); else await this.say(ensureAccount(this.q, ctx, a, this.notify));
     await this.audit(adminId, "ad-account.assigned", a.id, { accountId: (await accountRow(this.q, a.id))?.ad_account_id });
     return this.adminList();
   }
-  async addSpare(adminId: string, accountId: string) {
-    await this.say(adoptAccount(this.q, await this.ctx(), accountId));
-    await this.audit(adminId, "ad-account.spare", accountId, {});
+  async addSpare(adminId: string, accountId: string, platform: AdPlatform = "meta") {
+    if (platform === "google") await this.say(adoptGoogleAccount(this.q, await this.google(), accountId));
+    else await this.say(adoptAccount(this.q, await this.ctx(), accountId));
+    await this.audit(adminId, "ad-account.spare", accountId, { platform });
     return this.adminList();
   }
   async setPage(adminId: string, advertiserId: string, pageId: string) {
@@ -142,7 +181,7 @@ export class AdAccountsService {
     return this.adminList();
   }
   async refresh() {
-    await refreshMetaAccounts(this.q, this.notify, true);
+    await Promise.all([refreshMetaAccounts(this.q, this.notify, true), refreshGoogleAccounts(this.q, this.notify, true)]);
     return this.adminList();
   }
 }

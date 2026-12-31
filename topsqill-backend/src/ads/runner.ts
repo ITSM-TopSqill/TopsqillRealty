@@ -18,7 +18,8 @@ import { squareLogo, youtubeThumb } from "./youtube";
 import { ensureCampaignVideo, checkUploadedVideo } from "./youtube-video";
 import { linkedinAudienceCount, linkedinSetTargeting, linkedinLaunch, linkedinSetStatus, linkedinSetBudget, linkedinSetBid, linkedinSetCreative, linkedinCreatives, linkedinCreativeStats, linkedinStats, linkedinDaily, linkedinGeo, LI_MIN_DAILY_PAISE, type LinkedInCtx } from "./linkedin";
 import { cleanAudience, isNarrowed, widerAudience, describeAudience, AUDIENCE_TARGET, type LinkedInAudience } from "./linkedin-audience";
-import { YT_MIN_DAILY_PAISE, youtubeLaunch, googleLaunch, googleSetStatus, googleSetBudget, googleStats, googleDaily, googleBreakdowns, type GoogleCtx } from "./google";
+import { YT_MIN_DAILY_PAISE, youtubeLaunch, googleLaunch, googleSetStatus, googleSetBudget, googleStats, googleDaily, googleBreakdowns } from "./google";
+import { googleCtx, googleDeliveryCtx, googleLaunchTarget, refreshGoogleAccounts } from "./google-accounts";
 
 /**
  * Runs managed campaigns on Topsqill's ad accounts: launch, pause, resume,
@@ -31,17 +32,7 @@ export type Platform = "meta" | "google" | "youtube" | "linkedin";
 export const onGoogleAds = (p: string) => p === "google" || p === "youtube";
 export type Notify = (n: { userId: string; title: string; body?: string; targetType: string; targetId: string }) => Promise<unknown>;
 
-export { metaCtx };
-export async function googleCtx(s: AdsSettings): Promise<GoogleCtx | null> {
-  const [dev, oauthRaw] = await Promise.all([adsSecret("google-ads-developer-token"), adsSecret("google-ads-oauth")]);
-  if (!dev || !oauthRaw || !s.google.customerId) return null;
-  try {
-    const oauth = JSON.parse(oauthRaw);
-    if (!oauth.client_id || !oauth.client_secret || !oauth.refresh_token) return null;
-    return { version: s.google.apiVersion, customerId: s.google.customerId, loginCustomerId: s.google.loginCustomerId || undefined, developerToken: dev, oauth };
-  } catch { return null; }
-}
-
+export { metaCtx, googleCtx };
 export async function linkedinCtx(s: AdsSettings): Promise<LinkedInCtx | null> {
   const raw = await adsSecret("linkedin-ads-oauth");
   if (!raw || !s.linkedin.adAccountId || !s.linkedin.organizationId) return null;
@@ -191,8 +182,9 @@ export async function launchCampaign(pool: Pool, campaignId: string, notify?: No
         await q("update campaign_deliveries set status = 'live', external = $2, external_campaign_id = $3, daily_budget_paise = $4, synced_at = now(), error = null where id = $1",
           [deliveryId, JSON.stringify({ ...ids, audience, locations, reach }), ids.campaignId, daily]);
       } else if (platform === "youtube") {
-        const ctx = await googleCtx(s);
-        if (!ctx) throw new Error("Google Ads isn't set up (Admin → Ads): YouTube ads run through it.");
+        const base = await googleCtx(s);
+        if (!base) throw new Error("Google Ads isn't set up (Admin → Ads): YouTube ads run through it.");
+        const ctx = await googleLaunchTarget(q, base, c as { business_id?: string | null; owner_id: string }, notify);
         // A member's own video goes onto Topsqill's channel first (once), then must be processed and not private.
         if (!c.youtube_video_id) c.youtube_video_id = await ensureCampaignVideo(q, campaignId);
         await checkUploadedVideo(c);
@@ -211,8 +203,10 @@ export async function launchCampaign(pool: Pool, campaignId: string, notify?: No
         });
         await q("update campaign_deliveries set status = 'live', external = $2, external_campaign_id = $3, daily_budget_paise = $4, synced_at = now(), error = null where id = $1", [deliveryId, JSON.stringify(ids), ids.campaignId, daily]);
       } else {
-        const ctx = await googleCtx(s);
-        if (!ctx) throw new Error("Google Ads isn't set up (Admin → Ads).");
+        const base = await googleCtx(s);
+        if (!base) throw new Error("Google Ads isn't set up (Admin → Ads).");
+        // The business's own Google Ads account: Google wants each advertiser kept apart.
+        const ctx = await googleLaunchTarget(q, base, c as { business_id?: string | null; owner_id: string }, notify);
         const g = cr.googleAd ?? {};
         const rent = l?.purpose === "rent";
         const ids = await googleLaunch(ctx, {
@@ -328,7 +322,7 @@ export async function setLive(pool: Pool, campaignId: string, on: boolean) {
   for (const d of ds) {
     try {
       if (d.platform === "meta") { const ctx = await deliveryCtx(s, d); if (ctx) await metaSetStatus(ctx, d.external_campaign_id, on); }
-      if (onGoogleAds(d.platform)) { const ctx = await googleCtx(s); if (ctx) await googleSetStatus(ctx, d.external_campaign_id, on); }
+      if (onGoogleAds(d.platform)) { const ctx = await googleDeliveryCtx(s, d); if (ctx) await googleSetStatus(ctx, d.external_campaign_id, on); }
       if (d.platform === "linkedin") { const ctx = await linkedinCtx(s); if (ctx) await linkedinSetStatus(ctx, d.external_campaign_id, on); }
       await q("update campaign_deliveries set status = $2 where id = $1", [d.id, on ? "live" : "paused"]);
     } catch (e) { errors.push(`${d.platform}: ${(e as Error).message}`); }
@@ -378,7 +372,7 @@ export async function applyLiveBudget(pool: Pool, campaignId: string, plan: Retu
         if (!ctx) throw new Error("LinkedIn ads aren't set up.");
         await linkedinSetBudget(ctx, d.external_campaign_id, p.dailyPaise);   // like Google: the sync ends it on the day
       } else {
-        const ctx = await googleCtx(s);
+        const ctx = await googleDeliveryCtx(s, d);
         if (!ctx) throw new Error("Google Ads isn't set up.");
         await googleSetBudget(ctx, d.external?.budgetId, p.dailyPaise);   // Google has no end date here: the sync ends it on the day
       }
@@ -529,7 +523,7 @@ export async function syncCampaign(pool: Pool, campaignId: string, notify?: Noti
               const nOf = (id: string) => known.find((k) => idOfUrn(k.id) === idOfUrn(id))?.n ?? null;
               return { ...numbers, ...(states ? { linkedin: states.map((x) => ({ ...x, n: nOf(x.id) })) } : {}) };
             })()
-          : await (async () => { const ctx = await googleCtx(s); return ctx ? googleStats(ctx, d.external_campaign_id) : null; })();
+          : await (async () => { const ctx = await googleDeliveryCtx(s, d); return ctx ? googleStats(ctx, d.external_campaign_id) : null; })();
       if (st) {
         await q("update campaign_deliveries set stats = $2, spend_paise = $3, synced_at = now() where id = $1", [d.id, JSON.stringify(st), st.spendPaise]);
         d.spend_paise = st.spendPaise; d.stats = st;
@@ -685,7 +679,7 @@ const BREAKDOWN_EVERY_MS = 6 * 3_600_000;
 export async function syncInsights(q: Q, s: AdsSettings, campaignId: string, d: CampaignRow) {
   const platform = d.platform as Platform;
   const metaC = platform === "meta" ? await deliveryCtx(s, d) : null;
-  const googleC = onGoogleAds(platform) ? await googleCtx(s) : null;
+  const googleC = onGoogleAds(platform) ? await googleDeliveryCtx(s, d) : null;
   const linkedinC = platform === "linkedin" ? await linkedinCtx(s) : null;
   if (!metaC && !googleC && !linkedinC) return;
 
@@ -788,7 +782,7 @@ const PLATFORM_FLOOR: Record<Platform, number> = { meta: 30000, google: 30000, y
 async function setDailyBudget(s: AdsSettings, d: CampaignRow, dailyPaise: number) {
   if (d.platform === "meta") { const ctx = await deliveryCtx(s, d); if (!ctx) throw new Error("Meta isn't set up."); await metaSetBudget(ctx, d.external?.adsetId, dailyPaise); }
   else if (d.platform === "linkedin") { const ctx = await linkedinCtx(s); if (!ctx) throw new Error("LinkedIn isn't set up."); await linkedinSetBudget(ctx, d.external_campaign_id, dailyPaise); }
-  else { const ctx = await googleCtx(s); if (!ctx) throw new Error("Google Ads isn't set up."); await googleSetBudget(ctx, d.external?.budgetId, dailyPaise); }
+  else { const ctx = await googleDeliveryCtx(s, d); if (!ctx) throw new Error("Google Ads isn't set up."); await googleSetBudget(ctx, d.external?.budgetId, dailyPaise); }
 }
 
 const idOfUrn = (u: string | null | undefined) => String(u ?? "").split(":").pop() ?? "";
@@ -913,6 +907,7 @@ export async function syncAll(pool: Pool, notify?: Notify) {
   await launchDue(pool, notify).catch(() => null);
   await flushConversions(pool).catch(() => null);
   await refreshMetaAccounts(q, notify).catch(() => null);
+  await refreshGoogleAccounts(q, notify).catch(() => null);
   const rows = await q<{ id: string }>(`select id from campaigns
      where status in ('active','paused') or (status = 'completed' and launched_at is not null and ends_at > now() - interval '3 days')`);
   let done = 0;

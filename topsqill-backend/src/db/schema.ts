@@ -864,6 +864,21 @@ export const metaAdAccounts = pgTable("meta_ad_accounts", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+/** One Google Ads account per advertiser, under Topsqill's manager account (no advertiser = spare). */
+export const googleAdAccounts = pgTable("google_ad_accounts", {
+  id: varchar("id", { length: 36 }).primaryKey(),
+  customerId: varchar("customer_id", { length: 20 }).unique(),
+  advertiserId: varchar("advertiser_id", { length: 36 }).unique(),
+  ownerId: varchar("owner_id", { length: 36 }),
+  name: varchar("name", { length: 120 }).notNull().default(""),
+  status: varchar("status", { length: 16 }).notNull().default("creating"),       // creating | ready | needs_account
+  error: varchar("error", { length: 300 }),
+  billing: varchar("billing", { length: 12 }).notNull().default("unknown"),      // unknown | none | ok
+  billingCheckedAt: timestamp("billing_checked_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 /** The advertiser's own Facebook Page its Meta ads run under. */
 export const metaAdPages = pgTable("meta_ad_pages", {
   advertiserId: varchar("advertiser_id", { length: 36 }).primaryKey(),

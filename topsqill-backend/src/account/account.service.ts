@@ -172,6 +172,7 @@ export class AccountService {
       await tx.execute(sql`delete from meta_ad_pages where owner_id = ${userId}`);
       // The ad account stays with Topsqill for its spend records, no longer tied to the person.
       await tx.execute(sql`update meta_ad_accounts set owner_id = null, updated_at = now() where owner_id = ${userId}`);
+      await tx.execute(sql`update google_ad_accounts set owner_id = null, updated_at = now() where owner_id = ${userId}`);
       // The keys to those accounts go too.
       await tx.execute(sql`delete from app_secrets where name in (${`ig-${userId}`}, ${`fb-${userId}`}, ${`yt-${userId}`}) or name like ${`wa-${userId}-%`}`);
       await tx.execute(sql`delete from job_applications where user_id = ${userId}`);
