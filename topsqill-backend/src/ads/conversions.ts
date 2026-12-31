@@ -33,6 +33,11 @@ export function conversionFor(lead: LeadLike, stage: string, now = Date.now()) {
 export async function queueConversion(q: Q, lead: LeadLike, stage: string) {
   const e = conversionFor(lead, stage);
   if (!e) return false;
+  // The CRM dataset is Topsqill's own: leads from a business's own ad account don't belong in it.
+  if (e.campaignId) {
+    const [own] = await q("select 1 from campaign_deliveries where campaign_id = $1 and platform = 'meta' and meta_ad_account_id is not null limit 1", [e.campaignId]);
+    if (own) return false;
+  }
   const rows = await q(`insert into conversion_events (id, lead_id, owner_id, campaign_id, stage, event_name, meta_lead_id)
                         values ($1,$2,$3,$4,$5,$6,$7) on conflict (lead_id, stage) do nothing returning id`,
     [e.id, e.leadId, e.ownerId, e.campaignId, e.stage, e.eventName, e.metaLeadId]);

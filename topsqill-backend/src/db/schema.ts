@@ -705,6 +705,9 @@ export const campaignDeliveries = pgTable("campaign_deliveries", {
   stats: jsonb("stats").$type<Record<string, number>>().notNull().default(sql`'{}'::jsonb`),
   /** The platform's own ids for everything made (ad set, ad, lead form, budget...). */
   external: jsonb("external").$type<Record<string, string>>().notNull().default(sql`'{}'::jsonb`),
+  /** The Meta ad account and Page this delivery uses; null = Topsqill's own. */
+  metaAdAccountId: varchar("meta_ad_account_id", { length: 40 }),
+  metaPageId: varchar("meta_page_id", { length: 40 }),
   spendPaise: bigint("spend_paise", { mode: "number" }).notNull().default(0),
   /** The daily budget actually set on the platform right now - distinct from budgetInr (this platform's total share). */
   dailyBudgetPaise: bigint("daily_budget_paise", { mode: "number" }),
@@ -744,6 +747,8 @@ export const adAudiences = pgTable("ad_audiences", {
   kind: varchar("kind", { length: 16 }).notNull(),
   source: jsonb("source").$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
   metaAudienceId: varchar("meta_audience_id", { length: 40 }),
+  /** The Meta ad account it lives on; null = Topsqill's own. */
+  adAccountId: varchar("ad_account_id", { length: 40 }),
   status: varchar("status", { length: 16 }).notNull().default("processing"),
   people: integer("people").notNull().default(0),
   error: varchar("error", { length: 300 }),
@@ -827,6 +832,7 @@ export const instagramAccounts = pgTable("instagram_accounts", {
   username: varchar("username", { length: 60 }),
   secretRef: text("secret_ref").notNull(),                         // the token, in Secret Manager
   canPost: boolean("can_post").notNull().default(false),           // they allowed Topsqill to publish
+  pages: jsonb("pages").$type<{ id: string; name: string }[]>().notNull().default(sql`'[]'::jsonb`),   // every Page they manage
   expiresAt: timestamp("expires_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -842,6 +848,34 @@ export const facebookAccounts = pgTable("facebook_accounts", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+/** One Meta ad account per advertiser (business id, or the owner's id without one); no advertiser = a spare. */
+export const metaAdAccounts = pgTable("meta_ad_accounts", {
+  id: varchar("id", { length: 36 }).primaryKey(),
+  adAccountId: varchar("ad_account_id", { length: 40 }).unique(),
+  advertiserId: varchar("advertiser_id", { length: 36 }).unique(),
+  ownerId: varchar("owner_id", { length: 36 }),
+  name: varchar("name", { length: 120 }).notNull().default(""),
+  status: varchar("status", { length: 16 }).notNull().default("creating"),       // creating | ready | needs_account
+  error: varchar("error", { length: 300 }),
+  billing: varchar("billing", { length: 12 }).notNull().default("unknown"),      // unknown | none | empty | ok
+  billingCheckedAt: timestamp("billing_checked_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** The advertiser's own Facebook Page its Meta ads run under. */
+export const metaAdPages = pgTable("meta_ad_pages", {
+  advertiserId: varchar("advertiser_id", { length: 36 }).primaryKey(),
+  ownerId: varchar("owner_id", { length: 36 }).notNull(),
+  pageId: varchar("page_id", { length: 40 }).notNull(),
+  pageName: varchar("page_name", { length: 120 }),
+  status: varchar("status", { length: 16 }).notNull().default("requested"),      // requested | terms | ready | declined | problem
+  error: varchar("error", { length: 300 }),
+  requestedAt: timestamp("requested_at", { withTimezone: true }).notNull().defaultNow(),
+  checkedAt: timestamp("checked_at", { withTimezone: true }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => ({ pageIdx: index("meta_ad_pages_page_idx").on(t.pageId) }));
 
 /** A member's own YouTube channel, for posting their videos to it. */
 export const youtubeAccounts = pgTable("youtube_accounts", {

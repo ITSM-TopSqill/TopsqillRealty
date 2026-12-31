@@ -22,6 +22,8 @@ import { sanitizeAdvanced, describeAdvanced, effectiveAdvanced } from "../campai
 import { queueConversion, conversionStats } from "./conversions";
 import { readinessReport, recordWebhookDelivery } from "./readiness";
 import { ensureCampaignVideo, pickedVideo } from "./youtube-video";
+import { AdAccountsService } from "./ad-accounts.service";
+import { advertiserOf, usesMain, pageRow, accountRow, billingUrl } from "./meta-accounts";
 import { ClaudeService } from "../ai/claude.service";
 import { linkedinGeo, linkedinAudienceCount } from "./linkedin";
 import { cleanAudience, isNarrowed, describeAudience, rulesAudience, audiencePromptMenu, JOB_FUNCTIONS, SENIORITIES, STAFF_SIZES, AUDIENCE_TARGET, type LinkedInAudience } from "./linkedin-audience";
@@ -48,6 +50,7 @@ export class AdsService {
     private readonly leads: LeadsService,
     private readonly whatsapp: WhatsAppService,
     private readonly claude: ClaudeService,
+    private readonly adAccounts: AdAccountsService,
   ) {
     this.pool = pools.writePool;
     this.q = queryOn(this.pool);
@@ -202,6 +205,14 @@ export class AdsService {
     return { name: p.name, instagram: ig?.username ?? null };
   }
 
+  /** The Page this campaign's ads show under: the one its running ads use, else the business's own once approved. */
+  private async advertiserFor(c: Row) {
+    const [d] = await this.q("select meta_page_id, meta_ad_account_id from campaign_deliveries where campaign_id = $1 and platform = 'meta' and status in ('live','paused') order by created_at desc limit 1", [c.id]);
+    const p = await pageRow(this.q, (await advertiserOf(this.q, c as { business_id: string | null; owner_id: string })).id);
+    const own = p?.page_name && (d ? d.meta_page_id === p.page_id : p.status === "ready");
+    return own ? { name: p.page_name as string, instagram: null } : this.advertiser();
+  }
+
   /** Everything the campaign page needs to run ads: platforms, costs, wallet, and the ads' current state. */
   async adsInfo(userId: string, id: string) {
     const c = await this.campaign(userId, id);
@@ -266,7 +277,7 @@ export class AdsService {
       /** What the Facebook/Instagram ads do (enquiries, visits or reach): picks which results matter on the page. */
       objective: effectiveAdvanced(c.advanced, c.goal).objective ?? "leads",
       /** The Facebook Page (and Instagram account) the ads run under, for the ad preview. */
-      advertiser: await this.advertiser(),
+      advertiser: await this.advertiserFor(c),
       /** What Meta will really honour for this campaign, so settings it would ignore aren't offered. */
       metaOptions: await this.metaOptions(c),
       versions: await this.versionsOf(c),
@@ -346,7 +357,8 @@ export class AdsService {
     // The same rule the launch uses: a listing, no business, or a real estate business.
     const [biz] = c.business_id ? await this.q<{ industry_id: string | null }>("select industry_id from businesses where id = $1", [c.business_id]) : [null];
     const property = !!c.listing_id || !biz || String(biz.industry_id ?? "").startsWith("real_estate_");
-    return { qualityLeads: !!s.meta.crmDatasetId, housing: !!s.meta.housingCategory && property };
+    const main = await usesMain(this.q, await advertiserOf(this.q, c as { business_id: string | null; owner_id: string }));
+    return { qualityLeads: !!s.meta.crmDatasetId && main, housing: !!s.meta.housingCategory && property };
   }
 
   /** Each setting the member chose beside what Meta actually has for the running campaign. */
@@ -539,6 +551,8 @@ export class AdsService {
       if (e instanceof InsufficientFunds) throw new BadRequestException(`You need ${rupees(hold)} in your wallet (you have ${rupees(e.havePaise)}). Add ${rupees(hold - e.havePaise)} to continue.`);
       throw e;
     }
+    // The business's own Meta ad account is set up now, so it's ready (or an admin has been told) before approval.
+    if (platforms.includes("meta")) void this.adAccounts.prepare(id).catch((e) => this.log.warn(`ad account for ${id}: ${(e as Error).message}`));
     // Start the YouTube upload now, so the video is usually ready by the time the campaign is approved.
     if (platforms.includes("youtube") && !youtubeVideoId) {
       void ensureCampaignVideo(this.q, id).catch((e) => this.log.warn(`youtube upload ${id}: ${(e as Error).message}`));
@@ -646,7 +660,7 @@ export class AdsService {
   async adminQueue(status: string) {
     const st = ["review", "scheduled", "active", "paused", "completed", "rejected"].includes(status) ? status : "review";
     const rows = await this.q(`
-      select c.id, c.name, c.status, c.goal, c.budget_inr as "budgetInr", c.days, c.platforms, c.media_ids as "mediaIds", c.hold_paise as "holdPaise",
+      select c.id, c.name, c.status, c.business_id as "businessId", c.goal, c.budget_inr as "budgetInr", c.days, c.platforms, c.media_ids as "mediaIds", c.hold_paise as "holdPaise",
              c.charged_paise as "chargedPaise", c.fee_pct as "feePct", c.submitted_at as "submittedAt", c.reviewed_at as "reviewedAt", c.review_note as "reviewNote",
              c.launched_at as "launchedAt", c.ends_at as "endsAt", c.end_reason as "endReason", c.creatives, c.advanced, c.leads_count as "leads", c.spend_inr as "spendInr",
              l.id as "listingId", l.title as "listingTitle", l.status as "listingStatus", coalesce(l.city, c.city) as city, l.locality, l.price_inr as "priceInr", l.rera_number as "reraNumber", l.possession,
@@ -666,10 +680,20 @@ export class AdsService {
     const { publicBase } = await import("../media/storage");
     const base = publicBase();
     const qualityLeads = !!(await loadAds(this.q)).meta.crmDatasetId;
+    // What a waiting Facebook campaign still needs before it can be approved.
+    const metaSetup = new Map<string, unknown>();
+    if (st === "review") for (const r of rows.filter((x) => (x.platforms ?? []).includes("meta"))) {
+      const a = await advertiserOf(this.q, { business_id: r.businessId, owner_id: r.ownerId });
+      const [acc, page] = await Promise.all([accountRow(this.q, a.id), pageRow(this.q, a.id)]);
+      metaSetup.set(r.id, {
+        main: a.house && !acc, account: acc?.ad_account_id ?? null, error: acc?.error ?? null, billing: acc?.billing ?? null,
+        billingUrl: acc?.ad_account_id ? billingUrl(acc.ad_account_id) : null, page: page?.status === "ready" && acc ? page.page_name : null, pageStatus: page?.status ?? null,
+      });
+    }
     return {
       counts: Object.fromEntries(counts.map((c) => [c.status, c.n])),
       items: rows.map((r) => ({
-        ...r, advancedSummary: describeAdvanced(effectiveAdvanced(r.advanced, r.goal), { qualityLeads }), holdPaise: Number(r.holdPaise), chargedPaise: Number(r.chargedPaise), feePct: Number(r.feePct),
+        ...r, metaSetup: metaSetup.get(r.id) ?? null, advancedSummary: describeAdvanced(effectiveAdvanced(r.advanced, r.goal), { qualityLeads }), holdPaise: Number(r.holdPaise), chargedPaise: Number(r.chargedPaise), feePct: Number(r.feePct),
         photos: (r.mediaIds ?? []).map((id: string) => mediaById.get(id)).filter(Boolean).map((v: string) => (v.startsWith("http") ? v : `${base}/${v}`)),
         videos: (r.mediaIds ?? []).map((id: string) => videoById.get(id)).filter(Boolean).map((v: string) => (v.startsWith("http") ? v : `${base}/${v}`)),
         deliveries: currentDeliveries(ds.filter((d) => d.campaignId === r.id)).map((d) => ({ ...d, spendPaise: Number(d.spendPaise) })),
@@ -702,7 +726,7 @@ export class AdsService {
       await this.notify({ userId: c.owner_id, title: "Campaign approved", body: `${String(c.name).slice(0, 80)} starts on ${startDate}.${text ? ` Note: ${text}` : ""}`, targetType: "campaign", targetId: id });
       return { ok: true, status: "scheduled", results: [] };
     }
-    const results = await launchCampaign(this.pool, id);
+    const results = await launchCampaign(this.pool, id, this.notify);
     const live = results.filter((r) => r.status === "live");
     await this.q("insert into audit_log (id, actor_id, action, target_type, target_id, meta) values ($1,$2,'campaign.approved','campaign',$3,$4)", [randomUUID(), adminId, id, JSON.stringify({ results })]).catch(() => null);
     if (live.length) {

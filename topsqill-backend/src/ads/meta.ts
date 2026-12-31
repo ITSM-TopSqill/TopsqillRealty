@@ -753,3 +753,93 @@ export async function metaSendCrmEvent(ctx: Pick<MetaCtx, "token" | "version">, 
   return graph<{ events_received?: number; fbtrace_id?: string }>(ctx, `${datasetId}/events`, { raw: body });
 }
 
+
+// ---- One ad account per advertiser, and ads under the advertiser's own Page ----------------------
+
+type Tok = Pick<MetaCtx, "token" | "version">;
+export type MetaBilling = "none" | "empty" | "ok" | "unknown";
+export type MetaAccountState = { id: string; name: string; currency: string; active: boolean; statusCode: number; billing: MetaBilling; prepaid: boolean; spentPaise: number; businessId: string | null };
+type RawAccount = { id?: string; name?: string; currency?: string; account_status?: number; funding_source?: string; funding_source_details?: { display_string?: string }; is_prepay_account?: boolean; spend_cap?: string; amount_spent?: string; business?: { id?: string } };
+const ACCOUNT_FIELDS = "id,name,currency,account_status,funding_source,funding_source_details,is_prepay_account,spend_cap,amount_spent,business";
+
+/** Can this account pay for ads? "none" = no payment method; "empty" = its prepaid money or spending limit is used up. */
+export function billingOf(a: RawAccount): MetaBilling {
+  const cap = Number(a.spend_cap ?? 0), spent = Number(a.amount_spent ?? 0);
+  if (!a.funding_source) return "none";
+  if (cap > 0 && spent >= cap) return "empty";
+  if (a.is_prepay_account && /\(\D*0(?:\.0+)?\s*[A-Z]{3}\)/.test(a.funding_source_details?.display_string ?? "")) return "empty";
+  return "ok";
+}
+const accountState = (a: RawAccount): MetaAccountState => ({
+  id: String(a.id ?? "").replace(/^act_/, ""), name: a.name ?? "", currency: a.currency ?? "", active: a.account_status === 1, statusCode: a.account_status ?? 0,
+  billing: billingOf(a), prepaid: !!a.is_prepay_account, spentPaise: Number(a.amount_spent ?? 0), businessId: a.business?.id ?? null,
+});
+export const metaAccountState = async (ctx: Tok, id: string) => accountState(await graph<RawAccount>(ctx, `act_${id}`, { query: { fields: ACCOUNT_FIELDS } }));
+
+/** Every item of a paged list (Meta gives them in pages). */
+async function all<T>(ctx: Tok, path: string, fields: string): Promise<T[]> {
+  const out: T[] = [];
+  let after = "";
+  for (let i = 0; i < 40; i++) {
+    const r = await graph<{ data?: T[]; paging?: { next?: string; cursors?: { after?: string } } }>(ctx, path, { query: { fields, limit: "100", ...(after ? { after } : {}) } });
+    out.push(...(r.data ?? []));
+    after = r.paging?.cursors?.after ?? "";
+    if (!r.paging?.next || !after) break;
+  }
+  return out;
+}
+
+/** Topsqill's Meta business (the owner of its main ad account) and the system user behind the token. */
+export async function metaHome(ctx: Tok & { adAccountId: string }) {
+  const [a, me] = await Promise.all([
+    graph<{ business?: { id?: string } }>(ctx, `act_${ctx.adAccountId}`, { query: { fields: "business" } }),
+    graph<{ id: string }>(ctx, "me", { query: { fields: "id" } }),
+  ]);
+  if (!a.business?.id) throw new MetaError("Meta: Topsqill's ad account doesn't belong to a Meta business.");
+  return { businessId: a.business.id, systemUserId: me.id };
+}
+export const metaOwnedAccounts = async (ctx: Tok, businessId: string) => (await all<RawAccount>(ctx, `${businessId}/owned_ad_accounts`, ACCOUNT_FIELDS)).map(accountState);
+
+export async function metaCreateAccount(ctx: Tok, businessId: string, name: string) {
+  const r = await graph<{ id?: string; account_id?: string }>(ctx, `${businessId}/adaccount`, { body: {
+    name: name.slice(0, 100), currency: "INR", timezone_id: 71 /* Asia/Kolkata */, end_advertiser: "NONE", media_agency: "NONE", partner: "NONE",
+  } });
+  const id = String(r.account_id ?? r.id ?? "").replace(/^act_/, "");
+  if (!id) throw new MetaError("Meta didn't return the new ad account.");
+  return id;
+}
+export const metaRenameAccount = (ctx: Tok, id: string, name: string) => graph(ctx, `act_${id}`, { body: { name: name.slice(0, 100) } });
+
+const FULL = ["MANAGE", "ADVERTISE", "ANALYZE"];
+/**
+ * A new account starts with nobody on it, not even the token that made it. Topsqill's system user must
+ * get in; the people who manage the main account are added too, so an admin can open its billing page.
+ */
+export async function metaStaffAccount(ctx: Tok & { adAccountId: string }, home: { businessId: string; systemUserId: string }, id: string) {
+  await graph(ctx, `act_${id}/assigned_users`, { body: { user: home.systemUserId, tasks: FULL, business: home.businessId } });
+  const people = await graph<{ data?: { id: string; tasks?: string[] }[] }>(ctx, `act_${ctx.adAccountId}/assigned_users`, { query: { business: home.businessId, fields: "id,tasks" } }).catch(() => null);
+  for (const p of people?.data ?? []) {
+    if (p.id === home.systemUserId || !p.tasks?.includes("MANAGE")) continue;
+    await graph(ctx, `act_${id}/assigned_users`, { body: { user: p.id, tasks: FULL, business: home.businessId } }).catch(() => null);
+  }
+}
+
+/** What Topsqill asks for on a member's Page: advertise, see results, and receive the lead forms sent in. Never posting. */
+export const PAGE_TASKS = ["ADVERTISE", "ANALYZE", "MODERATE"];
+/** Asks the Page's admins to let Topsqill advertise for it; they approve it in Facebook. */
+export const metaRequestPage = (ctx: Tok, businessId: string, pageId: string) =>
+  graph<{ access_status?: string }>(ctx, `${businessId}/client_pages`, { body: { page_id: pageId, permitted_tasks: PAGE_TASKS } });
+/** Where a Page stands with Topsqill's Meta business. */
+export async function metaPageAccess(ctx: Tok, businessId: string, pageId: string): Promise<"owned" | "client" | "pending" | "none"> {
+  const has = (xs: { id: string }[]) => xs.some((x) => x.id === pageId);
+  if (has(await all<{ id: string }>(ctx, `${businessId}/client_pages`, "id"))) return "client";
+  if (has(await all<{ id: string }>(ctx, `${businessId}/owned_pages`, "id"))) return "owned";
+  const pending = await all<{ page?: { id?: string } }>(ctx, `${businessId}/pending_client_pages`, "page{id}");
+  return pending.some((x) => x.page?.id === pageId) ? "pending" : "none";
+}
+export const metaStaffPage = (ctx: Tok, home: { businessId: string; systemUserId: string }, pageId: string) =>
+  graph(ctx, `${pageId}/assigned_users`, { body: { user: home.systemUserId, tasks: PAGE_TASKS, business: home.businessId } });
+/** Gives Topsqill's access to a member's Page back. Only ever called for a client's Page, never Topsqill's own. */
+export const metaReleasePage = (ctx: Tok, businessId: string, pageId: string) => graph(ctx, `${businessId}/pages`, { method: "DELETE", query: { page_id: pageId } });
+/** Lets another of the same advertiser's ad accounts use an audience. */
+export const metaShareAudience = (ctx: Tok, audienceId: string, accountId: string) => graph(ctx, `${audienceId}/adaccounts`, { body: { adaccounts: [accountId] } });

@@ -7,7 +7,8 @@ import { loadAds, type AdsSettings } from "./settings";
 import { AudiencesService } from "./audiences.service";
 import { flushConversions } from "./conversions";
 import { adsSecret } from "./secrets";
-import { metaLaunch, metaCleanupPartial, metaSetStatus, metaUpdateAdText, metaSetBudget, metaUpdateAdset, metaStats, metaAdStates, metaDaily, metaBreakdowns, type MetaCtx, type DailyInsight, type BreakdownInsight } from "./meta";
+import { metaCtx, deliveryCtx, launchTarget, refreshMetaAccounts } from "./meta-accounts";
+import { metaLaunch, metaCleanupPartial, metaSetStatus, metaUpdateAdText, metaSetBudget, metaUpdateAdset, metaStats, metaAdStates, metaDaily, metaBreakdowns, type DailyInsight, type BreakdownInsight } from "./meta";
 import { metaReadBack, compareMeta, type CheckRow } from "./meta-check";
 import { runAutopilot, logChange, restoreOnMeta, versionToPause, linkedinBidStep, budgetShift } from "./autopilot";
 import { adviceFor } from "./advice";
@@ -30,11 +31,7 @@ export type Platform = "meta" | "google" | "youtube" | "linkedin";
 export const onGoogleAds = (p: string) => p === "google" || p === "youtube";
 export type Notify = (n: { userId: string; title: string; body?: string; targetType: string; targetId: string }) => Promise<unknown>;
 
-export async function metaCtx(s: AdsSettings): Promise<MetaCtx | null> {
-  const token = await adsSecret("meta-ads-token");
-  if (!token || !s.meta.adAccountId || !s.meta.pageId) return null;
-  return { token, version: s.meta.apiVersion, adAccountId: s.meta.adAccountId, pageId: s.meta.pageId, instagramUserId: s.meta.instagramUserId || undefined, housing: s.meta.housingCategory, testLaunch: s.meta.testLaunch, crmDatasetId: s.meta.crmDatasetId || undefined };
-}
+export { metaCtx };
 export async function googleCtx(s: AdsSettings): Promise<GoogleCtx | null> {
   const [dev, oauthRaw] = await Promise.all([adsSecret("google-ads-developer-token"), adsSecret("google-ads-oauth")]);
   if (!dev || !oauthRaw || !s.google.customerId) return null;
@@ -76,7 +73,7 @@ export function platformShare(platforms: string[], p: Platform) {
 export const youtubeDailyInr = (platforms: string[], budgetInr: number, days: number) => Math.floor((budgetInr * platformShare(platforms, "youtube")) / Math.max(days, 1));
 
 /** Creates the campaign on each chosen platform that isn't live yet. One platform failing never stops the others. */
-export async function launchCampaign(pool: Pool, campaignId: string) {
+export async function launchCampaign(pool: Pool, campaignId: string, notify?: Notify) {
   const q = queryOn(pool);
   const s = await loadAds(q);
   const [c] = await q<CampaignRow>("select * from campaigns where id = $1", [campaignId]);
@@ -135,9 +132,13 @@ export async function launchCampaign(pool: Pool, campaignId: string) {
           : `${webUrl()}/ad/${campaignId}?ad=${campaignId}&utm_source=${platform}&utm_medium=paid&utm_campaign=tsq_${campaignId}`;
     try {
       if (platform === "meta") {
-        const ctx = await metaCtx(s);
-        const audienceIds = await AudiencesService.forCampaign(q, c.owner_id, c.advanced?.audiences, s.meta.housingCategory && property);
-        if (!ctx) throw new Error("Meta isn't set up (Admin → Ads).");
+        const base = await metaCtx(s);
+        if (!base) throw new Error("Meta isn't set up (Admin → Ads).");
+        // The business's own ad account and Page; written down first, so everything later uses the same ones.
+        const ctx = await launchTarget(q, base, c as { business_id?: string | null; owner_id: string }, notify);
+        const own = ctx.adAccountId !== base.adAccountId;
+        await q("update campaign_deliveries set meta_ad_account_id = $2, meta_page_id = $3 where id = $1", [deliveryId, own ? ctx.adAccountId : null, own ? ctx.pageId : null]);
+        const audienceIds = await AudiencesService.forCampaign(q, c.owner_id, c.advanced?.audiences, s.meta.housingCategory && property, ctx);
         const ids = await metaLaunch(ctx, {
           name: c.name, link, privacyUrl: `${webUrl()}/privacy`, purpose: l?.purpose ?? "sale", property, businessName: biz?.name ?? undefined,
           // Campaign names are internal ("… (copy)", "… | Store visits"), so the ad never shows one: an
@@ -236,8 +237,8 @@ export async function launchCampaign(pool: Pool, campaignId: string) {
       const msg = (e as Error).message.slice(0, 300);
       if (platform === "meta") {
         // Don't leave a half-built campaign and a stray lead form on Meta: every retry would add another.
-        const [d] = await q<{ external: Record<string, string> | null }>("select external from campaign_deliveries where id = $1", [deliveryId]);
-        const ctx = await metaCtx(s);
+        const [d] = await q<CampaignRow>("select external, meta_ad_account_id, meta_page_id from campaign_deliveries where id = $1", [deliveryId]);
+        const ctx = await deliveryCtx(s, d ?? {});
         if (ctx) await metaCleanupPartial(ctx, d?.external);
       }
       await q("update campaign_deliveries set status = 'failed', error = $2 where id = $1", [deliveryId, msg]);
@@ -326,7 +327,7 @@ export async function setLive(pool: Pool, campaignId: string, on: boolean) {
   const errors: string[] = [];
   for (const d of ds) {
     try {
-      if (d.platform === "meta") { const ctx = await metaCtx(s); if (ctx) await metaSetStatus(ctx, d.external_campaign_id, on); }
+      if (d.platform === "meta") { const ctx = await deliveryCtx(s, d); if (ctx) await metaSetStatus(ctx, d.external_campaign_id, on); }
       if (onGoogleAds(d.platform)) { const ctx = await googleCtx(s); if (ctx) await googleSetStatus(ctx, d.external_campaign_id, on); }
       if (d.platform === "linkedin") { const ctx = await linkedinCtx(s); if (ctx) await linkedinSetStatus(ctx, d.external_campaign_id, on); }
       await q("update campaign_deliveries set status = $2 where id = $1", [d.id, on ? "live" : "paused"]);
@@ -367,7 +368,7 @@ export async function applyLiveBudget(pool: Pool, campaignId: string, plan: Retu
     const [d] = await q<CampaignRow>("select * from campaign_deliveries where id = $1", [p.id]);
     try {
       if (p.platform === "meta") {
-        const ctx = await metaCtx(s);
+        const ctx = await deliveryCtx(s, d);
         if (!ctx) throw new Error("Meta isn't set up.");
         await metaUpdateAdset(ctx, d.external?.adsetId, lifetime
           ? { lifetimeBudgetPaise: p.budgetInr * 100, endsAt: extended ? plan.endsAt : undefined }
@@ -407,7 +408,7 @@ export async function setVersionLive(pool: Pool, campaignId: string, n: number, 
   if (!v) throw new Error("That version doesn't exist.");
   const paused = new Set<number>((d.external?.pausedVersions ?? []) as number[]);
   if (!on && versions.filter((x) => x.n !== n && !paused.has(x.n)).length === 0) throw new Error("Keep at least one version running, or pause the whole campaign instead.");
-  const ctx = await metaCtx(await loadAds(q));
+  const ctx = await deliveryCtx(await loadAds(q), d);
   if (!ctx) throw new Error("Meta isn't set up.");
   await metaSetStatus(ctx, v.adId, on);
   if (on) paused.delete(n); else paused.add(n);
@@ -429,7 +430,7 @@ export async function pushLiveText(pool: Pool, campaignId: string) {
   if (!c) throw new Error("Campaign not found.");
   const [d] = await q<CampaignRow>("select * from campaign_deliveries where campaign_id = $1 and platform = 'meta' and status in ('live','paused') limit 1", [campaignId]);
   if (!d) throw new Error("This campaign has no Facebook/Instagram ads running.");
-  const ctx = await metaCtx(await loadAds(q));
+  const ctx = await deliveryCtx(await loadAds(q), d);
   if (!ctx) throw new Error("Meta isn't set up.");
   const texts = liveTexts(c.name, (c.creatives ?? {}) as Record<string, any>);
   const external = { ...(d.external ?? {}) } as Record<string, any>;
@@ -455,7 +456,7 @@ export async function restoreCampaignOnMeta(pool: Pool, campaignId: string) {
   if (!c) throw new Error("Campaign not found.");
   const [d] = await q<CampaignRow>("select * from campaign_deliveries where campaign_id = $1 and platform = 'meta' and status in ('live','paused') order by created_at desc limit 1", [campaignId]);
   if (!d) throw new Error("This campaign isn't running on Facebook or Instagram.");
-  const ctx = await metaCtx(await loadAds(q));
+  const ctx = await deliveryCtx(await loadAds(q), d);
   if (!ctx) throw new Error("Topsqill's Facebook ads connection isn't set up.");
   return restoreOnMeta(q, ctx, c, d);
 }
@@ -467,7 +468,7 @@ export async function checkOnMeta(pool: Pool, campaignId: string): Promise<{ row
   if (!c) throw new Error("Campaign not found.");
   const [d] = await q<CampaignRow>("select * from campaign_deliveries where campaign_id = $1 and platform = 'meta' and external_campaign_id is not null order by created_at desc limit 1", [campaignId]);
   if (!d) throw new Error("This campaign hasn't been created on Facebook/Instagram yet.");
-  const ctx = await metaCtx(s);
+  const ctx = await deliveryCtx(s, d);
   if (!ctx) throw new Error("Meta isn't set up.");
   const [l] = c.listing_id ? await q<CampaignRow>("select lat, lng from listings where id = $1", [c.listing_id]) : [null];
   const [biz] = c.business_id ? await q<CampaignRow>("select industry_id from businesses where id = $1", [c.business_id]) : [null];
@@ -476,7 +477,7 @@ export async function checkOnMeta(pool: Pool, campaignId: string): Promise<{ row
   const adv = effectiveAdvanced(c.advanced, c.goal);
   const f = metaFields(adv, housing);
   let goal = String(f.adset.optimization_goal);
-  if (goal === "QUALITY_LEAD" && !s.meta.crmDatasetId) goal = "LEAD_GENERATION";
+  if (goal === "QUALITY_LEAD" && !ctx.crmDatasetId) goal = "LEAD_GENERATION";
   const r = housing ? Math.max(s.meta.radiusKm, 25) : s.meta.radiusKm;
   const radiusKm = Number(d.external?.radiusKm) || (l?.lat != null && l?.lng != null ? Math.min(Math.max(r, 1), 80) : Math.min(Math.max(r, 17), 80));
   const cr = (c.creatives ?? {}) as Record<string, any>;
@@ -514,7 +515,7 @@ export async function syncCampaign(pool: Pool, campaignId: string, notify?: Noti
     try {
       const st = d.platform === "meta"
         ? await (async () => {
-            const ctx = await metaCtx(s);
+            const ctx = await deliveryCtx(s, d);
             if (!ctx) return null;
             const [numbers, states] = await Promise.all([metaStats(ctx, d.external_campaign_id), metaAdStates(ctx, d.external_campaign_id).catch(() => null)]);
             return { ...numbers, ...(states ? { meta: states } : {}) };
@@ -551,7 +552,7 @@ export async function syncCampaign(pool: Pool, campaignId: string, notify?: Noti
     }
     if (d.platform === "meta" && d.status === "live" && c.status === "active") {
       await (async () => {
-        const ctx = await metaCtx(s);
+        const ctx = await deliveryCtx(s, d);
         if (!ctx) return;
         const [biz] = c.business_id ? await q<CampaignRow>("select industry_id from businesses where id = $1", [c.business_id]) : [null];
         const property = !!c.listing_id || !biz || String(biz.industry_id ?? "").startsWith("real_estate_");
@@ -683,7 +684,7 @@ const BREAKDOWN_EVERY_MS = 6 * 3_600_000;
  */
 export async function syncInsights(q: Q, s: AdsSettings, campaignId: string, d: CampaignRow) {
   const platform = d.platform as Platform;
-  const metaC = platform === "meta" ? await metaCtx(s) : null;
+  const metaC = platform === "meta" ? await deliveryCtx(s, d) : null;
   const googleC = onGoogleAds(platform) ? await googleCtx(s) : null;
   const linkedinC = platform === "linkedin" ? await linkedinCtx(s) : null;
   if (!metaC && !googleC && !linkedinC) return;
@@ -785,7 +786,7 @@ async function maybeOptimizeBudget(pool: Pool, campaignId: string, s: AdsSetting
 const PLATFORM_FLOOR: Record<Platform, number> = { meta: 30000, google: 30000, youtube: YT_MIN_DAILY_PAISE, linkedin: LI_MIN_DAILY_PAISE };
 
 async function setDailyBudget(s: AdsSettings, d: CampaignRow, dailyPaise: number) {
-  if (d.platform === "meta") { const ctx = await metaCtx(s); if (!ctx) throw new Error("Meta isn't set up."); await metaSetBudget(ctx, d.external?.adsetId, dailyPaise); }
+  if (d.platform === "meta") { const ctx = await deliveryCtx(s, d); if (!ctx) throw new Error("Meta isn't set up."); await metaSetBudget(ctx, d.external?.adsetId, dailyPaise); }
   else if (d.platform === "linkedin") { const ctx = await linkedinCtx(s); if (!ctx) throw new Error("LinkedIn isn't set up."); await linkedinSetBudget(ctx, d.external_campaign_id, dailyPaise); }
   else { const ctx = await googleCtx(s); if (!ctx) throw new Error("Google Ads isn't set up."); await googleSetBudget(ctx, d.external?.budgetId, dailyPaise); }
 }
@@ -891,7 +892,7 @@ export async function launchDue(pool: Pool, notify?: Notify) {
   const due = await q<{ id: string; owner_id: string; name: string }>(
     `select id, owner_id, name from campaigns where status = 'scheduled' and coalesce(advanced->>'startDate', '') <= $1`, [indiaToday()]);
   for (const c of due) {
-    const results = await launchCampaign(pool, c.id).catch((e) => [{ platform: "meta" as Platform, status: "failed" as const, error: (e as Error).message }]);
+    const results = await launchCampaign(pool, c.id, notify).catch((e) => [{ platform: "meta" as Platform, status: "failed" as const, error: (e as Error).message }]);
     if (results.some((r) => r.status === "live")) {
       if (notify) await notify({ userId: c.owner_id, title: "Your ads are live", body: `${String(c.name).slice(0, 80)} started today, as scheduled.`, targetType: "campaign", targetId: c.id }).catch(() => null);
     } else {
@@ -911,6 +912,7 @@ export async function syncAll(pool: Pool, notify?: Notify) {
   const q = queryOn(pool);
   await launchDue(pool, notify).catch(() => null);
   await flushConversions(pool).catch(() => null);
+  await refreshMetaAccounts(q, notify).catch(() => null);
   const rows = await q<{ id: string }>(`select id from campaigns
      where status in ('active','paused') or (status = 'completed' and launched_at is not null and ends_at > now() - interval '3 days')`);
   let done = 0;

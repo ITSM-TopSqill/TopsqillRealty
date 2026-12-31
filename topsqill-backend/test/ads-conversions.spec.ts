@@ -61,12 +61,19 @@ describe("conversionFor", () => {
 });
 
 describe("queueConversion", () => {
-  it("queues once per lead and stage", async () => {
+  it("leaves out leads from a business's own ad account: the dataset is Topsqill's", async () => {
     const { pool, sqls } = fakePool(() => [{ id: "x" }]);
     const { queryOn } = await import("../src/ads/db");
+    expect(await queueConversion(queryOn(pool), { ...metaLead, campaignId: "c1" }, "contacted")).toBe(false);
+    expect(sqls.some((s) => s.text.startsWith("insert"))).toBe(false);
+  });
+  it("queues once per lead and stage", async () => {
+    const { pool, sqls } = fakePool((t) => (t.includes("campaign_deliveries") ? [] : [{ id: "x" }]));
+    const { queryOn } = await import("../src/ads/db");
     expect(await queueConversion(queryOn(pool), metaLead, "contacted")).toBe(true);
-    expect(sqls[0].text).toContain("on conflict (lead_id, stage) do nothing");
-    expect(sqls[0].params.slice(4)).toEqual(["contacted", "Contacted", "12345678901234567"]);
+    const ins = sqls.find((s) => s.text.startsWith("insert into conversion_events"))!;
+    expect(ins.text).toContain("on conflict (lead_id, stage) do nothing");
+    expect(ins.params.slice(4)).toEqual(["contacted", "Contacted", "12345678901234567"]);
   });
 });
 

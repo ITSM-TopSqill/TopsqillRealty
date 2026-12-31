@@ -17,7 +17,8 @@ import { journeySteps } from "./journey";
 import { pickStrategy, pickConcept, rejectedAdStep, cleanRewrite, pickAdMedia } from "./plan";
 import { publicBase } from "../media/storage";
 import { REVIEW_SYSTEM, cleanReview, mediaAdvice, mediaPerformance, type AdReview } from "./media-check";
-import { metaCtx, linkedinCtx } from "../ads/runner";
+import { linkedinCtx } from "../ads/runner";
+import { metaCtx, deliveryCtx } from "../ads/meta-accounts";
 import { linkedinAddCreative, linkedinSetCreative } from "../ads/linkedin";
 import { metaRejectedAds, metaUpdateAdText, metaSetStatus, metaVideoFrames } from "../ads/meta";
 import { logChange } from "../ads/autopilot";
@@ -434,13 +435,14 @@ export class GrowthAutopilotService {
    * (when other ads keep the campaign running) and the owner is told.
    */
   async fixRejectedAds() {
-    const rows = await this.q<Row>(`select d.id as delivery_id, d.external_campaign_id, d.external, c.* from campaign_deliveries d join campaigns c on c.id = d.campaign_id
+    const rows = await this.q<Row>(`select d.id as delivery_id, d.external_campaign_id, d.external, d.meta_ad_account_id, d.meta_page_id, c.* from campaign_deliveries d join campaigns c on c.id = d.campaign_id
       where d.platform = 'meta' and d.status = 'live' and c.status = 'active' and c.auto_optimize
         and exists (select 1 from jsonb_array_elements(coalesce(d.stats->'meta', '[]'::jsonb)) x where x->>'status' = 'DISAPPROVED') limit 5`);
     if (!rows.length) return;
-    const ctx = await metaCtx(await loadAds(this.q));
-    if (!ctx) return;
+    const s = await loadAds(this.q);
     for (const c of rows) {
+      const ctx = await deliveryCtx(s, c);
+      if (!ctx) return;
       const { rejected, activeOthers } = await metaRejectedAds(ctx, c.external_campaign_id);
       const tries = { ...((c.external?.rejectFixes ?? {}) as Record<string, number>) };
       const done = new Set<string>((c.external?.rejectGaveUp ?? []) as string[]);

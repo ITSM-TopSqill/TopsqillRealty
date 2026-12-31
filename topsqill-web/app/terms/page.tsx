@@ -13,7 +13,8 @@ export default function Terms() {
       </ul>
       <h2>Ad campaigns</h2>
       <ul>
-        <li>When you run ads through Topsqill, we place them on Topsqill&apos;s own Meta (Facebook, Instagram), Google (Search, YouTube) and LinkedIn accounts on your behalf, using your listing and the ad text you approve.</li>
+        <li>When you run ads through Topsqill, we place them on Topsqill&apos;s own Meta (Facebook, Instagram), Google (Search, YouTube) and LinkedIn accounts on your behalf, using your listing and the ad text you approve. Your Facebook and Instagram ads may run in an ad account Topsqill sets up and manages for your business.</li>
+        <li>If you choose your own Facebook Page for ads, you confirm you may advertise on its behalf. Ads then show under its name.</li>
         <li>Each campaign is reviewed before it goes live. Meta, Google and LinkedIn may also decline or limit ads under their own policies.</li>
         <li>Results such as reach, clicks and leads depend on the platforms and the market; forecasts are estimates, not guarantees.</li>
         <li>For YouTube ads, Topsqill may upload a video you provide to Topsqill&apos;s YouTube channel as an unlisted video, using YouTube API Services. You confirm you have the rights to that video. By using this feature you agree to be bound by the <a href="https://www.youtube.com/t/terms" target="_blank" rel="noopener noreferrer">YouTube Terms of Service</a>; see our <a href="/privacy">privacy policy</a> and the <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">Google Privacy Policy</a>.</li>

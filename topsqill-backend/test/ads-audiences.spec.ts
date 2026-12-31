@@ -50,7 +50,7 @@ describe("AudiencesService", () => {
   });
 
   it("uploads only hashes of the member's own leads, de-duplicated", async () => {
-    const { pool, sqls } = fakePool((t) => (t.startsWith("select phone, email from leads") ? leads : []));
+    const { pool, sqls } = fakePool((t) => (t.startsWith("select phone, email from leads") ? leads : t.startsWith("select name, is_admin") ? [{ name: "T", is_admin: true }] : []));
     const r = await new AudiencesService({ writePool: pool }).create("u1", { name: "Past buyers", source: { stages: ["booked", "bogus"] }, consent: true });
     expect(r.people).toBe(2);
     const leadQuery = sqls.find((s) => s.text.startsWith("select phone, email from leads"))!;

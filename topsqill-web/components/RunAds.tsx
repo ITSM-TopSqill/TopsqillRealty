@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { clientApi } from "@/lib/api";
 import { compact, timeAgo } from "@/lib/format";
 import { MediaUploader, type UploadedItem } from "./MediaUploader";
+import { AdPagePicker } from "./AdPagePicker";
 import { LinkedInAudience } from "./LinkedInAudience";
 import { CreativeStudio } from "./CreativeStudio";
 import { MediaSources } from "./MediaSources";
@@ -451,7 +452,7 @@ export function RunAds({ campaignId, budgetInr, days, listingId, listingMediaIds
   return (
     <section className="card pad" style={{ marginBottom: 16, border: "2px solid var(--vio)" }}>
       <h2 style={{ fontSize: 18 }}>🚀 Run these ads</h2>
-      <p className="small muted" style={{ margin: "2px 0 10px" }}>We run them for you on Topsqill's ad accounts. You only pay from your wallet: no ad accounts or cards needed.</p>
+      <p className="small muted" style={{ margin: "2px 0 10px" }}>We run them for you. You only pay from your wallet: no ad accounts or cards needed.</p>
 
       {info.youtubeUpload && s !== "draft" ? (
         <p className={`small ${info.youtubeUpload.status === "failed" ? "error" : "muted"}`} style={{ margin: "0 0 8px" }}>
@@ -487,6 +488,7 @@ export function RunAds({ campaignId, budgetInr, days, listingId, listingMediaIds
                   <span className="small"><b>Also show on WhatsApp Status</b><br /><span className="muted">Enquiries then come through the ad's page, not the form inside the app, so you may get fewer for the same money.</span></span>
                 </label>
               ) : null}
+              {k === "meta" && info.platforms.meta && platforms.includes("meta") ? <AdPagePicker campaignId={campaignId} fallback="Topsqill" onChange={() => router.refresh()} /> : null}
             </div>
           ))}
         </div>

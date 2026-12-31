@@ -47,8 +47,6 @@ export class FacebookService {
     if (!this.configured) throw new ServiceUnavailableException("Facebook isn't set up on Topsqill yet.");
     const state = randomBytes(18).toString("base64url");
     await this.cache.redis.set(`fbstate:${state}`, userId, "EX", 600);
-    // Publishing is asked for only when the member wants to post, so plain connecting is unchanged.
-    if (post) await this.cache.redis.set(`fbpost:${state}`, "1", "EX", 600);
     const q = new URLSearchParams({
       client_id: env.META_APP_ID!, redirect_uri: this.redirectUri, response_type: "code",
       scope: post ? "pages_show_list,pages_read_engagement,pages_manage_posts" : "pages_show_list,pages_read_engagement", state,
@@ -61,7 +59,6 @@ export class FacebookService {
     const owner = await this.cache.redis.get(`fbstate:${state}`).catch(() => null);
     if (!owner || owner !== userId) throw new BadRequestException("That Facebook sign-in expired. Please try connecting again.");
     await this.cache.redis.del(`fbstate:${state}`).catch(() => {});
-    const wantsPost = !!(await this.cache.redis.get(`fbpost:${state}`).catch(() => null));
 
     const tokenQ = new URLSearchParams({ client_id: env.META_APP_ID!, client_secret: env.META_APP_SECRET!, redirect_uri: this.redirectUri, code });
     const short = (await (await fetch(`${GRAPH}/oauth/access_token?${tokenQ}`)).json()) as { access_token?: string; error?: { message?: string } };
@@ -71,19 +68,21 @@ export class FacebookService {
     const long = (await (await fetch(`${GRAPH}/oauth/access_token?${longQ}`)).json()) as { access_token?: string };
     const userToken = long.access_token ?? short.access_token;
 
-    const pages = (await (await fetch(`${GRAPH}/me/accounts?fields=id,name,access_token&access_token=${encodeURIComponent(userToken)}`)).json()) as
+    const pages = (await (await fetch(`${GRAPH}/me/accounts?fields=id,name,access_token&limit=100&access_token=${encodeURIComponent(userToken)}`)).json()) as
       { data?: { id: string; name: string; access_token: string }[]; error?: { message?: string } };
     const page = pages.data?.[0];
     if (!page) throw new BadRequestException("No Facebook Page found on your account. Create a Facebook Page for your business first, then connect it here.");
 
+    // Checked every time: connecting again for ads mustn't switch off posting allowed earlier.
     let canPost = false;
-    if (wantsPost) {
+    {
       const perms = (await (await fetch(`${GRAPH}/me/permissions?access_token=${encodeURIComponent(userToken)}`)).json()) as { data?: { permission: string; status: string }[] };
       canPost = !!perms.data?.some((p) => p.permission === "pages_manage_posts" && p.status === "granted");
     }
 
     const secretRef = await this.secrets.put(`fb-${userId}`, page.access_token);
-    const row = { pageId: page.id, pageName: page.name, secretRef, canPost, updatedAt: new Date() };
+    // Every Page they manage is remembered (id and name), so each of their businesses can run ads under its own.
+    const row = { pageId: page.id, pageName: page.name, secretRef, canPost, pages: (pages.data ?? []).slice(0, 100).map((p) => ({ id: p.id, name: p.name })), updatedAt: new Date() };
     await this.db.insert(facebookAccounts).values({ ownerId: userId, ...row })
       .onConflictDoUpdate({ target: facebookAccounts.ownerId, set: row });
     return { connected: true, pageName: row.pageName };

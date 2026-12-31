@@ -19,6 +19,8 @@ export type AdminCampaign = {
   ownerId: string; ownerName: string; ownerType: string; kycVerified: boolean; reraVerified: boolean; phone?: string | null; email?: string | null;
   /** The YouTube video its YouTube ads play. */
   youtubeVideoId?: string | null;
+  /** What a waiting Facebook campaign still needs: its business's ad account, payment and Page. */
+  metaSetup?: { main: boolean; account: string | null; error: string | null; billing: string | null; billingUrl: string | null; page: string | null; pageStatus: string | null } | null;
   photos: string[]; videos?: string[]; deliveries: { platform: string; status: string; error?: string | null; spendPaise: number }[];
 };
 const rs = (p: number) => `₹${Math.round(p / 100).toLocaleString("en-IN")}`;
@@ -103,6 +105,16 @@ export function CampaignReviewCard({ c }: { c: AdminCampaign }) {
           {c.reviewNote ? <div style={{ marginTop: 6 }}><span className="muted">Note:</span> {c.reviewNote}</div> : null}
         </div>
       </div>
+
+      {c.metaSetup && !c.metaSetup.main && !done ? (
+        <p className="small" style={{ margin: "10px 0 0", padding: "8px 10px", borderRadius: 8, background: "var(--soft)" }}>
+          <b>Facebook setup:</b>{" "}
+          {!c.metaSetup.account ? <span className={c.metaSetup.error ? "error" : ""}>{c.metaSetup.error ? "needs an ad account from you" : "its ad account is being set up"} · <Link href="/admin/ad-accounts">Ad accounts</Link></span>
+            : c.metaSetup.billing === "ok" ? "ad account and payment ready"
+              : <span className="error">{c.metaSetup.billing === "none" ? "add a payment method before approving" : c.metaSetup.billing === "empty" ? "its ad account is out of money" : "payment not checked yet"}{c.metaSetup.billingUrl ? <> · <a href={c.metaSetup.billingUrl} target="_blank" rel="noopener noreferrer">Open billing ↗</a></> : null}</span>}
+          {" "}· ads show as {c.metaSetup.page ?? "Topsqill's Page"}{c.metaSetup.pageStatus && !c.metaSetup.page ? " (their Page isn't approved yet)" : ""}
+        </p>
+      ) : null}
 
       {c.status === "review" && !done ? (
         <div className="col" style={{ gap: 8, borderTop: "1px solid var(--line)", paddingTop: 10, marginTop: 10 }}>

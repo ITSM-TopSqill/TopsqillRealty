@@ -47,7 +47,8 @@ export default function Privacy() {
       <ul>
         <li><b>What we receive:</b> your Page or account name and ID, and an access key that lets Topsqill do what you allowed. When you ask to bring photos or videos into Topsqill, we read your Page&apos;s or account&apos;s posts and copy only the ones you pick.</li>
         <li><b>Posting:</b> only if you separately allow it, and only when you press Post now. We publish the photos, video and caption you chose, to the accounts you ticked.</li>
-        <li><b>What we don&apos;t do:</b> we don&apos;t sell this information, use it for advertising, or read your private messages.</li>
+        <li><b>Ads under your Page:</b> only if you choose your Page for a campaign and approve our request in Facebook. We then keep the Page&apos;s name and ID, show your ads under its name, and receive the lead forms people send from those ads. Press Remove on the campaign&apos;s page to stop, or remove Topsqill in your Page or Meta Business settings.</li>
+        <li><b>What we don&apos;t do:</b> we don&apos;t sell this information, use it to target ads, or read your private messages.</li>
         <li><b>Disconnect and delete:</b> press Disconnect on the Post to social page, and we delete the connection and its access key. You can also remove Topsqill in your Facebook or Instagram settings. To have copied photos or videos, or anything else about the connection, deleted, message the Topsqill team from your account and we will do it within 30 days.</li>
         <li>Posts already published stay on your Facebook Page or Instagram until you delete them there.</li>
       </ul>

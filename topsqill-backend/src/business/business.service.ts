@@ -6,7 +6,7 @@ import { findWebsite, readWebsite, type Website } from "./website-reader";
 import { adPlatformOf } from "../ads/attribution";
 import { and, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
 import { DB, DB_READ, type Database } from "../db/db.module";
-import { businesses, businessListings, businessRequirements, jobs, jobApplications, leads, leadActivities, media, users, listings, projects, campaigns, requirements, genericCampaigns } from "../db/schema";
+import { businesses, businessListings, businessRequirements, jobs, jobApplications, leads, leadActivities, media, users, listings, projects, campaigns, requirements, genericCampaigns, metaAdPages } from "../db/schema";
 import { removePostsAbout } from "../feed/remove-posts";
 import { LeadsService } from "../leads/leads.service";
 import { ClaudeService } from "../ai/claude.service";
@@ -351,6 +351,7 @@ export class BusinessService {
         await tx.delete(leads).where(inArray(leads.id, leadIds));
       }
       await tx.delete(businessListings).where(eq(businessListings.businessId, id));
+      await tx.delete(metaAdPages).where(eq(metaAdPages.advertiserId, id));
       await tx.delete(businesses).where(eq(businesses.id, id));
     });
     return { ok: true };

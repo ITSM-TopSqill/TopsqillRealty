@@ -3,8 +3,8 @@ import type { Pool } from "pg";
 import { randomUUID } from "node:crypto";
 import { queryOn, type Q } from "./db";
 import { loadAds } from "./settings";
-import { metaCtx } from "./runner";
-import { hashContact, metaCreateFormDropoffs, metaCreateCustomerList, metaAudienceUpload, metaCreateLookalike, metaAudienceStatus, metaDeleteAudience, MetaError } from "./meta";
+import { metaCtx, pointAt, advertiserOf, usesMain, ensureAccount } from "./meta-accounts";
+import { hashContact, metaCreateFormDropoffs, metaCreateCustomerList, metaAudienceUpload, metaCreateLookalike, metaAudienceStatus, metaDeleteAudience, metaShareAudience, MetaError, type MetaCtx } from "./meta";
 
 const STAGES = ["new", "contacted", "site_visit", "negotiation", "booked", "lost"] as const;
 export type AudienceSource = { businessId?: string; stages?: string[]; qualifiedOnly?: boolean; campaignId?: string };
@@ -26,6 +26,16 @@ export class AudiencesService {
     const ctx = await metaCtx(await loadAds(this.q));
     if (!ctx) throw new ServiceUnavailableException("Audiences work once Topsqill's Facebook ads connection is set up.");
     return ctx;
+  }
+
+  /** The ad account a new audience belongs on: its business's own (the member's first business when none is named). */
+  private async ctxFor(userId: string, businessId?: string | null) {
+    const base = await this.ctx();
+    const [b] = businessId ? [{ id: businessId }] : await this.q("select id from businesses where owner_id = $1 order by created_at limit 1", [userId]);
+    const a = await advertiserOf(this.q, { business_id: b?.id, owner_id: userId });
+    if (await usesMain(this.q, a)) return base;
+    const acc = await ensureAccount(this.q, base, a).catch(() => { throw new ServiceUnavailableException("Facebook isn't set up for your business yet. Our team has been told; please try again later."); });
+    return pointAt(base, acc.ad_account_id);
   }
 
   /** The leads an audience is built from: the member's own, with a phone or email, filtered as asked. */
@@ -101,10 +111,10 @@ export class AudiencesService {
     await this.assertOwnsBusiness(userId, src.businessId);
     const rows = await this.contacts(userId, src);
     if (!rows.length) throw new BadRequestException("None of these leads has a phone number or email yet.");
-    const ctx = await this.ctx();
+    const ctx = await this.ctxFor(userId, src.businessId);
     const id = randomUUID();
-    await this.q(`insert into ad_audiences (id, owner_id, business_id, name, kind, source, people, consent_at) values ($1,$2,$3,$4,'customer_list',$5,$6, now())`,
-      [id, userId, src.businessId ?? null, name, JSON.stringify(src), rows.length]);
+    await this.q(`insert into ad_audiences (id, owner_id, business_id, name, kind, source, people, consent_at, ad_account_id) values ($1,$2,$3,$4,'customer_list',$5,$6, now(), $7)`,
+      [id, userId, src.businessId ?? null, name, JSON.stringify(src), rows.length, ctx.adAccountId]);
     try {
       const made = await metaCreateCustomerList(ctx, `tsq ${id.slice(0, 8)} · ${name}`, "Topsqill member's own leads");
       await this.q("update ad_audiences set meta_audience_id = $2 where id = $1", [id, made.id]);
@@ -125,13 +135,13 @@ export class AudiencesService {
     if (o.kind !== "customer_list" || !o.meta_audience_id) throw new BadRequestException("Lookalikes are made from one of your customer lists.");
     if (o.people < MIN_PEOPLE) throw new BadRequestException(`A lookalike needs at least ${MIN_PEOPLE} people in the list; this one has ${o.people}.`);
     const ratio = Math.min(Math.max(Math.round(Number(ratioPct) || 1), 1), 10);
-    const ctx = await this.ctx();
+    const ctx = pointAt(await this.ctx(), o.ad_account_id);
     const name = `People like "${o.name}" (${ratio}%)`.slice(0, 120);
     const made = await metaCreateLookalike(ctx, `tsq ${String(o.id).slice(0, 8)} · ${name}`, o.meta_audience_id, ratio)
       .catch((e) => { throw new BadRequestException(e instanceof MetaError ? e.message : "Couldn't create the lookalike on Facebook."); });
     const newId = randomUUID();
-    await this.q(`insert into ad_audiences (id, owner_id, business_id, name, kind, source, meta_audience_id, synced_at) values ($1,$2,$3,$4,'lookalike',$5,$6, now())`,
-      [newId, userId, o.business_id, name, JSON.stringify({ originId: o.id, ratio }), made.id]);
+    await this.q(`insert into ad_audiences (id, owner_id, business_id, name, kind, source, meta_audience_id, synced_at, ad_account_id) values ($1,$2,$3,$4,'lookalike',$5,$6, now(), $7)`,
+      [newId, userId, o.business_id, name, JSON.stringify({ originId: o.id, ratio }), made.id, ctx.adAccountId]);
     return { id: newId };
   }
 
@@ -142,18 +152,18 @@ export class AudiencesService {
   async fromFormDropoffs(userId: string, campaignId: string) {
     const [c] = await this.q("select id, name, business_id from campaigns where id = $1 and owner_id = $2", [campaignId, userId]);
     if (!c) throw new NotFoundException("Campaign not found.");
-    const [d] = await this.q("select external from campaign_deliveries where campaign_id = $1 and platform = 'meta' and external->>'formId' is not null order by created_at desc limit 1", [campaignId]);
+    const [d] = await this.q("select external, meta_ad_account_id, meta_page_id from campaign_deliveries where campaign_id = $1 and platform = 'meta' and external->>'formId' is not null order by created_at desc limit 1", [campaignId]);
     const formId = d?.external?.formId as string | undefined;
     if (!formId) throw new BadRequestException("This campaign has no Facebook/Instagram lead form to build from.");
     const [dup] = await this.q("select id from ad_audiences where owner_id = $1 and kind = 'form_dropoff' and source->>'formId' = $2 limit 1", [userId, formId]);
     if (dup) throw new BadRequestException("You already have this audience. Pick it under \"Your own audiences\" in your next campaign.");
-    const ctx = await this.ctx();
+    const ctx = pointAt(await this.ctx(), d.meta_ad_account_id, d.meta_page_id);
     const name = `Opened the form, didn't send: ${String(c.name).replace(/\s*\(copy\)\s*$/i, "")}`.slice(0, 120);
     const made = await metaCreateFormDropoffs(ctx, `tsq ${String(c.id).slice(0, 8)} · form drop-offs`, formId)
       .catch((e) => { throw new BadRequestException(e instanceof MetaError ? e.message : "Couldn't create the audience on Facebook."); });
     const id = randomUUID();
-    await this.q(`insert into ad_audiences (id, owner_id, business_id, name, kind, source, meta_audience_id, synced_at) values ($1,$2,$3,$4,'form_dropoff',$5,$6, now())`,
-      [id, userId, c.business_id ?? null, name, JSON.stringify({ campaignId, formId }), made.id]);
+    await this.q(`insert into ad_audiences (id, owner_id, business_id, name, kind, source, meta_audience_id, synced_at, ad_account_id) values ($1,$2,$3,$4,'form_dropoff',$5,$6, now(), $7)`,
+      [id, userId, c.business_id ?? null, name, JSON.stringify({ campaignId, formId }), made.id, ctx.adAccountId]);
     return { id, name };
   }
 
@@ -190,12 +200,17 @@ export class AudiencesService {
    * The Meta audiences a campaign may use: only the campaign owner's own, ready ones. Under the
    * housing category Meta forbids lookalikes (included or excluded), so those are left out.
    */
-  static async forCampaign(q: Q, ownerId: string, ids: { include?: string[]; exclude?: string[] } | undefined, housing: boolean) {
+  static async forCampaign(q: Q, ownerId: string, ids: { include?: string[]; exclude?: string[] } | undefined, housing: boolean, target?: MetaCtx) {
     const all = [...(ids?.include ?? []), ...(ids?.exclude ?? [])];
     if (!all.length) return { include: [], exclude: [] };
-    const rows = await q<{ id: string; kind: string; meta_audience_id: string | null; status: string }>(
-      "select id, kind, meta_audience_id, status from ad_audiences where owner_id = $1 and id = any($2)", [ownerId, all]);
+    const rows = await q<{ id: string; kind: string; meta_audience_id: string | null; status: string; ad_account_id: string | null }>(
+      "select id, kind, meta_audience_id, status, ad_account_id from ad_audiences where owner_id = $1 and id = any($2)", [ownerId, all]);
     const ok = new Map(rows.filter((r) => r.meta_audience_id && r.status !== "failed" && !(housing && r.kind === "lookalike")).map((r) => [r.id, r.meta_audience_id!]));
+    // An audience made on another of the member's ad accounts has to be shared with this one first.
+    if (target) {
+      const main = (await loadAds(q)).meta.adAccountId;
+      for (const r of rows) if (ok.has(r.id) && (r.ad_account_id ?? main) !== target.adAccountId) await metaShareAudience(target, r.meta_audience_id!, target.adAccountId);
+    }
     const pick = (xs?: string[]) => (xs ?? []).map((x) => ok.get(x)).filter(Boolean) as string[];
     return { include: pick(ids?.include), exclude: pick(ids?.exclude) };
   }
