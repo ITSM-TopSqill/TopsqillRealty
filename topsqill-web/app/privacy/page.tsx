@@ -31,8 +31,17 @@ export default function Privacy() {
         <li><b>Authorities</b>, when the law requires it.</li>
       </ul>
       <p>We do not sell your personal data.</p>
-      <h2>YouTube</h2>
-      <p>Topsqill uses YouTube API Services. When you run a YouTube ad with a video you uploaded to Topsqill, we upload that video to Topsqill&apos;s own YouTube channel as an unlisted video, and read that channel&apos;s basic details and the video&apos;s processing status. We do not access your own YouTube or Google account. YouTube&apos;s handling of the video is covered by the <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">Google Privacy Policy</a>. To have a video removed from our channel, end the campaign and ask us from your account; we remove it within 7 days. Google also lets you review access at its <a href="https://security.google.com/settings/security/permissions" target="_blank" rel="noopener noreferrer">security settings page</a>.</p>
+      <h2 id="youtube">YouTube</h2>
+      <p>Topsqill uses YouTube API Services. YouTube&apos;s own handling of your data is covered by the <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">Google Privacy Policy</a>.</p>
+      <p><b>Your own channel.</b> You can choose to connect your YouTube channel so you can post videos to it from Topsqill. You sign in on Google&apos;s page, so we never see your password.</p>
+      <ul>
+        <li><b>What we receive:</b> your channel&apos;s name and ID, and an access key that lets Topsqill upload videos and check their status. The key is stored encrypted.</li>
+        <li><b>Posting:</b> only when you press Post now. We upload the video you chose, with your title, description and choice of who can watch, to your channel.</li>
+        <li><b>What we don&apos;t do:</b> we don&apos;t read your watch history, comments or statistics, change or delete your other videos, sell this information, or use it for advertising.</li>
+        <li><b>Disconnect and delete:</b> press Disconnect on the Post to social page. We remove our access at Google and delete your channel&apos;s details and the key straight away. You can also remove Topsqill at Google&apos;s <a href="https://security.google.com/settings/security/permissions" target="_blank" rel="noopener noreferrer">security settings page</a>. Videos already posted stay on your channel until you delete them there.</li>
+      </ul>
+      <p>Topsqill&apos;s use and transfer of information received from Google APIs adheres to the <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noopener noreferrer">Google API Services User Data Policy</a>, including the Limited Use requirements.</p>
+      <p><b>YouTube ads.</b> When you run a YouTube ad with a video you uploaded to Topsqill, we upload that video to Topsqill&apos;s own YouTube channel as an unlisted video, and read that channel&apos;s basic details and the video&apos;s processing status. This doesn&apos;t use your own channel. To have a video removed from our channel, end the campaign and ask us from your account; we remove it within 7 days.</p>
       <h2 id="social">Your Facebook Page and Instagram</h2>
       <p>You can choose to connect your own Facebook Page or Instagram business or creator account. You sign in on Facebook or Instagram, so we never see your password.</p>
       <ul>

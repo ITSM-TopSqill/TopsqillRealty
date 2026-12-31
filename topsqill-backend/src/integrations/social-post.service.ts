@@ -6,11 +6,12 @@ import { media } from "../db/schema";
 import { CacheService } from "../redis/redis.module";
 import { InstagramService } from "./instagram.service";
 import { FacebookService } from "./facebook.service";
+import { YouTubeService, type YouTubePost } from "./youtube.service";
 
-export const SOCIAL_TARGETS = ["facebook", "instagram"] as const;
+export const SOCIAL_TARGETS = ["facebook", "instagram", "youtube"] as const;
 export type SocialTarget = (typeof SOCIAL_TARGETS)[number];
 export type PostFile = { kind: "image" | "video"; url: string };
-export type PostResult = { target: SocialTarget; ok: boolean; error?: string };
+export type PostResult = { target: SocialTarget; ok: boolean; error?: string; url?: string; note?: string };
 export type PostJob = { done: boolean; results: PostResult[] };
 
 let pollMs = 5000;
@@ -66,7 +67,7 @@ export async function postToInstagram(p: { graph: string; igUserId: string; toke
 }
 
 /**
- * Publishes the member's own photos and videos to their own Facebook Page and Instagram.
+ * Publishes the member's own photos and videos to their own Facebook Page, Instagram and YouTube channel.
  * Videos take a while, so the work runs after the request returns and the page asks how it went.
  */
 @Injectable()
@@ -78,6 +79,7 @@ export class SocialPostService {
     private readonly cache: CacheService,
     private readonly ig: InstagramService,
     private readonly fb: FacebookService,
+    private readonly yt: YouTubeService,
   ) {}
 
   private key(userId: string, id: string) { return `social:job:${userId}:${id}`; }
@@ -98,10 +100,15 @@ export class SocialPostService {
     }));
   }
 
-  async start(userId: string, input: { mediaIds: string[]; caption?: string; targets: SocialTarget[] }) {
+  async start(userId: string, input: { mediaIds: string[]; caption?: string; targets: SocialTarget[]; youtube?: YouTubePost }) {
     const files = await this.files(userId, input.mediaIds);
     const targets = [...new Set(input.targets)].filter((t) => SOCIAL_TARGETS.includes(t));
     if (!targets.length) throw new BadRequestException("Choose where to post.");
+    const youtube = input.youtube && { ...input.youtube, title: input.youtube.title.trim() };
+    if (targets.includes("youtube")) {
+      if (files.length !== 1 || files[0].kind !== "video") throw new BadRequestException("YouTube takes one video on its own.");
+      if (!youtube?.title) throw new BadRequestException("Give the YouTube video a title.");
+    }
     // One post at a time, so a double press never posts twice.
     const lock = `social:busy:${userId}`;
     if (!(await this.cache.redis.set(lock, "1", "EX", 900, "NX"))) throw new BadRequestException("Your last post is still going out. Wait for it to finish.");
@@ -114,6 +121,11 @@ export class SocialPostService {
       try {
         for (const target of targets) {
           try {
+            if (target === "youtube") {
+              job.results.push({ target, ok: true, ...(await this.yt.post(userId, input.mediaIds[0], youtube!, caption)) });
+              await save();
+              continue;
+            }
             if (target === "facebook") await postToFacebook(await this.fb.publisher(userId), files, caption);
             else await postToInstagram(await this.ig.publisher(userId), files, caption);
             job.results.push({ target, ok: true });

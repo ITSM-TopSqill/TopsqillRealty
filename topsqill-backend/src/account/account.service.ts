@@ -167,6 +167,10 @@ export class AccountService {
       await tx.execute(sql`delete from whatsapp_messages where owner_id = ${userId}`);
       await tx.execute(sql`delete from whatsapp_accounts where owner_id = ${userId}`);
       await tx.execute(sql`delete from instagram_accounts where owner_id = ${userId}`);
+      await tx.execute(sql`delete from facebook_accounts where owner_id = ${userId}`);
+      await tx.execute(sql`delete from youtube_accounts where owner_id = ${userId}`);
+      // The keys to those accounts go too.
+      await tx.execute(sql`delete from app_secrets where name in (${`ig-${userId}`}, ${`fb-${userId}`}, ${`yt-${userId}`}) or name like ${`wa-${userId}-%`}`);
       await tx.execute(sql`delete from job_applications where user_id = ${userId}`);
       await tx.execute(sql`delete from saved_items where user_id = ${userId}`);
       await tx.execute(sql`delete from profile_views where viewer_id = ${userId} or profile_id = ${userId}`);

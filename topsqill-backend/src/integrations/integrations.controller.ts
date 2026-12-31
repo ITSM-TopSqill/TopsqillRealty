@@ -1,11 +1,13 @@
 import { Body, Controller, Delete, Get, Param, Post, Query, Req, UnauthorizedException, type RawBodyRequest } from "@nestjs/common";
 import { ApiTags, ApiOperation } from "@nestjs/swagger";
 import { Throttle } from "@nestjs/throttler";
-import { IsIn, IsOptional, IsString, IsArray, MaxLength, ArrayMaxSize, ArrayMinSize } from "class-validator";
+import { IsBoolean, IsIn, IsOptional, IsString, IsArray, MaxLength, MinLength, ArrayMaxSize, ArrayMinSize, ValidateNested } from "class-validator";
+import { Type } from "class-transformer";
 import { WhatsAppService } from "./whatsapp.service";
 import { MediaInboxService } from "./media-inbox.service";
 import { InstagramService } from "./instagram.service";
 import { FacebookService } from "./facebook.service";
+import { YouTubeService, YOUTUBE_PRIVACY, type YouTubePost } from "./youtube.service";
 import { SocialPostService, SOCIAL_TARGETS, type SocialTarget } from "./social-post.service";
 import { CurrentUser, AuthUser, Public } from "../auth/public.decorator";
 import { verifyMetaSignature } from "../common/meta-signature";
@@ -28,10 +30,17 @@ class IgCallbackDto { @IsString() @MaxLength(2000) code: string; @IsString() @Ma
 class IgImportDto { @IsArray() @ArrayMinSize(1) @ArrayMaxSize(20) @IsString({ each: true }) @MaxLength(40, { each: true }) ids: string[]; }
 class FbCallbackDto { @IsString() @MaxLength(2000) code: string; @IsString() @MaxLength(200) state: string; }
 class FbImportDto { @IsArray() @ArrayMinSize(1) @ArrayMaxSize(20) @IsString({ each: true }) @MaxLength(40, { each: true }) ids: string[]; }
+class YtCallbackDto { @IsString() @MaxLength(2000) code: string; @IsString() @MaxLength(200) state: string; }
+class YouTubePostDto {
+  @IsString() @MinLength(1) @MaxLength(100) title: string;
+  @IsIn(YOUTUBE_PRIVACY) privacy: YouTubePost["privacy"];
+  @IsBoolean() madeForKids: boolean;
+}
 class SocialPostDto {
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(10) @IsString({ each: true }) @MaxLength(40, { each: true }) mediaIds: string[];
   @IsOptional() @IsString() @MaxLength(2200) caption?: string;
   @IsArray() @ArrayMinSize(1) @IsIn(SOCIAL_TARGETS, { each: true }) targets: SocialTarget[];
+  @IsOptional() @ValidateNested() @Type(() => YouTubePostDto) youtube?: YouTubePostDto;
 }
 class OptInDto {
   @IsString() phone: string;
@@ -52,13 +61,14 @@ export class IntegrationsController {
     private readonly inbox: MediaInboxService,
     private readonly ig: InstagramService,
     private readonly fb: FacebookService,
+    private readonly yt: YouTubeService,
     private readonly social: SocialPostService,
   ) {}
 
-  /* ------------------- post to my own Facebook Page and Instagram ------------------- */
+  /* ------------------- post to my own Facebook Page, Instagram and YouTube ------------------- */
 
   @Post("social/post") @Throttle({ default: { ttl: 60_000, limit: 5 } })
-  @ApiOperation({ summary: "Publish my photos or video to my own Facebook Page and Instagram" })
+  @ApiOperation({ summary: "Publish my photos or video to my own Facebook Page, Instagram and YouTube channel" })
   socialPost(@CurrentUser() user: AuthUser, @Body() dto: SocialPostDto) { return this.social.start(user.id, dto); }
 
   @Get("social/post/:id") @ApiOperation({ summary: "How a post is going" })
@@ -92,6 +102,18 @@ export class IntegrationsController {
 
   @Post("instagram/import") @ApiOperation({ summary: "Copy picked Instagram photos and videos into my Topsqill media" })
   igImport(@CurrentUser() user: AuthUser, @Body() dto: IgImportDto) { return this.ig.import(user.id, dto.ids); }
+
+  @Get("youtube/status")
+  ytStatus(@CurrentUser() user: AuthUser) { return this.yt.status(user.id); }
+
+  @Get("youtube/authorize") @ApiOperation({ summary: "Google's sign-in link to connect my YouTube channel" })
+  ytAuthorize(@CurrentUser() user: AuthUser) { return this.yt.authorizeUrl(user.id); }
+
+  @Post("youtube/callback") @ApiOperation({ summary: "Finish connecting YouTube (called by the website after Google's sign-in)" })
+  ytCallback(@CurrentUser() user: AuthUser, @Body() dto: YtCallbackDto) { return this.yt.connect(user.id, dto.code, dto.state); }
+
+  @Delete("youtube")
+  ytDisconnect(@CurrentUser() user: AuthUser) { return this.yt.disconnect(user.id); }
 
   @Get("facebook/status")
   fbStatus(@CurrentUser() user: AuthUser) { return this.fb.status(user.id); }

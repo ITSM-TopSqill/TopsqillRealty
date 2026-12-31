@@ -6,25 +6,33 @@ import { MediaUploader, type UploadedItem } from "./MediaUploader";
 import { MediaSources } from "./MediaSources";
 import { ShareToWhatsApp } from "./ShareToWhatsApp";
 
-type Target = "facebook" | "instagram";
-type Status = { configured: boolean; connected: boolean; canPost?: boolean; username?: string | null; pageName?: string | null };
-type Job = { done: boolean; results: { target: Target; ok: boolean; error?: string }[] };
+type Target = "facebook" | "instagram" | "youtube";
+type Privacy = "public" | "unlisted" | "private";
+type Status = { configured: boolean; connected: boolean; canPost?: boolean; username?: string | null; pageName?: string | null; channelName?: string | null };
+type Job = { done: boolean; results: { target: Target; ok: boolean; error?: string; url?: string; note?: string }[] };
 
-const NAMES: Record<Target, string> = { facebook: "Facebook Page", instagram: "Instagram" };
-const TARGETS: Target[] = ["facebook", "instagram"];
+const NAMES: Record<Target, string> = { facebook: "Facebook Page", instagram: "Instagram", youtube: "YouTube" };
+const TARGETS: Target[] = ["facebook", "instagram", "youtube"];
 
 export function SocialPost() {
   const [status, setStatus] = useState<Partial<Record<Target, Status>>>({});
   const [targets, setTargets] = useState<Target[]>([]);
   const [media, setMedia] = useState<UploadedItem[]>([]);
   const [caption, setCaption] = useState("");
+  const [title, setTitle] = useState("");
+  const [privacy, setPrivacy] = useState<Privacy | "">("");
+  const [kids, setKids] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [results, setResults] = useState<Job["results"]>([]);
 
   const load = useCallback(() => {
     for (const t of TARGETS) {
-      clientApi<Status>(`/v1/${t}/status`).then((s) => setStatus((x) => ({ ...x, [t]: s }))).catch((e) => setError((e as Error).message));
+      clientApi<Status>(`/v1/${t}/status`).then((s) => setStatus((x) => ({ ...x, [t]: s }))).catch((e) => {
+        // One service failing to answer mustn't look like the whole page is broken.
+        if (t === "youtube") setStatus((x) => ({ ...x, youtube: { configured: false, connected: false } }));
+        else setError((e as Error).message);
+      });
     }
   }, []);
   useEffect(() => {
@@ -57,19 +65,24 @@ export function SocialPost() {
   const problem = !chosen.length ? "Choose where to post."
     : !ready.length ? "Add a photo or a video."
     : ready.length < media.length ? "Wait for your files to finish uploading."
-    : chosen.includes("facebook") && videos && ready.length > 1 ? "Facebook takes one video on its own, or photos only." : "";
+    : chosen.includes("facebook") && videos && ready.length > 1 ? "Facebook takes one video on its own, or photos only."
+    : chosen.includes("youtube") && (videos !== 1 || ready.length > 1) ? "YouTube takes one video on its own."
+    : chosen.includes("youtube") && !title.trim() ? "Give the YouTube video a title."
+    : chosen.includes("youtube") && !privacy ? "Choose who can watch on YouTube."
+    : chosen.includes("youtube") && kids === null ? "Say if the YouTube video is made for kids." : "";
+  const onYouTube = chosen.includes("youtube");
 
   async function post() {
     setBusy(true); setError(""); setResults([]);
     try {
-      const { id } = await clientApi<{ id: string }>("/v1/social/post", { method: "POST", body: { mediaIds: ready.map((m) => m.mediaId), caption, targets: chosen } });
+      const { id } = await clientApi<{ id: string }>("/v1/social/post", { method: "POST", body: { mediaIds: ready.map((m) => m.mediaId), caption, targets: chosen, ...(onYouTube ? { youtube: { title: title.trim(), privacy, madeForKids: kids } } : {}) } });
       for (;;) {
         await new Promise((r) => setTimeout(r, 3000));
         const job = await clientApi<Job>(`/v1/social/post/${id}`);
         setResults(job.results);
         if (!job.done) continue;
         // All went out: clear the form so the same post isn't sent twice by accident.
-        if (job.results.every((r) => r.ok)) { setMedia([]); setCaption(""); }
+        if (job.results.every((r) => r.ok)) { setMedia([]); setCaption(""); setTitle(""); setPrivacy(""); setKids(null); }
         break;
       }
     } catch (e) { setError((e as Error).message); }
@@ -83,7 +96,7 @@ export function SocialPost() {
         <div style={{ display: "grid", gap: 8 }}>
           {TARGETS.map((t) => {
             const s = status[t];
-            const name = t === "facebook" ? s?.pageName : s?.username ? `@${s.username}` : null;
+            const name = t === "facebook" ? s?.pageName : t === "youtube" ? s?.channelName : s?.username ? `@${s.username}` : null;
             return (
               <div key={t} className="spread" style={{ gap: 10, flexWrap: "wrap", background: "var(--soft)", borderRadius: 12, padding: "10px 12px" }}>
                 <label style={{ display: "flex", gap: 10, alignItems: "center", margin: 0, fontWeight: 400 }}>
@@ -102,7 +115,7 @@ export function SocialPost() {
             );
           })}
         </div>
-        <p className="muted small" style={{ marginTop: 6 }}>Instagram needs a business or creator account. For WhatsApp Status, use the share button at the bottom.</p>
+        <p className="muted small" style={{ marginTop: 6 }}>Instagram needs a business or creator account. YouTube takes videos only. For WhatsApp Status, use the share button at the bottom.</p>
       </div>
 
       <div>
@@ -112,15 +125,47 @@ export function SocialPost() {
       </div>
 
       <div className="field" style={{ margin: 0 }}>
-        <label htmlFor="caption">3. Caption (optional)</label>
+        <label htmlFor="caption">3. Caption (optional){onYouTube ? <span className="muted"> · used as the YouTube description</span> : null}</label>
         <textarea id="caption" rows={4} maxLength={2200} value={caption} onChange={(e) => setCaption(e.target.value)} />
       </div>
+
+      {onYouTube ? (
+        <div style={{ background: "var(--soft)", borderRadius: 12, padding: "12px 14px", display: "grid", gap: 12 }}>
+          <b className="small">▶️ For YouTube{status.youtube?.channelName ? <span className="muted"> · {status.youtube.channelName}</span> : null}</b>
+          <div className="field" style={{ margin: 0 }}>
+            <label htmlFor="yt-title">Video title</label>
+            <input id="yt-title" maxLength={100} value={title} disabled={busy} onChange={(e) => setTitle(e.target.value)} />
+          </div>
+          <div className="field" style={{ margin: 0 }}>
+            <label htmlFor="yt-privacy">Who can watch</label>
+            <select id="yt-privacy" value={privacy} disabled={busy} onChange={(e) => setPrivacy(e.target.value as Privacy | "")}>
+              <option value="">Choose…</option>
+              <option value="public">Public: everyone</option>
+              <option value="unlisted">Unlisted: only people with the link</option>
+              <option value="private">Private: only you</option>
+            </select>
+          </div>
+          <fieldset style={{ border: 0, padding: 0, margin: 0 }} disabled={busy}>
+            <legend className="small" style={{ fontWeight: 700, marginBottom: 4 }}>Is this video made for kids?</legend>
+            <div className="row" style={{ gap: 18 }}>
+              {([[false, "No"], [true, "Yes"]] as const).map(([v, label]) => (
+                <label key={label} className="row small" style={{ gap: 6, margin: 0, fontWeight: 400 }}>
+                  <input type="radio" name="yt-kids" style={{ width: "auto" }} checked={kids === v} onChange={() => setKids(v)} /> {label}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <p className="muted small" style={{ margin: 0 }}>
+            By pressing Post now, you certify that this video complies with the <a href="https://www.youtube.com/t/terms" target="_blank" rel="noopener noreferrer">YouTube Terms of Service</a>, including its <a href="https://www.youtube.com/t/community_guidelines" target="_blank" rel="noopener noreferrer">Community Guidelines</a>. Don&apos;t break anyone&apos;s copyright or privacy. See our <a href="/privacy#youtube" target="_blank">privacy policy</a>.
+          </p>
+        </div>
+      ) : null}
 
       <div>
         <button type="button" className="btn btn-ai" disabled={busy || !!problem} onClick={post}>{busy ? "Posting…" : "Post now"}</button>
         {problem && !busy ? <span className="muted small" style={{ marginLeft: 10 }}>{problem}</span> : null}
         {busy ? <p className="muted small" style={{ marginTop: 6 }}>Videos can take a few minutes.</p> : null}
-        {results.map((r) => <p key={r.target} className={r.ok ? "small" : "error"} role="status">{r.ok ? `✓ Posted to ${NAMES[r.target]}.` : `${NAMES[r.target]}: ${r.error}`}</p>)}
+        {results.map((r) => <p key={r.target} className={r.ok ? "small" : "error"} role="status">{r.ok ? <>✓ Posted to {NAMES[r.target]}. {r.note} {r.url ? <a href={r.url} target="_blank" rel="noopener noreferrer">Watch</a> : null}</> : `${NAMES[r.target]}: ${r.error}`}</p>)}
         {error ? <p className="error" role="alert">{error}</p> : null}
       </div>
 

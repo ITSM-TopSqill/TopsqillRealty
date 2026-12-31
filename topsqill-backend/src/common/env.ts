@@ -62,6 +62,11 @@ const schema = z.object({
   // Instagram API with Instagram Login: members connect their own account and pick posts and reels.
   INSTAGRAM_APP_ID: z.string().optional(),
   INSTAGRAM_APP_SECRET: z.string().optional(),
+  // Members connect their own YouTube channel. "1" signs them in through the same Google app as Topsqill's
+  // own channel (the youtube-oauth secret); a separate app's id and secret win over it.
+  YOUTUBE_CONNECT: z.string().optional(),
+  YOUTUBE_CLIENT_ID: z.string().optional(),
+  YOUTUBE_CLIENT_SECRET: z.string().optional(),
 
   // Shared with the web app. Lets its server tell the API the real visitor IP
   // for rate limiting; without it, a forwarded IP header is never trusted.

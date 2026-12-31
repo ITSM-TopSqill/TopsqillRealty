@@ -10,12 +10,13 @@ import { WhatsAppInboxService } from "./whatsapp-inbox.service";
 import { WhatsAppInboxController } from "./whatsapp-inbox.controller";
 import { InstagramService } from "./instagram.service";
 import { FacebookService } from "./facebook.service";
+import { YouTubeService } from "./youtube.service";
 import { SocialPostService } from "./social-post.service";
 import { ProviderRegistryService } from "./provider-registry.service";
 
 @Module({
   imports: [LeadsModule, MediaModule, BusinessModule],
-  providers: [WhatsAppService, SecretsService, WhatsAppInboxService, MediaInboxService, InstagramService, FacebookService, SocialPostService, ProviderRegistryService],
+  providers: [WhatsAppService, SecretsService, WhatsAppInboxService, MediaInboxService, InstagramService, FacebookService, YouTubeService, SocialPostService, ProviderRegistryService],
   controllers: [IntegrationsController, WhatsAppInboxController],
   exports: [WhatsAppService, SecretsService, ProviderRegistryService],
 })

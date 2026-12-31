@@ -55,7 +55,25 @@ describe("posting to a member's own accounts", () => {
 
   it("refuses someone else's photo", async () => {
     const read = { select: () => ({ from: () => ({ where: async () => [{ id: "m1", ownerId: "other", kind: "image", status: "ready", groupName: null, variants: { full_jpeg: "a.jpg" } }] }) }) };
-    const svc = new SocialPostService(read as never, {} as never, {} as never, {} as never);
+    const svc = new SocialPostService(read as never, {} as never, {} as never, {} as never, {} as never);
     await expect(svc.start("me", { mediaIds: ["m1"], targets: ["facebook"] })).rejects.toThrow("isn't yours");
+  });
+
+  it("needs one video and a title for YouTube, and passes on what YouTube did", async () => {
+    const rows = [{ id: "v", ownerId: "me", kind: "video", status: "ready", groupName: null, variants: { mp4: "https://m/a.mp4" } }, { id: "p", ownerId: "me", kind: "image", status: "ready", groupName: null, variants: { full_jpeg: "https://m/a.jpg" } }];
+    const read = { select: () => ({ from: () => ({ where: async () => rows }) }) };
+    const store = new Map<string, string>();
+    const redis = { set: async (k: string, v: string) => (store.set(k, v), "OK"), get: async (k: string) => store.get(k) ?? null, del: async (k: string) => store.delete(k) };
+    const post = vi.fn(async () => ({ url: "https://youtu.be/x", note: "private for now" }));
+    const svc = new SocialPostService(read as never, { redis } as never, {} as never, {} as never, { post } as never);
+    const youtube = { title: " My cakes ", privacy: "public" as const, madeForKids: false };
+    await expect(svc.start("me", { mediaIds: ["v", "p"], targets: ["youtube"], youtube })).rejects.toThrow("one video");
+    await expect(svc.start("me", { mediaIds: ["p"], targets: ["youtube"], youtube })).rejects.toThrow("one video");
+    await expect(svc.start("me", { mediaIds: ["v"], targets: ["youtube"], youtube: { ...youtube, title: "  " } })).rejects.toThrow("title");
+    expect(post).not.toHaveBeenCalled();
+    const { id } = await svc.start("me", { mediaIds: ["v"], caption: "Fresh", targets: ["youtube"], youtube });
+    await vi.waitFor(async () => expect((await svc.job("me", id)).done).toBe(true));
+    expect(post).toHaveBeenCalledWith("me", "v", { ...youtube, title: "My cakes" }, "Fresh");
+    expect((await svc.job("me", id)).results).toEqual([{ target: "youtube", ok: true, url: "https://youtu.be/x", note: "private for now" }]);
   });
 });

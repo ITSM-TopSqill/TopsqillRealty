@@ -22,7 +22,7 @@ export async function youtubeOAuth(): Promise<YouTubeOAuth | null> {
 
 const tokens = new Map<string, { token: string; until: number }>();
 async function accessToken(o: YouTubeOAuth) {
-  const key = o.refresh_token.slice(-12);
+  const key = o.refresh_token;   // the whole key: members' own channels are kept apart here too
   const hit = tokens.get(key);
   if (hit && hit.until > Date.now() + 60_000) return hit.token;
   const res = await fetch("https://oauth2.googleapis.com/token", {
@@ -44,11 +44,11 @@ function apiError(j: any, status: number) {
 }
 
 /** Uploads a video (resumable) and returns its YouTube id. */
-export async function youtubeUpload(o: YouTubeOAuth, v: { body: Buffer; mimeType: string; title: string; description?: string; privacy?: "unlisted" | "public" }) {
+export async function youtubeUpload(o: YouTubeOAuth, v: { body: Buffer; mimeType: string; title: string; description?: string; privacy?: "unlisted" | "public" | "private"; madeForKids?: boolean }) {
   const token = await accessToken(o);
   const meta = {
     snippet: { title: v.title.replace(/[<>]/g, "").slice(0, 100) || "Topsqill video", description: (v.description ?? "").replace(/[<>]/g, "").slice(0, 4900), categoryId: "22" },
-    status: { privacyStatus: v.privacy ?? "unlisted", selfDeclaredMadeForKids: false, embeddable: true },
+    status: { privacyStatus: v.privacy ?? "unlisted", selfDeclaredMadeForKids: v.madeForKids ?? false, embeddable: true },
   };
   const start = await fetch("https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status", {
     method: "POST",

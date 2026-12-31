@@ -843,6 +843,17 @@ export const facebookAccounts = pgTable("facebook_accounts", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+/** A member's own YouTube channel, for posting their videos to it. */
+export const youtubeAccounts = pgTable("youtube_accounts", {
+  ownerId: varchar("owner_id", { length: 36 }).primaryKey(),
+  channelId: varchar("channel_id", { length: 40 }).notNull(),
+  channelName: varchar("channel_name", { length: 120 }),
+  secretRef: text("secret_ref").notNull(),
+  canPost: boolean("can_post").notNull().default(false),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const whatsappAccounts = pgTable("whatsapp_accounts", {
   id: varchar("id", { length: 36 }).primaryKey(),
   ownerId: varchar("owner_id", { length: 36 }).notNull(),
