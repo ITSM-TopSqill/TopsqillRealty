@@ -106,7 +106,7 @@ export function AdAccounts({ initial }: { initial: AdAccountsData }) {
             <div key={p} style={{ marginTop: 14 }}>
               <h3 style={{ fontSize: 15 }}>{label} · {side.spares.filter((a) => a.billing === "ok").length} ready</h3>
               <p className="small muted" style={{ margin: "2px 0 6px" }}>{p === "meta" ? "Meta lets Topsqill create only about 5 accounts itself. Make more in Meta Business settings → Accounts → Ad accounts, in rupees."
-                : <>Make them in your <a href={d.google!.manageUrl} target="_blank" rel="noopener noreferrer">Google Ads manager account ↗</a>: Accounts → + → Create new account, in rupees. To add payment, open the account there, then Billing. Once Google gives Topsqill Basic access, it creates them itself.</>}</p>
+                : <>Make them in your <a href={d.google!.manageUrl} target="_blank" rel="noopener noreferrer">Google Ads manager account ↗</a>: Accounts → + → Create new account, in rupees. To add payment, open the account there, then Billing. Topsqill can create them itself once Google allows it: that needs Basic access and over US$1,000 spent on Google ads.</>}</p>
               {side.spares.map((a) => <div key={a.accountId} className="small" style={{ borderTop: "1px solid var(--line)", padding: "8px 0" }}><b>{a.name || a.accountId}</b> · {p === "google" ? dashed(a.accountId) : a.accountId} · {pay(a.billing, a.billingUrl)}</div>)}
               {side.unused.map((a) => (
                 <div key={a.accountId} className="spread small" style={{ borderTop: "1px solid var(--line)", padding: "8px 0", gap: 8, flexWrap: "wrap" }}>
