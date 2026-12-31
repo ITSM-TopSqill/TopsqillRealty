@@ -4,8 +4,8 @@ export const metadata = { title: "Privacy policy", description: "What Topsqill.a
 
 export default function Privacy() {
   return (
-    <LegalPage title="Privacy policy" updated="30 December 2026">
-      <p>Topsqill.ai is a real estate network for buyers, owners, dealers and builders. This page explains, in plain words, what we collect, why, who sees it, and the choices you have.</p>
+    <LegalPage title="Privacy policy" updated="31 December 2026">
+      <p>Topsqill.ai is a network where businesses list what they offer, reach customers and run ads, and buyers find them. This page explains, in plain words, what we collect, why, who sees it, and the choices you have.</p>
       <h2>What we collect</h2>
       <ul>
         <li><b>Your account:</b> name, mobile number or email, city, the kind of member you are, and anything you add to your profile.</li>

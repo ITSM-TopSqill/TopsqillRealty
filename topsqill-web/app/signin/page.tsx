@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { getUser } from "@/lib/session";
 import { getAuthMethods, safeNext } from "@/lib/auth-methods";
 import { AuthForm } from "@/components/AuthForm";
+import { AuthFooter } from "@/components/AuthFooter";
 
 export const metadata = { title: "Sign in" };
 export const dynamic = "force-dynamic";
@@ -14,6 +15,7 @@ export default async function SignInPage({ searchParams }: { searchParams: Promi
   const methods = await getAuthMethods();
   return (
     <main style={{ minHeight: "100vh", display: "grid", placeItems: "center", padding: 20 }}>
+      <div style={{ width: "min(440px, 100%)" }}>
       <div className="card pad" style={{ width: "min(440px, 100%)" }}>
         <div className="row" style={{ marginBottom: 14 }}>
           <span className="logo-mark">t</span>
@@ -29,6 +31,8 @@ export default async function SignInPage({ searchParams }: { searchParams: Promi
           Sign in with a one-time code. No password to remember.
         </p>
         <AuthForm mode="signin" methods={methods} next={next} />
+      </div>
+      <AuthFooter />
       </div>
     </main>
   );
